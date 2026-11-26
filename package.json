@@ -1,0 +1,23 @@
+{
+  "name": "cytube-scheduler",
+  "version": "0.1.0",
+  "description": "Автоматизированный планировщик вставки контента в комнате CyTube с визуальным календарем",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test tests/*.test.js",
+    "lint": "eslint src/ tests/"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "socket.io-client": "^4.8.4"
+  },
+  "devDependencies": {
+    "eslint": "^9.16.0"
+  }
+}

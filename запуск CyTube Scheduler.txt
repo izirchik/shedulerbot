@@ -1,0 +1,43 @@
+Чтобы запустить `CyTube Scheduler` локально:
+
+### 1. Создай файл `.env`
+Скопируй [.env.example](file:///e:/projects/shedulerbot/.env.example) в `.env` в корне проекта `e:\projects\shedulerbot` и заполни обязательные переменные (значения для разработки есть в [docs/credentials.txt](file:///e:/projects/shedulerbot/docs/credentials.txt)):
+
+```env
+DATABASE_URL=postgresql://...
+PORT=3000
+
+CYTUBE_HOST=https://tv.2ch.su
+CYTUBE_CHANNEL=test
+CYTUBE_CHANNEL_PASSWORD=5432
+CYTUBE_USER=_testbot
+CYTUBE_PASSWORD=...
+```
+
+> **Примечание:** если порт `3000` уже занят другим процессом (например, твоим вторым ботом на `127.0.0.1:3000`), укажи в `.env` другой порт, например `PORT=3001`.
+
+### 2. Запусти систему
+Из папки `e:\projects\shedulerbot`:
+```bash
+npm start
+```
+(это запускает `node src/index.js`).
+
+При успешном запуске в консоли появятся сообщения:
+- `[db] Подключение установлено, схема проверена`
+- `[db] Leader lock получен`
+- `[bot] Бот вошёл как _testbot`
+- `[web] HTTP-сервер слушает порт 3000`
+- `[scheduler] Планировщик запущен (тик 2000 мс)`
+
+### 3. Проверка состояния
+Открой в браузере или через `curl`:
+```text
+http://localhost:3000/health
+```
+В ответ вернётся JSON со статусами `db`, `bot` и `scheduler`.
+
+### Полезные команды
+- `npm test` — запуск автотестов (`node --test tests/*.test.js`)
+- `npm run lint` — проверка стиля кода (`eslint src/ tests/`)
+- `node scripts/try-queue.js` — ручная проверка подключения бота к комнате (см. [scripts/try-queue.js](file:///e:/projects/shedulerbot/scripts/try-queue.js))
