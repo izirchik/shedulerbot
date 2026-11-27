@@ -20,7 +20,9 @@ function parseMediaLink(rawUrl) {
   }
   const url = parseHttpUrl(rawUrl);
   if (!url) {
-    log.trace({ url: short(rawUrl), raw: rawUrl }, 'Ссылка не является корректным HTTP URL');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ url: short(rawUrl), raw: rawUrl }, 'Ссылка не является корректным HTTP URL');
+    }
     return null;
   }
 
