@@ -1,7 +1,7 @@
 // src/scheduler/engine.js — тик планировщика, misfire, claim, ретраи, восстановление зависших
 // Порядок шагов в тике: пропуск просроченных → зависшие processing → проверка бота → claim → выполнение → исход.
 
-import { createLogger, short } from '../logger.js';
+import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('scheduler/engine');
 const MAX_ATTEMPTS = 3;
@@ -45,7 +45,7 @@ async function runSafeTick(state, db, bot, config, onChange, now) {
   }
   state.isTicking = true;
   try {
-    await executeTick(state, db, bot, config, onChange, now);
+    await runWithTraceId('scheduler-tick', () => executeTick(state, db, bot, config, onChange, now));
   } catch (err) {
     log.error({ err }, 'Ошибка тика планировщика');
   } finally {
