@@ -10,8 +10,8 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 /** Загружает конфигурацию из env, проверяет обязательные, возвращает объект. */
 function loadConfig() {
   const raw = readEnv();
-  log.trace({ raw }, 'Конфигурация прочитана из окружения');
   validateLoggingOptions(raw);
+  log.trace({ raw }, 'Конфигурация прочитана из окружения');
 
   const missing = findMissing(raw);
   if (missing.length > 0) {
