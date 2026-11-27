@@ -156,7 +156,7 @@ async function handleExecutionError(db, config, onChange, now, event, err) {
 
   const failed = await db.markFailed(event.id, err.message);
   notifyOne(onChange, failed);
-  log.error({ eventId: event.id, attempts: event.attempts, error: err.message, raw: { event, error: err } }, 'Событие помечено как failed');
+  log.error({ eventId: event.id, attempts: event.attempts, error: err.message }, 'Событие помечено как failed');
 }
 
 function isTemporaryError(err) {
@@ -186,7 +186,7 @@ function notifyOne(onChange, event) {
     log.trace({ eventId: event.id, status: event.status, raw: event }, 'Вызов onChange');
     onChange('upsert', event);
   } catch (err) {
-    log.error({ eventId: event.id, err, raw: event }, 'Ошибка подписчика onChange');
+    log.error({ eventId: event.id, err }, 'Ошибка подписчика onChange');
   }
 }
 
