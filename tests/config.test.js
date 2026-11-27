@@ -11,6 +11,9 @@ function setValidRequiredEnv() {
   process.env.CYTUBE_CHANNEL = 'test';
   process.env.CYTUBE_USER = '_testbot';
   process.env.CYTUBE_PASSWORD = 'secret';
+  process.env.LOG_LEVEL = 'info';
+  process.env.DEBUG = '';
+  process.env.NODE_ENV = 'test';
 }
 
 function runWithoutDatabaseUrl() {
