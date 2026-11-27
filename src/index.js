@@ -90,11 +90,17 @@ function startForceTimer() {
 
 function registerErrorHandlers() {
   process.on('unhandledRejection', (reason) => {
-    log.error({ reason, raw: reason }, 'Необработанное отклонение Promise');
+    log.error({ reason: reason?.message || String(reason) }, 'Необработанное отклонение Promise');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ raw: reason }, 'Полные данные необработанного отклонения Promise');
+    }
   });
 }
 
 main().catch((err) => {
-  log.fatal({ err, raw: err }, 'Не удалось запустить приложение');
+  log.fatal({ err }, 'Не удалось запустить приложение');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: err }, 'Полные данные ошибки запуска');
+  }
   process.exit(1);
 });
