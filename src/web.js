@@ -64,7 +64,7 @@ async function handleHealth(_request, response, config, db, bot, scheduler) {
   };
 
   addRegistrySnapshot(body, config, dbHealth, bot);
-  log.trace({ services: body.services, raw: short(body) }, 'Сформирован ответ /health');
+  log.trace({ services: body.services, raw: body }, 'Сформирован ответ /health');
   response.status(200).json(body);
 }
 
