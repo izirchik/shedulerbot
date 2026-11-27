@@ -42,8 +42,8 @@ function readEnv() {
     maxUpcomingPerUser:    parseInt(process.env.MAX_UPCOMING_PER_USER, 10) || 10,
     maxFutureDays:         parseInt(process.env.MAX_FUTURE_DAYS, 10) || 90,
     debugRegistry:         process.env.DEBUG_REGISTRY === '1',
-    logLevel:              process.env.LOG_LEVEL || 'info',
-    debug:                 process.env.DEBUG || '',
+    logLevel:              (process.env.LOG_LEVEL || 'info').trim(),
+    debug:                 (process.env.DEBUG || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
 }
