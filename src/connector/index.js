@@ -63,7 +63,7 @@ async function handleConnection(io, socket, auth, scheduler, bot) {
   });
   onAppEvent(socket, 'error', (error) => log.error({ socketId: socket.id, err: error }, 'Ошибка сокета браузера'));
   socket.onAny((eventName, ...args) => {
-    if (['edit:request', 'event:create', 'event:update', 'event:cancel'].includes(eventName)) return;
+    if (['disconnect', 'error', 'edit:request', 'event:create', 'event:update', 'event:cancel'].includes(eventName)) return;
     runWithTraceId(`app-socket:${eventName}`, () => {
       if (log.isLevelEnabled('trace')) {
         log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(args), raw: args }, 'Получено дополнительное событие приложения');
