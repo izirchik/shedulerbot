@@ -179,10 +179,16 @@ function onCyTubeEvent(socket, eventName, handler) {
 
 function handleLoginResult(data, registry, callbacks) {
   if (!data?.success) {
-    log.error({ raw: data }, 'CyTube отклонил вход бота');
+    log.error({ error: data?.error || 'unknown' }, 'CyTube отклонил вход бота');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ raw: data }, 'Полный ответ CyTube на неудачный вход');
+    }
     return;
   }
-  log.info({ username: data.name, raw: data }, 'Бот вошёл в CyTube');
+  log.info({ username: data.name }, 'Бот вошёл в CyTube');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: data }, 'Полный ответ CyTube на успешный вход');
+  }
   registry.setLoggedIn(true);
   callbacks.onStateChange();
 }
@@ -194,7 +200,10 @@ function handleDisconnect(reason, registry, callbacks) {
 }
 
 function handleKick(data, socket, state, registry, callbacks) {
-  log.error({ raw: data }, 'Бот исключён из комнаты CyTube');
+  log.error({ reason: data?.reason || 'unknown' }, 'Бот исключён из комнаты CyTube');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: data }, 'Полный payload события kick');
+  }
   state.kicked = true;
   socket.disconnect();
   registry.reset();
