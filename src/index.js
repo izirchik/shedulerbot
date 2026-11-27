@@ -8,7 +8,7 @@ import { createAuth } from './auth/index.js';
 import { createScheduler } from './scheduler/index.js';
 import { createConnector } from './connector/index.js';
 import { startWeb, closeServer } from './web.js';
-import { createLogger, runWithTraceId, stopDebugWarning } from './logger.js';
+import { createLogger, stopDebugWarning } from './logger.js';
 
 const log = createLogger('index');
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -30,11 +30,11 @@ async function main() {
   registerShutdown(web.server, db, bot, scheduler, connector);
   registerErrorHandlers();
 
-  bot.onPm((from, text) => runWithTraceId('cytube-pm', () => {
+  bot.onPm((from, text) => {
     log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
     const result = auth.handleProof(text, from);
     connector.notifyProof(result);
-  }));
+  });
 
   await db.acquireLeaderLock();
   bot.onState((online) => {
