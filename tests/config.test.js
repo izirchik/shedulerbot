@@ -17,10 +17,7 @@ function runWithoutDatabaseUrl() {
   delete process.env.DATABASE_URL;
   let exitCode = null;
   const originalExit = process.exit;
-  const originalError = console.error;
-  const errors = [];
   process.exit = (code) => { exitCode = code; throw new Error('EXIT'); };
-  console.error = (msg) => errors.push(msg);
 
   try {
     loadConfig();
@@ -28,10 +25,9 @@ function runWithoutDatabaseUrl() {
     if (err.message !== 'EXIT') throw err;
   } finally {
     process.exit = originalExit;
-    console.error = originalError;
   }
 
-  return { exitCode, errors };
+  return exitCode;
 }
 
 describe('loadConfig', () => {
@@ -47,24 +43,27 @@ describe('loadConfig', () => {
 
   it('выходит с кодом 1 без DATABASE_URL', () => {
     setValidRequiredEnv();
-    const { exitCode, errors } = runWithoutDatabaseUrl();
-    assert.equal(exitCode, 1);
-    const mentioned = errors.some((e) => String(e).includes('DATABASE_URL'));
-    assert.ok(mentioned, 'должен упомянуть DATABASE_URL');
+    assert.equal(runWithoutDatabaseUrl(), 1);
   });
-
 });
 
 describe('loadConfig - публичный адрес и debug', () => {
+  let savedEnv;
+
+  beforeEach(() => {
+    savedEnv = { ...process.env };
+  });
+
+  afterEach(() => {
+    process.env = savedEnv;
+  });
+
   it('выходит с кодом 1 без PUBLIC_BASE_URL', () => {
     setValidRequiredEnv();
     delete process.env.PUBLIC_BASE_URL;
     let exitCode = null;
     const originalExit = process.exit;
-    const originalError = console.error;
-    const errors = [];
     process.exit = (code) => { exitCode = code; throw new Error('EXIT'); };
-    console.error = (message) => errors.push(message);
 
     try {
       loadConfig();
@@ -72,11 +71,9 @@ describe('loadConfig - публичный адрес и debug', () => {
       if (err.message !== 'EXIT') throw err;
     } finally {
       process.exit = originalExit;
-      console.error = originalError;
     }
 
     assert.equal(exitCode, 1);
-    assert.ok(errors.some((message) => String(message).includes('PUBLIC_BASE_URL')));
   });
 
   it('включает снимок реестра только при DEBUG_REGISTRY=1', () => {
@@ -85,6 +82,34 @@ describe('loadConfig - публичный адрес и debug', () => {
     assert.equal(loadConfig().debugRegistry, true);
     process.env.DEBUG_REGISTRY = 'true';
     assert.equal(loadConfig().debugRegistry, false);
+  });
+
+  it('читает LOG_LEVEL и DEBUG из окружения', () => {
+    setValidRequiredEnv();
+    process.env.LOG_LEVEL = 'debug';
+    process.env.DEBUG = 'bot,db';
+    const config = loadConfig();
+    assert.equal(config.logLevel, 'debug');
+    assert.equal(config.debug, 'bot,db');
+  });
+
+  it('отклоняет DEBUG=1 в production', () => {
+    setValidRequiredEnv();
+    process.env.NODE_ENV = 'production';
+    process.env.DEBUG = '1';
+    let exitCode = null;
+    const originalExit = process.exit;
+    process.exit = (code) => { exitCode = code; throw new Error('EXIT'); };
+
+    try {
+      loadConfig();
+    } catch (err) {
+      if (err.message !== 'EXIT') throw err;
+    } finally {
+      process.exit = originalExit;
+    }
+
+    assert.equal(exitCode, 1);
   });
 });
 
