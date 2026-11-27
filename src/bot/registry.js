@@ -20,7 +20,9 @@ function createRegistry(selfUsername) {
       log.trace({ loggedIn: state.loggedIn, fresh: isFresh() }, 'Изменён признак входа бота');
     },
     applyUserlist: (list) => {
-      log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'Обновление userlist');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'Обновление userlist');
+      }
       applyUserlist(state, list);
       log.info({ userCount: state.users.size, fresh: isFresh() }, 'Реестр пользователей синхронизирован');
     },
