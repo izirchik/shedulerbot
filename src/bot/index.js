@@ -5,20 +5,28 @@ import { createRegistry } from './registry.js';
 import { createClient } from './client.js';
 import { createPlaylist } from './playlist.js';
 import { createChat } from './chat.js';
+import { createLogger } from '../logger.js';
+
+const log = createLogger('bot');
 
 /** Создаёт экземпляр CyTube-бота с единым фасадом. */
 function createBot(config) {
+  log.info({ channel: config.cytubeChannel, username: config.cytubeUser }, 'Создание CyTube-бота');
   const registry = createRegistry(config.cytubeUser);
   const pmListeners = [];
   const stateListeners = [];
   let lastOnline = null;
 
   const callbacks = {
-    onPm: (from, text) => notifyAll(pmListeners, from, text),
+    onPm: (from, text) => {
+      log.trace({ from, raw: { from, text } }, 'PM передан подписчикам бота');
+      notifyAll(pmListeners, from, text);
+    },
     onStateChange: () => {
       const online = registry.isFresh();
       if (online === lastOnline) return;
       lastOnline = online;
+      log.info({ online, raw: registry.directory.snapshot() }, 'Изменилось состояние реестра бота');
       notifyAll(stateListeners, online);
     },
   };
@@ -28,9 +36,18 @@ function createBot(config) {
   const chat = createChat(client.getSocket);
 
   return {
-    start: () => client.connect(),
-    stop: () => client.disconnect(),
-    reconnect: () => client.reconnect(),
+    start: () => {
+      log.info({ channel: config.cytubeChannel }, 'Запуск бота');
+      return client.connect();
+    },
+    stop: () => {
+      log.info({}, 'Остановка бота');
+      return client.disconnect();
+    },
+    reconnect: () => {
+      log.warn({}, 'Запрошено переподключение бота');
+      return client.reconnect();
+    },
     isReady: () => registry.isFresh(),
     getState: () => ({
       online: registry.isFresh(),
@@ -42,12 +59,19 @@ function createBot(config) {
     directory: registry.directory,
     playlist,
     chat,
-    onPm: (listener) => pmListeners.push(listener),
-    onState: (listener) => stateListeners.push(listener),
+    onPm: (listener) => {
+      log.trace({}, 'Добавлен подписчик PM бота');
+      pmListeners.push(listener);
+    },
+    onState: (listener) => {
+      log.trace({}, 'Добавлен подписчик состояния бота');
+      stateListeners.push(listener);
+    },
   };
 }
 
 function notifyAll(listeners, ...args) {
+  log.trace({ listenerCount: listeners.length, raw: args }, 'Вызов подписчиков бота');
   for (const listener of listeners) {
     listener(...args);
   }
