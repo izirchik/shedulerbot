@@ -1,4 +1,6 @@
-// src/connector/index.js — Socket.IO-протокол календаря и связь с auth/scheduler.
+// src/connector/index.js — Socket.IO-протокол браузеров и связь с auth/scheduler.
+// Проверяет источник realtime-подключений и пересылает события фасадам системы.
+// Не подтверждает личность и не содержит правил расписания.
 
 import { Server } from 'socket.io';
 import { createLogger, runWithTraceId, short } from '../logger.js';
@@ -20,30 +22,64 @@ function createConnector({ httpServer, auth, scheduler, bot, config }) {
   };
 }
 
+/**
+ * Создаёт настройки Socket.IO с Origin для публичного и локального тестового интерфейса.
+ * @param {{publicBaseUrl: string, port: number, nodeEnv: string}} config Конфигурация сервера.
+ * @returns {object} Настройки CORS, проверки Origin и размера входящего сообщения.
+ * @throws {TypeError} Если publicBaseUrl не является корректным URL.
+ */
 function createSocketOptions(config) {
-  const allowedOrigin = new URL(config.publicBaseUrl).origin;
-  log.trace({ allowedOrigin, maxMessageSize: MAX_MESSAGE_SIZE }, 'Настройки Socket.IO');
+  const allowedOrigins = getAllowedOrigins(config);
+  log.trace({ allowedOrigins: [...allowedOrigins], maxMessageSize: MAX_MESSAGE_SIZE }, 'Настройки Socket.IO');
   return {
-    cors: { origin: buildOriginCheck(allowedOrigin) },
-    allowRequest: buildRequestCheck(allowedOrigin),
+    cors: { origin: buildOriginCheck(allowedOrigins) },
+    allowRequest: buildRequestCheck(allowedOrigins),
     maxHttpBufferSize: MAX_MESSAGE_SIZE,
   };
 }
 
-function buildOriginCheck(allowedOrigin) {
+/**
+ * Возвращает разрешённые origins; локальные адреса доступны только вне production.
+ * @param {{publicBaseUrl: string, port: number, nodeEnv: string}} config Конфигурация сервера.
+ * @returns {Set<string>} Точные разрешённые origins для Socket.IO.
+ * @throws {TypeError} Если publicBaseUrl не является корректным URL.
+ */
+function getAllowedOrigins(config) {
+  const allowedOrigins = new Set([new URL(config.publicBaseUrl).origin]);
+  if (config.nodeEnv === 'production') return allowedOrigins;
+
+  allowedOrigins.add(`http://localhost:${config.port}`);
+  allowedOrigins.add(`http://127.0.0.1:${config.port}`);
+  return allowedOrigins;
+}
+
+/**
+ * Проверяет CORS Origin, учитывая same-origin polling без заголовка.
+ * @param {Set<string>} allowedOrigins Точные разрешённые origins.
+ * @returns {(origin: string | undefined, callback: (error: Error | null, allowed?: boolean) => void) => void} Проверка для middleware CORS.
+ */
+function buildOriginCheck(allowedOrigins) {
   return (origin, callback) => {
-    log.trace({ origin, allowedOrigin }, 'Проверка CORS Origin');
-    if (origin === allowedOrigin) return callback(null, true);
-    log.warn({ origin, allowedOrigin }, 'Отклонён CORS Origin');
+    const isAllowed = origin === undefined || allowedOrigins.has(origin);
+    log.trace({ origin, allowedOrigins: [...allowedOrigins], isAllowed }, 'Проверка CORS Origin');
+    if (isAllowed) return callback(null, true);
+    log.warn({ origin, allowedOrigins: [...allowedOrigins] }, 'Отклонён CORS Origin');
     callback(new Error('Origin не разрешён'));
   };
 }
 
-function buildRequestCheck(allowedOrigin) {
+/**
+ * Проверяет Socket.IO-запросы, не требуя Origin у same-origin polling GET.
+ * @param {Set<string>} allowedOrigins Точные разрешённые origins.
+ * @returns {(request: import('node:http').IncomingMessage, callback: (error: Error | null, allowed: boolean) => void) => void} Проверка запроса Socket.IO.
+ */
+function buildRequestCheck(allowedOrigins) {
   return (request, callback) => {
-    const isAllowed = request.headers.origin === allowedOrigin;
+    const origin = request.headers.origin;
+    // Same-origin polling GET может не содержать Origin; явные чужие origins по-прежнему запрещены.
+    const isAllowed = origin === undefined || allowedOrigins.has(origin);
     log.trace({
-      origin: request.headers.origin,
+      origin,
       isAllowed,
       raw: { headers: request.headers },
     }, 'Проверка Origin при подключении Socket.IO');
@@ -51,10 +87,18 @@ function buildRequestCheck(allowedOrigin) {
   };
 }
 
+/**
+ * Подключает обработчики до загрузки начального состояния, чтобы ранние запросы не терялись.
+ * @param {Server} io Socket.IO-сервер для рассылки proof.
+ * @param {import('socket.io').Socket} socket Подключившийся браузерный сокет.
+ * @param {object} auth Фасад авторизации.
+ * @param {object} scheduler Фасад расписания.
+ * @param {object} bot Фасад CyTube-бота.
+ * @returns {Promise<void>} Завершается после загрузки и отправки начального состояния.
+ */
 async function handleConnection(io, socket, auth, scheduler, bot) {
   log.info({ socketId: socket.id, origin: socket.handshake.headers.origin }, 'Подключён браузер');
   log.trace({ socketId: socket.id, raw: socket.handshake }, 'Данные handshake браузера');
-  await sendInitialState(socket, scheduler, bot);
   attachEditRequest(socket, auth);
   attachEventHandlers(socket, auth, scheduler, bot);
   onAppEvent(socket, 'disconnect', (reason) => {
@@ -70,6 +114,7 @@ async function handleConnection(io, socket, auth, scheduler, bot) {
       }
     });
   });
+  await sendInitialState(socket, scheduler, bot);
 }
 
 async function sendInitialState(socket, scheduler, bot) {

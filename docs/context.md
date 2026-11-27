@@ -1,37 +1,52 @@
 # Контекст проекта для следующего агента
 
-**Текущий этап:** Этап 3 «Планировщик (ядро продукта)» — **завершён и проверен аудитом кода**.
-**Следующий этап:** Этап 4 «События-команды для другого бота» (см. `docs/development-steps.md`).
+**Текущий этап:** Connector и Auth — основная серверная связка реализована; тестовая страница остаётся ручным протокольным тестом, а не CyTube loader.
 
-## Что уже реализовано (Этапы 1–3)
+## Последнее исправление polling 400
 
-### Этап 1 («Каркас») & Этап 2 («Бот»)
-- `src/config.js`, `src/logger.js`, `src/web.js` (`/health` со статусами `db`, `bot`, `scheduler`), `src/index.js`.
-- `PUBLIC_BASE_URL` теперь, как требует ТЗ, обязательна. HTTP-сервер начинает слушать до получения leader-lock; бот и планировщик запускаются только после lock.
-- `src/bot/` (`registry.js`, `client.js`, `playlist.js`, `chat.js`, `index.js`) + `scripts/try-queue.js`.
-- `queueFail` от другого медиа больше не прерывает ожидание подтверждения собственного `queue`.
+- Воспроизведён указанный Engine.IO handshake `GET /socket.io/?EIO=4&transport=polling`: без заголовка `Origin` сервер возвращал `400 {"code":3,"message":"Bad request"}`. С разрешённым Origin ответ был `200`.
+- Причина — и CORS callback, и `allowRequest` отвергали запрос без Origin; браузерный same-origin polling GET может прийти без этого заголовка.
+- CORS и `allowRequest` теперь допускают отсутствующий Origin для same-origin polling, сохраняя блокировку явно переданных origins вне списка.
+- Добавлен регрессионный тест на polling handshake без Origin и отказ для `https://attacker.example`.
 
-### Этап 3 («Планировщик»)
-- `src/scheduler/media-link.js` — `parseMediaLink(rawUrl)` для `yt`, `vi`, `dm`, `fi` без сетевых запросов.
-- `src/db.js` — `acquireLeaderLock()` на выделенном соединении (`pg_try_advisory_lock`) + SQL-методы планировщика: `markMissedEvents`, `failStuckProcessing`, `claimNextEvent` (`FOR UPDATE SKIP LOCKED`), `markCompleted`, `markFailed`, `requeueEvent`.
-- `src/scheduler/engine.js` — `createEngine`: тик каждые `SCHEDULER_TICK_MS`, misfire (`missed` даже при оффлайн-боте), зависшие `processing` (> 60 с) → `failed`, `runMedia` (в конец или `pos: 'next'` + `play(uid)` при `skip_current`), ретраи до 3 раз при временных ошибках в пределах окна, `onChange`.
-- `src/scheduler/index.js` — фасад `createScheduler({ db, bot, config, now })`.
-- `src/index.js` — `acquireLeaderLock()` вызывается до `bot.start()` и `scheduler.start()`.
-- Отладка реестра завершена: `DEBUG_REGISTRY=1` документирован в `.env.example`, `GET /health` включает `registry` со снимком пользователей, permissions, `playlistLocked`, `openqueue`, состояниями DB и подключения бота. Реестр читает `channelOpts` / `setChannelOpts`, если CyTube присылает `openqueue`.
-- Исключение в подписчике `onChange` логируется и больше не меняет уже завершённое событие на `failed`.
+## Продолжение сквозной диагностики подтверждения
 
-## Что проверено
+- Повторно проверен `127.0.0.1:3000`: порт не слушает, `.env` в checkout отсутствует; реальный пользовательский процесс в этой среде недоступен.
+- На отдельном локальном HTTP/Socket.IO сервере воспроизведена гонка: `connect` клиенту уже доставлен, но `edit:request` ещё не зарегистрирован, потому что сервер ожидает `scheduler.list()`. Запрос с timeout не получает ack до завершения списка. Это объясняет ситуацию, когда кнопка разблокируется по `connect`, но challenge не появляется.
+- Регистрация `edit:request` и остальных обработчиков перенесена перед асинхронную загрузку начального списка.
+- Добавлен end-to-end тест: реальный `/test/` HTTP-маршрут, Socket.IO polling handshake, ранний `edit:request`, выдача challenge, принятие simulated CyTube proof и получение `edit:granted` при удерживаемой загрузке списка событий.
+- Полный локальный прогон выполнен на `127.0.0.1:3000` с HTTP-страницей и Socket.IO из этого checkout: handshake, ранний запрос, challenge и grant прошли. Для прогона использовались тестовые auth/bot зависимости; реальный CyTube-бот не запускался из-за отсутствующего `.env`.
+- Пользователь подтвердил, что воспроизводит ошибку из `E:\projects` командой `node src/index.js`; это основной checkout, а не текущая обновлённая worktree-ветка. Следовательно, его процесс не содержит исправления и продолжает отдавать старый 400. Основной checkout не изменялся; чтобы проверить фикс, сервер нужно запустить из обновлённой ветки или сначала перенести изменения в основной checkout.
 
-- ESLint для `src/` и `tests/` — 0 ошибок.
-- Node test runner — 36/36 тестов пройдено, включая новые проверки `DEBUG_REGISTRY`, обязательности `PUBLIC_BASE_URL`, `/health`, snapshot реестра и фильтрации чужого `queueFail`.
-- Живой прогон с двумя одновременно запущенными экземплярами и реальной вставкой в SQL (описанный в «Готово, когда» этапа 3) не запускался в этом шаге — результат подтверждён юнит-тестами и ревизией `acquireLeaderLock` / `FOR UPDATE SKIP LOCKED`.
+## Результат текущего изменения
 
-## Что делать на Этапе 4 («События-команды для другого бота»)
+- Проверен checkout `nsected/shedulerbot`: `git ls-remote origin HEAD` успешно вернул HEAD, недоступность GitHub remote в прошлой попытке не воспроизвелась.
+- Из среды этой сессии `http://127.0.0.1:3000/test/` не отвечает (соединение отклонено); `.env` в checkout отсутствует. `node_modules` отсутствовал в начале работы, затем зависимости установлены через `npm ci`. Это не доказывает, что пользовательский локальный процесс выключен, но живую страницу из этой сессии проверить нельзя.
+- Connector до исправления разрешал только origin из `PUBLIC_BASE_URL`. Поэтому локальная тестовая страница блокировалась, если локальный origin отличался от публичного.
+- Вне `NODE_ENV=production` Socket.IO теперь дополнительно принимает только точные origins `http://localhost:<PORT>` и `http://127.0.0.1:<PORT>`. В production список по-прежнему содержит только origin `PUBLIC_BASE_URL`.
+- `/test/` теперь показывает состояние подключения и ошибки, ожидает Socket.IO ack и отображает результат запроса. Она объясняет ручной шаг: отправить `AUTH:<32 hex>` боту в CyTube PM; bridge/loader, который сделал бы это автоматически, в этом этапе не реализован.
+- Auth уже создаёт одноразовый challenge, привязанный к socket, принимает PM от бота и рассылает `edit:granted`/`edit:denied`; сам auth-flow не требовал переписывания.
 
-1. Создать `config/commands.json` (белый список команд с `id`, `bot_name`, `template`, `description`, `mode`, `timeout_sec`, `min_rank`).
-2. Создать `src/scheduler/commands.js`: загрузка и валидация `commands.json` при старте, `sanitizeQuery` (обрезка, замена `\n`, лимит 200 символов, блокировка `/kick`, `/ban` и т. п.), `buildText(template, query)`.
-3. Добавить ветку `runCommand` в `src/scheduler/engine.js`:
-   - режим `self`: `bot.chat.waitQueueBy(cmd.bot_name, timeoutMs)` (подписка до отправки!) → `bot.chat.send(text)`;
-   - режим `link`: `bot.chat.waitChatLink(cmd.bot_name, timeoutMs)` (подписка до отправки!) → `bot.chat.send(text)` → `parseMediaLink(url)` → `bot.playlist.queue(...)` (и `play(uid)` если `skip_current`);
-   - правило: **после отправки команды в чат ретраев нет** (любая ошибка/таймаут после `send` → `failed`).
-4. Написать юнит-тесты для `commands.js` и ветки `runCommand` в `engine.test.js`.
+## Документация, изменённая вместе с кодом
+
+- `readme.md` — описан порядок проверки `/test/` и ограничения локального Origin/production.
+- `docs/context.md` — этот актуальный контекст и границы проверки.
+
+## Проверки
+
+- `node --test tests/connector.test.js tests/auth.test.js` — 7/7 тестов прошли, включая ранний `edit:request` при отложенной загрузке.
+- `npx eslint src/connector/index.js tests/connector.test.js` — ошибок нет.
+- Встроенный JavaScript страницы `/test/` прошёл синтаксическую проверку.
+- Ручная Socket.IO-проверка подтвердила подключение и выдачу challenge с `127.0.0.1` в development и отказ от незаданного localhost origin в production.
+- Реальную конфигурацию пользователя и CyTube PM проверить не удалось: `.env` отсутствует, поэтому auth proof в локальном прогоне был симулирован.
+
+## Основные точки реализации
+
+- `src/connector/index.js` — origin-фильтр и Socket.IO handlers.
+- `src/auth/index.js` — challenge, grants, обработка PM и получение actor.
+- `src/index.js` — связь PM бота с `auth.handleProof()` и `connector.notifyProof()`.
+- `public/test/index.html` — ручная страница проверки challenge.
+- `tests/connector.test.js` — регрессионная проверка polling без Origin и блокировки постороннего Origin.
+- `tests/auth.test.js` — существующие проверки auth.
+
+Перед запуском приложения нужны переменные окружения из `.env.example` и установленные npm-зависимости. Секреты из локальной документации не копировать в код, отчёты или коммиты.

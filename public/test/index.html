@@ -6,20 +6,125 @@
   </head>
   <body>
     <h1>Connector: тест протокола</h1>
-    <button id="request-edit">Запросить подтверждение</button>
-    <pre id="log"></pre>
+    <button id="request-edit" disabled>Запросить подтверждение</button>
+    <p>После получения challenge отправьте боту CyTube личное сообщение с указанным кодом.</p>
+    <pre id="log" aria-live="polite"></pre>
     <script src="/socket.io/socket.io.js"></script>
     <script>
       const log = document.getElementById('log');
+      const requestButton = document.getElementById('request-edit');
       const socket = io();
-      const write = (message) => { log.textContent += `${message}\n`; };
-      socket.on('connect', () => write(`connected: ${socket.id}`));
-      socket.on('events:list', (events) => write(`events: ${JSON.stringify(events)}`));
-      socket.on('bot:state', (state) => write(`bot: ${JSON.stringify(state)}`));
-      socket.on('edit:challenge', (data) => write(`challenge: ${data.code}`));
-      socket.on('edit:granted', (data) => write(`granted: ${JSON.stringify(data)}`));
-      socket.on('edit:denied', (data) => write(`denied: ${JSON.stringify(data)}`));
-      document.getElementById('request-edit').onclick = () => socket.emit('edit:request', write);
+      // 5 секунд дают Socket.IO время подтвердить запрос, не оставляя кнопку зависшей при обрыве связи.
+      const ACK_TIMEOUT_MS = 5_000;
+
+      /**
+       * Добавляет строку в журнал протокола.
+       * @param {string} message Текст для отображения.
+       * @returns {void} Ничего не возвращает.
+       */
+      function write(message) {
+        log.textContent += `${message}\n`;
+      }
+
+      /**
+       * Разблокирует запрос после подключения к серверу.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleConnect() {
+        requestButton.disabled = false;
+        write(`connected: ${socket.id}`);
+      }
+
+      /**
+       * Блокирует запрос после отключения и показывает причину.
+       * @param {string} reason Причина отключения Socket.IO.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleDisconnect(reason) {
+        requestButton.disabled = true;
+        write(`disconnected: ${reason}`);
+      }
+
+      /**
+       * Показывает ошибку установления Socket.IO-соединения.
+       * @param {Error} error Ошибка подключения.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleConnectionError(error) {
+        write(`connection error: ${error.message}`);
+      }
+
+      /**
+       * Показывает challenge и подсказывает, как вручную завершить проверку.
+       * @param {{code: string}} data Challenge без префикса AUTH.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleChallenge(data) {
+        write(`challenge: AUTH:${data.code}`);
+        write('Отправьте это сообщение боту в CyTube; затем здесь появится результат подтверждения.');
+      }
+
+      /**
+       * Отображает успешный grant авторизации.
+       * @param {object} data Подтверждённый actor.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleGranted(data) {
+        write(`granted: ${JSON.stringify(data)}`);
+      }
+
+      /**
+       * Отображает отказ в подтверждении личности.
+       * @param {{code: string, message: string}} data Причина отказа.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleDenied(data) {
+        write(`denied: ${JSON.stringify(data)}`);
+      }
+
+      /**
+       * Запрашивает challenge и показывает ошибку acknowledgement вместо тихого сбоя.
+       * @returns {Promise<void>} Завершается после acknowledgement либо ошибки таймаута.
+       */
+      async function requestEdit() {
+        requestButton.disabled = true;
+        try {
+          const result = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck('edit:request');
+          if (!result.ok) write(`request denied: ${result.code} — ${result.message}`);
+        } catch (error) {
+          write(`request error: ${error.message}`);
+        } finally {
+          requestButton.disabled = !socket.connected;
+        }
+      }
+
+      /**
+       * Отображает начальный список событий.
+       * @param {Array<object>} events События расписания.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleEventsList(events) {
+        write(`events: ${JSON.stringify(events)}`);
+      }
+
+      /**
+       * Отображает состояние CyTube-бота.
+       * @param {{online: boolean}} state Текущее состояние бота.
+       * @returns {void} Ничего не возвращает.
+       */
+      function handleBotState(state) {
+        write(`bot: ${JSON.stringify(state)}`);
+      }
+
+      socket.on('connect', handleConnect);
+      socket.on('disconnect', handleDisconnect);
+      socket.on('connect_error', handleConnectionError);
+      socket.on('events:list', handleEventsList);
+      socket.on('bot:state', handleBotState);
+      socket.on('edit:challenge', handleChallenge);
+      socket.on('edit:granted', handleGranted);
+      socket.on('edit:denied', handleDenied);
+      requestButton.addEventListener('click', requestEdit);
     </script>
   </body>
 </html>
