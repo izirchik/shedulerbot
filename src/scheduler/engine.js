@@ -55,11 +55,21 @@ async function runSafeTick(state, db, bot, config, onChange, now) {
 
 async function executeTick(state, db, bot, config, onChange, now) {
   const missed = await db.markMissedEvents(config.misfireGraceSec);
-  if (missed.length > 0) log.warn({ count: missed.length, events: short(missed), raw: missed }, 'Найдены пропущенные события');
+  if (missed.length > 0) {
+    log.warn({ count: missed.length, eventIds: missed.map((event) => event.id) }, 'Найдены пропущенные события');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ events: short(missed), raw: missed }, 'Подробности пропущенных событий');
+    }
+  }
   notifyBatch(onChange, missed);
 
   const stuck = await db.failStuckProcessing(STUCK_PROCESSING_SEC);
-  if (stuck.length > 0) log.error({ count: stuck.length, events: short(stuck), raw: stuck }, 'Найдены зависшие события processing');
+  if (stuck.length > 0) {
+    log.error({ count: stuck.length, eventIds: stuck.map((event) => event.id) }, 'Найдены зависшие события processing');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ events: short(stuck), raw: stuck }, 'Подробности зависших событий processing');
+    }
+  }
   notifyBatch(onChange, stuck);
 
   if (!bot.isReady()) {
@@ -92,7 +102,10 @@ async function processEvent(db, bot, config, onChange, now, event) {
     notifyOne(onChange, completed);
     log.info({ eventId: event.id, status: completed?.status }, 'Событие выполнено');
   } catch (err) {
-    log.error({ eventId: event.id, err, raw: { event, error: err } }, 'Ошибка выполнения события');
+    log.error({ eventId: event.id, err }, 'Ошибка выполнения события');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ raw: { event, error: err } }, 'Контекст ошибки выполнения события');
+    }
     await handleExecutionError(db, config, onChange, now, event, err);
   }
 }
