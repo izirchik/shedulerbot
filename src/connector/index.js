@@ -65,7 +65,9 @@ async function handleConnection(io, socket, auth, scheduler, bot) {
   socket.onAny((eventName, ...args) => {
     if (['edit:request', 'event:create', 'event:update', 'event:cancel'].includes(eventName)) return;
     runWithTraceId(`app-socket:${eventName}`, () => {
-      log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(args), raw: args }, 'Получено дополнительное событие приложения');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(args), raw: args }, 'Получено дополнительное событие приложения');
+      }
     });
   });
 }
@@ -76,7 +78,9 @@ async function sendInitialState(socket, scheduler, bot) {
     const botState = { online: bot.isReady() };
     const clientConfig = { commands: [] };
 
-    log.trace({ socketId: socket.id, event: 'events:list', eventCount: events.length, payload: short(events), raw: events }, 'Socket.IO → events:list');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ socketId: socket.id, event: 'events:list', eventCount: events.length, payload: short(events), raw: events }, 'Socket.IO → events:list');
+    }
     socket.emit('events:list', events);
     log.trace({ socketId: socket.id, event: 'bot:state', raw: botState }, 'Socket.IO → bot:state');
     socket.emit('bot:state', botState);
@@ -143,14 +147,16 @@ async function runWrite(socket, auth, scheduler, bot, limit, action, input, ackn
 function onAppEvent(socket, eventName, handler) {
   const tracedHandler = (...args) => runWithTraceId(`app-socket:${eventName}`, () => {
     const payload = typeof args.at(-1) === 'function' ? args.slice(0, -1) : args;
-    log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(payload), raw: payload }, 'Получено событие приложения');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(payload), raw: payload }, 'Получено событие приложения');
+    }
     return handler(...args);
   });
   socket.on(eventName, tracedHandler);
 }
 
 function sendAcknowledgement(socket, eventName, acknowledge, payload) {
-  log.trace({ socketId: socket.id, eventName, acknowledgement: short(payload), raw: payload }, 'Socket.IO → acknowledgement');
+  log.trace({ socketId: socket.id, eventName, acknowledgement: payload, raw: payload }, 'Socket.IO → acknowledgement');
   acknowledge(payload);
 }
 
@@ -195,7 +201,9 @@ function notifyProof(io, result) {
 function broadcastChange(io, type, event) {
   log.trace({ type, eventId: event?.id, status: event?.status, raw: event }, 'Рассылка изменения календаря');
   const payload = { type, event };
-  log.trace({ event: 'events:changed', payload: short(payload), raw: payload }, 'Socket.IO → events:changed');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ event: 'events:changed', payload: short(payload), raw: payload }, 'Socket.IO → events:changed');
+  }
   return io.emit('events:changed', payload);
 }
 
