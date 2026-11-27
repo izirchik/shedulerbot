@@ -6,8 +6,9 @@
 // допустимо для MVP при работе с управляемым pooler-адресом Supabase.
 
 import pg from 'pg';
-import { logger } from './logger.js';
+import { createLogger, short } from './logger.js';
 
+const log = createLogger('db');
 const { Pool } = pg;
 const LEADER_LOCK_KEY = 748291034;
 
@@ -62,23 +63,25 @@ RETURNING *;
 `;
 
 async function createDb(config) {
+  log.trace({ raw: config }, 'Создание подключения PostgreSQL');
   const pool = buildPool(config.databaseUrl);
   const state = { leaderClient: null };
-  await pool.query(CREATE_TABLE_SQL);
-  await pool.query(CREATE_INDEX_SQL);
-  logger.info('db', 'Подключение установлено, схема проверена');
+  await queryWithTrace(pool, CREATE_TABLE_SQL, [], 'create table');
+  await queryWithTrace(pool, CREATE_INDEX_SQL, [], 'create index');
+  log.info({}, 'Подключение установлено, схема проверена');
 
   return {
     pool,
     ping: () => ping(pool),
     close: () => closePool(pool, state),
-    query: (text, params) => pool.query(text, params),
+    query: (text, params) => queryWithTrace(pool, text, params, 'query'),
     acquireLeaderLock: () => acquireLeaderLock(pool, state),
     ...buildSchedulerQueries(pool),
   };
 }
 
 function buildPool(databaseUrl) {
+  log.trace({ raw: { databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000 } }, 'Параметры пула PostgreSQL');
   return new Pool({
     connectionString: databaseUrl,
     ssl: { rejectUnauthorized: false },
@@ -88,15 +91,54 @@ function buildPool(databaseUrl) {
   });
 }
 
+/**
+ * Выполняет SQL-запрос и записывает параметры, результат и длительность.
+ * @param {object} client Пул PostgreSQL или выделенное соединение.
+ * @param {string} sql SQL-запрос.
+ * @param {Array<*>} params Параметры SQL-запроса.
+ * @param {string} operation Название операции для трассировки.
+ * @returns {Promise<object>} Результат запроса PostgreSQL.
+ * @throws {Error} Исходная ошибка драйвера pg.
+ */
+async function queryWithTrace(client, sql, params = [], operation = 'query') {
+  const startedAt = Date.now();
+  log.trace({ operation, raw: { sql, params } }, 'SQL запрос отправлен');
+
+  try {
+    const result = await client.query(sql, params);
+    log.trace({
+      operation,
+      durationMs: Date.now() - startedAt,
+      rowCount: result.rowCount,
+      rows: short(result.rows),
+      raw: { sql, params, rows: result.rows },
+    }, 'SQL запрос выполнен');
+    return result;
+  } catch (err) {
+    log.error({
+      operation,
+      err,
+      code: err.code,
+      detail: err.detail,
+      constraint: err.constraint,
+      durationMs: Date.now() - startedAt,
+      raw: { sql, params },
+    }, 'Ошибка SQL-запроса');
+    throw err;
+  }
+}
+
 async function acquireLeaderLock(pool, state) {
+  log.trace({ lockKey: LEADER_LOCK_KEY }, 'Запрос leader-lock');
   const client = await pool.connect();
-  const result = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [LEADER_LOCK_KEY]);
+  const result = await queryWithTrace(client, 'SELECT pg_try_advisory_lock($1) AS locked', [LEADER_LOCK_KEY], 'acquire leader lock');
   if (!result.rows[0]?.locked) {
+    log.warn({ lockKey: LEADER_LOCK_KEY }, 'Leader-lock уже удерживается другим экземпляром');
     client.release();
     throw new Error('Другой экземпляр уже удерживает leader lock');
   }
   state.leaderClient = client;
-  logger.info('db', 'Leader lock получен');
+  log.info({ lockKey: LEADER_LOCK_KEY }, 'Leader lock получен');
   return true;
 }
 
@@ -105,33 +147,33 @@ function buildSchedulerQueries(pool) {
     markMissedEvents: async (graceSec) => {
       const sql = `UPDATE scheduled_events SET status = 'missed', updated_at = now()
         WHERE status = 'scheduled' AND start_at < now() - ($1 * interval '1 second') RETURNING *;`;
-      return (await pool.query(sql, [graceSec])).rows;
+      return (await queryWithTrace(pool, sql, [graceSec], 'mark missed events')).rows;
     },
     failStuckProcessing: async (stuckSec) => {
       const sql = `UPDATE scheduled_events SET status = 'failed',
         error_message = 'прервано перезапуском, проверьте плейлист', updated_at = now()
         WHERE status = 'processing' AND locked_at < now() - ($1 * interval '1 second') RETURNING *;`;
-      return (await pool.query(sql, [stuckSec])).rows;
+      return (await queryWithTrace(pool, sql, [stuckSec], 'fail stuck processing')).rows;
     },
-    claimNextEvent: async () => (await pool.query(CLAIM_EVENT_SQL)).rows[0] || null,
+    claimNextEvent: async () => (await queryWithTrace(pool, CLAIM_EVENT_SQL, [], 'claim next event')).rows[0] || null,
     markCompleted: async (id) => {
       const sql = `UPDATE scheduled_events SET status = 'completed', executed_at = now(), updated_at = now() WHERE id = $1 RETURNING *;`;
-      return (await pool.query(sql, [id])).rows[0] || null;
+      return (await queryWithTrace(pool, sql, [id], 'mark event completed')).rows[0] || null;
     },
     markFailed: async (id, errorMessage) => {
       const sql = `UPDATE scheduled_events SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
-      return (await pool.query(sql, [id, errorMessage])).rows[0] || null;
+      return (await queryWithTrace(pool, sql, [id, errorMessage], 'mark event failed')).rows[0] || null;
     },
     requeueEvent: async (id, errorMessage) => {
       const sql = `UPDATE scheduled_events SET status = 'scheduled', locked_at = NULL, error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
-      return (await pool.query(sql, [id, errorMessage])).rows[0] || null;
+      return (await queryWithTrace(pool, sql, [id, errorMessage], 'requeue event')).rows[0] || null;
     },
-    listCalendarEvents: async () => (await pool.query(`SELECT * FROM scheduled_events
+    listCalendarEvents: async () => (await queryWithTrace(pool, `SELECT * FROM scheduled_events
       WHERE start_at >= now() - interval '30 days' AND status != 'cancelled'
-      ORDER BY start_at, id;`)).rows,
-    countUpcomingEvents: async (username) => (await pool.query(`SELECT count(*)::int AS count
-      FROM scheduled_events WHERE created_by = $1 AND status = 'scheduled' AND start_at > now();`, [username])).rows[0].count,
-    findEvent: async (id) => (await pool.query('SELECT * FROM scheduled_events WHERE id = $1;', [id])).rows[0] || null,
+      ORDER BY start_at, id;`, [], 'list calendar events')).rows,
+    countUpcomingEvents: async (username) => (await queryWithTrace(pool, `SELECT count(*)::int AS count
+      FROM scheduled_events WHERE created_by = $1 AND status = 'scheduled' AND start_at > now();`, [username], 'count upcoming events')).rows[0].count,
+    findEvent: async (id) => (await queryWithTrace(pool, 'SELECT * FROM scheduled_events WHERE id = $1;', [id], 'find event')).rows[0] || null,
     insertEvent: (event) => insertEvent(pool, event),
     updateEvent: (event) => updateEvent(pool, event),
     cancelEvent: (id, version) => cancelEvent(pool, id, version),
@@ -143,7 +185,7 @@ async function insertEvent(pool, event) {
     (kind, media_url, media_type, media_id, title, start_at, end_at, skip_current, created_by)
     VALUES ('media', $1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;`;
   const values = [event.mediaUrl, event.mediaType, event.mediaId, event.title, event.startAt, event.endAt, event.skipCurrent, event.createdBy];
-  return (await pool.query(sql, values)).rows[0];
+  return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }
 
 async function updateEvent(pool, event) {
@@ -151,33 +193,35 @@ async function updateEvent(pool, event) {
     title = $6, start_at = $7, end_at = $8, skip_current = $9, version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
   const values = [event.id, event.version, event.mediaUrl, event.mediaType, event.mediaId, event.title, event.startAt, event.endAt, event.skipCurrent];
-  return (await pool.query(sql, values)).rows[0] || null;
+  return (await queryWithTrace(pool, sql, values, 'update event')).rows[0] || null;
 }
 
 async function cancelEvent(pool, id, version) {
   const sql = `UPDATE scheduled_events SET status = 'cancelled', version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
-  return (await pool.query(sql, [id, version])).rows[0] || null;
+  return (await queryWithTrace(pool, sql, [id, version], 'cancel event')).rows[0] || null;
 }
 
 async function ping(pool) {
   try {
-    await pool.query('SELECT 1');
+    await queryWithTrace(pool, 'SELECT 1', [], 'health ping');
+    log.trace({}, 'Проверка PostgreSQL прошла успешно');
     return { ok: true, status: 'up' };
   } catch (err) {
-    logger.error('db', `Ping failed: ${err.message}`);
+    log.error({ err }, 'Проверка PostgreSQL завершилась ошибкой');
     return { ok: false, status: 'down' };
   }
 }
 
 async function closePool(pool, state) {
   if (state.leaderClient) {
+    log.trace({}, 'Освобождение соединения leader-lock');
     state.leaderClient.release();
     state.leaderClient = null;
   }
-  logger.info('db', 'Закрытие пула соединений');
+  log.info({}, 'Закрытие пула соединений');
   await pool.end();
-  logger.info('db', 'Пул закрыт');
+  log.info({}, 'Пул соединений закрыт');
 }
 
 export { createDb };
