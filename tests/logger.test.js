@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createLogger, getRecentLogs, short } from '../src/logger.js';
+import { createLogger, getRecentLogs, runWithTraceId, short } from '../src/logger.js';
 
 describe('logger - Pino и кольцевой буфер', () => {
   it('хранит не более 200 записей info и выше', () => {
@@ -68,6 +68,26 @@ describe('logger - DEBUG', () => {
     assert.ok(entries.some((entry) => entry.marker === 'bot-trace' && entry.level === 10));
     assert.ok(!entries.some((entry) => entry.marker === 'web-trace'));
     assert.ok(entries.some((entry) => entry.marker === 'web-info' && entry.level === 30));
+  });
+});
+
+describe('logger - AsyncLocalStorage trace context', () => {
+  it('сохраняет traceId через асинхронные продолжения', async () => {
+    const log = createLogger('tests/logger/trace');
+    const marker = `trace-${process.pid}-${Date.now()}`;
+
+    await runWithTraceId('logger-test', async () => {
+      log.info({ marker, step: 'before' }, 'trace before await');
+      await Promise.resolve();
+      log.info({ marker, step: 'after' }, 'trace after await');
+    });
+
+    const entries = getRecentLogs().filter((entry) => entry.marker === marker);
+    assert.equal(entries.length, 2);
+    assert.ok(entries[0].traceId);
+    assert.equal(entries[0].traceId, entries[1].traceId);
+    assert.equal(entries[0].traceSource, 'logger-test');
+    assert.equal(entries[1].traceSource, 'logger-test');
   });
 });
 
