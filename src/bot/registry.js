@@ -20,26 +20,13 @@ function createRegistry(selfUsername) {
       log.trace({ loggedIn: state.loggedIn, fresh: isFresh() }, 'Изменён признак входа бота');
     },
     applyUserlist: (list) => {
-      if (log.isLevelEnabled('trace')) {
-        log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'Обновление userlist');
-      }
       applyUserlist(state, list);
       log.info({ userCount: state.users.size, fresh: isFresh() }, 'Реестр пользователей синхронизирован');
     },
-    applyAddUser: (user) => {
-      log.trace({ raw: user }, 'Обновление реестра: addUser');
-      upsertUser(state.users, user);
-    },
-    applyUserLeave: (user) => {
-      log.trace({ raw: user }, 'Обновление реестра: userLeave');
-      deleteUser(state.users, user);
-    },
-    applySetUserRank: (data) => {
-      log.trace({ raw: data }, 'Обновление реестра: setUserRank');
-      updateRank(state.users, data);
-    },
+    applyAddUser: (user) => upsertUser(state.users, user),
+    applyUserLeave: (user) => deleteUser(state.users, user),
+    applySetUserRank: (data) => updateRank(state.users, data),
     applySetPermissions: (perms) => {
-      log.trace({ permissionCount: Object.keys(perms || {}).length, raw: perms }, 'Обновление permissions комнаты');
       applyPermissions(state, perms);
       log.info({ fresh: isFresh() }, 'Разрешения комнаты синхронизированы');
     },
@@ -47,10 +34,7 @@ function createRegistry(selfUsername) {
       state.playlistLocked = Boolean(locked);
       log.info({ playlistLocked: state.playlistLocked }, 'Изменена блокировка плейлиста');
     },
-    applyChannelOptions: (options) => {
-      log.trace({ raw: options }, 'Получены настройки канала');
-      applyChannelOptions(state, options);
-    },
+    applyChannelOptions: (options) => applyChannelOptions(state, options),
     reset: () => {
       log.warn({ previousUserCount: state.users.size }, 'Сброс реестра комнаты');
       resetState(state);
