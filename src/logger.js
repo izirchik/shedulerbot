@@ -164,7 +164,7 @@ function stopDebugWarning() {
   debugWarningTimer = null;
 }
 
-if (process.env.DEBUG === '1') {
+if (debugSetting === '1') {
   writeDebugWarning();
   debugWarningTimer = setInterval(writeDebugWarning, 5 * 60 * 1000);
   debugWarningTimer.unref();
