@@ -99,9 +99,12 @@ function attachHandlers(socket, config, registry, state, botNameLower, callbacks
   attachLifecycleHandlers(socket, config, registry, state, callbacks);
   attachRegistryHandlers(socket, registry, callbacks);
   attachPmHandler(socket, botNameLower, callbacks);
-  socket.onAny((eventName, ...args) => runWithTraceId(`cytube:${eventName}`, () => {
-    log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'Получено событие CyTube');
-  }));
+  socket.onAny((eventName, ...args) => {
+    if (!log.isLevelEnabled('trace')) return;
+    runWithTraceId(`cytube:${eventName}`, () => {
+      log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'Получено событие CyTube');
+    });
+  });
 }
 
 function attachLifecycleHandlers(socket, config, registry, state, callbacks) {
@@ -133,7 +136,9 @@ function attachLifecycleHandlers(socket, config, registry, state, callbacks) {
 
 function onCyTubeEvent(socket, eventName, handler) {
   const tracedHandler = (...args) => runWithTraceId(`cytube:${eventName}`, () => {
-    log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'CyTube event handler');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'CyTube event handler');
+    }
     return handler(...args);
   });
   socket.on(eventName, tracedHandler);
@@ -166,7 +171,9 @@ function handleKick(data, socket, state, registry, callbacks) {
 
 function attachRegistryHandlers(socket, registry, callbacks) {
   onCyTubeEvent(socket, 'userlist', (list) => {
-    log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'CyTube → userlist');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'CyTube → userlist');
+    }
     registry.applyUserlist(list);
     callbacks.onStateChange();
   });
