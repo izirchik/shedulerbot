@@ -1,71 +1,123 @@
-// src/logger.js — вывод в console + кольцевой буфер последних 200 строк (для админки)
-// Почему кольцевой буфер: админка показывает логи без внешних зависимостей.
-// Секреты маскируются перед записью.
+// src/logger.js — единая настройка Pino, stdout и кольцевого буфера диагностики.
+// DEBUG выбирает модули для trace; глобальная отладка не сохраняет строки в буфер админки.
+
+import pino from 'pino';
 
 const MAX_BUFFER_SIZE = 200;
+const MAX_SHORT_STRING_LENGTH = 300;
+const MAX_SHORT_ARRAY_ITEMS = 10;
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
+const recentLogs = [];
+const debugSetting = (process.env.DEBUG || '').trim();
+const debugModules = debugSetting.split(',').map((name) => name.trim()).filter(Boolean);
+const debugAllModules = debugSetting === '1' || debugSetting === '*';
+const enableBuffer = !debugAllModules;
 
-const SECRET_PATTERNS = [
-  /password[=:]\s*\S+/gi,
-  /token[=:]\s*\S+/gi,
-  /postgresql:\/\/[^\s]+/gi,
-  /DATABASE_URL[=:]\s*\S+/gi,
+const streams = [
+  { level: 'trace', stream: process.stdout },
 ];
 
-function maskSecrets(text) {
-  let masked = String(text);
-  for (const pattern of SECRET_PATTERNS) {
-    masked = masked.replace(pattern, (match) => {
-      const eqIndex = match.search(/[=:]/);
-      if (eqIndex === -1) return '***';
-      return match.slice(0, eqIndex + 1) + ' ***';
-    });
-  }
-  return masked;
+if (enableBuffer) {
+  streams.push({ level: 'info', stream: createBufferStream() });
 }
 
-function createLogger() {
-  const buffer = [];
+const output = pino.multistream(streams);
 
-  function pushToBuffer(entry) {
-    buffer.push(entry);
-    if (buffer.length > MAX_BUFFER_SIZE) {
-      buffer.shift();
+/**
+ * Создаёт Pino-логгер с именем модуля и индивидуальным уровнем детализации.
+ * @param {string} moduleName Имя модуля для префикса и фильтра DEBUG.
+ * @returns {import('pino').Logger} Настроенный логгер модуля.
+ */
+function createLogger(moduleName) {
+  const name = String(moduleName || 'app');
+  const logger = pino({
+    level: resolveModuleLevel(name),
+    base: { module: name },
+    timestamp: pino.stdTimeFunctions.isoTime,
+  }, output);
+
+  return logger;
+}
+
+/**
+ * Выбирает уровень логирования для модуля с учётом переменной DEBUG.
+ * @param {string} moduleName Имя модуля.
+ * @returns {string} Уровень Pino.
+ */
+function resolveModuleLevel(moduleName) {
+  const isDebugModule = debugAllModules
+    || debugModules.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
+
+  if (isDebugModule) return 'trace';
+
+  const configuredLevel = (process.env.LOG_LEVEL || 'info').trim().toLowerCase();
+  return LOG_LEVELS.includes(configuredLevel) ? configuredLevel : 'info';
+}
+
+/**
+ * Создаёт поток, который сохраняет последние информационные сообщения для админки.
+ * @returns {{write: (line: string) => void}} Поток для Pino multistream.
+ */
+function createBufferStream() {
+  return {
+    write(line) {
+      try {
+        recentLogs.push(JSON.parse(line));
+      } catch {
+        recentLogs.push({ level: 50, msg: line.trim(), module: 'logger' });
+      }
+
+      if (recentLogs.length > MAX_BUFFER_SIZE) {
+        recentLogs.shift();
+      }
+    },
+  };
+}
+
+/**
+ * Возвращает копию последних записей уровня info и выше.
+ * @returns {Array<object>} Последние записи в порядке поступления.
+ */
+function getRecentLogs() {
+  return recentLogs.map((entry) => ({ ...entry }));
+}
+
+/**
+ * Сокращает длинную строку, массив или объект для компактного поля лога.
+ * @param {*} value Значение для сокращения.
+ * @returns {*} Сокращённая копия значения; короткие значения возвращаются без изменений.
+ */
+function short(value) {
+  if (typeof value === 'string') return shortString(value);
+
+  if (Array.isArray(value)) {
+    const shortened = value.slice(0, MAX_SHORT_ARRAY_ITEMS).map(short);
+    if (value.length > MAX_SHORT_ARRAY_ITEMS) {
+      shortened.push(`… ещё ${value.length - MAX_SHORT_ARRAY_ITEMS}`);
+    }
+    return shortened;
+  }
+
+  if (value && typeof value === 'object') {
+    try {
+      return shortString(JSON.stringify(value));
+    } catch {
+      return '[unserializable]';
     }
   }
 
-  function formatEntry(level, module, message) {
-    const timestamp = new Date().toISOString();
-    return { timestamp, level, module, message };
-  }
-
-  function info(module, message) {
-    const masked = maskSecrets(message);
-    const entry = formatEntry('info', module, masked);
-    console.log(`${entry.timestamp} [${module}] ${masked}`);
-    pushToBuffer(entry);
-  }
-
-  function error(module, message) {
-    const masked = maskSecrets(message);
-    const entry = formatEntry('error', module, masked);
-    console.error(`${entry.timestamp} [${module}] ERROR: ${masked}`);
-    pushToBuffer(entry);
-  }
-
-  function warn(module, message) {
-    const masked = maskSecrets(message);
-    const entry = formatEntry('warn', module, masked);
-    console.warn(`${entry.timestamp} [${module}] WARN: ${masked}`);
-    pushToBuffer(entry);
-  }
-
-  function getBuffer() {
-    return [...buffer];
-  }
-
-  return { info, error, warn, getBuffer };
+  return value;
 }
 
-const logger = createLogger();
+/**
+ * Ограничивает длину строки и добавляет число отброшенных символов.
+ * @param {string} value Исходная строка.
+ * @returns {string} Исходная или сокращённая строка.
+ */
+function shortString(value) {
+  if (value.length <= MAX_SHORT_STRING_LENGTH) return value;
+  const omitted = value.length - MAX_SHORT_STRING_LENGTH;
+  return `${value.slice(0, MAX_SHORT_STRING_LENGTH)}… (+${omitted} символов)`;
+}
 
-export { createLogger, logger };
+export { createLogger, getRecentLogs, short };
