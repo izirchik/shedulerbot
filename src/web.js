@@ -4,7 +4,7 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createLogger, runWithTraceId, short } from './logger.js';
+import { createLogger, runWithTraceId } from './logger.js';
 
 const log = createLogger('web');
 const TEST_PAGE_DIR = fileURLToPath(new URL('../public/test', import.meta.url));
