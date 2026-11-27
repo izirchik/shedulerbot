@@ -8,13 +8,14 @@ import { createAuth } from './auth/index.js';
 import { createScheduler } from './scheduler/index.js';
 import { createConnector } from './connector/index.js';
 import { startWeb, closeServer } from './web.js';
-import { createLogger } from './logger.js';
+import { createLogger, runWithTraceId } from './logger.js';
 
 const log = createLogger('index');
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main() {
   const config = loadConfig();
+  const debugWarningTimer = startDebugWarning();
   log.trace({ raw: config }, 'Запуск приложения с конфигурацией');
 
   const db = await createDb(config);
@@ -27,13 +28,14 @@ async function main() {
   const connector = createConnector({ httpServer: web.server, auth, scheduler, bot, config });
   log.trace({ port: config.port }, 'Основные модули созданы');
 
-  registerShutdown(web.server, db, bot, scheduler, connector);
+  registerShutdown(web.server, db, bot, scheduler, connector, debugWarningTimer);
   registerErrorHandlers();
 
-  bot.onPm((from, text) => {
+  bot.onPm((from, text) => runWithTraceId('cytube-pm', () => {
     log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
-    connector.notifyProof(auth.handleProof(text, from));
-  });
+    const result = auth.handleProof(text, from);
+    connector.notifyProof(result);
+  }));
 
   await db.acquireLeaderLock();
   bot.onState((online) => {
@@ -46,12 +48,13 @@ async function main() {
   log.info({ port: config.port }, 'Приложение запущено');
 }
 
-function registerShutdown(server, db, bot, scheduler, connector) {
+function registerShutdown(server, db, bot, scheduler, connector, debugWarningTimer) {
   let isShuttingDown = false;
 
   const shutdown = async (signal) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
+    if (debugWarningTimer) clearInterval(debugWarningTimer);
 
     log.info({ signal }, 'Получен сигнал завершения');
     const forceTimer = startForceTimer();
@@ -81,6 +84,25 @@ function startForceTimer() {
     log.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, 'Принудительное завершение по таймауту');
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS);
+  timer.unref();
+  return timer;
+}
+
+
+function startDebugWarning() {
+  if (process.env.DEBUG !== '1') return null;
+
+  const writeWarning = () => {
+    log.warn({
+      debug: process.env.DEBUG,
+      raw: {
+        warning: 'DEBUG=1 пишет пароли, токены, challenge-коды, request/response body и SQL-параметры в stdout и кольцевой буфер',
+      },
+    }, 'ВНИМАНИЕ: включён DEBUG=1. Логи содержат секреты и полные диагностические данные');
+  };
+
+  writeWarning();
+  const timer = setInterval(writeWarning, 5 * 60 * 1000);
   timer.unref();
   return timer;
 }
