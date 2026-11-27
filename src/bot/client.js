@@ -140,6 +140,8 @@ function attachRegistryHandlers(socket, registry, callbacks) {
     callbacks.onStateChange();
   });
   socket.on('setPlaylistLocked', (locked) => registry.applyPlaylistLocked(locked));
+  socket.on('channelOpts', (options) => registry.applyChannelOptions(options));
+  socket.on('setChannelOpts', (options) => registry.applyChannelOptions(options));
 }
 
 function attachPmHandler(socket, botNameLower, callbacks) {

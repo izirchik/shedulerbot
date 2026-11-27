@@ -16,6 +16,7 @@ function createRegistry(selfUsername) {
     applySetUserRank: (data) => updateRank(state.users, data),
     applySetPermissions: (perms) => applyPermissions(state, perms),
     applyPlaylistLocked: (locked) => { state.playlistLocked = Boolean(locked); },
+    applyChannelOptions: (options) => applyChannelOptions(state, options),
     reset: () => resetState(state),
     directory: buildDirectory(state, selfNameLower, isFresh),
   };
@@ -26,6 +27,7 @@ function makeEmptyState() {
     users: new Map(),
     permissions: {},
     playlistLocked: false,
+    openQueue: null,
     loggedIn: false,
     hasUserlist: false,
     hasPermissions: false,
@@ -66,10 +68,17 @@ function applyPermissions(state, perms) {
   state.hasPermissions = true;
 }
 
+function applyChannelOptions(state, options) {
+  if (typeof options?.openqueue === 'boolean') {
+    state.openQueue = options.openqueue;
+  }
+}
+
 function resetState(state) {
   state.users.clear();
   state.permissions = {};
   state.playlistLocked = false;
+  state.openQueue = null;
   state.loggedIn = false;
   state.hasUserlist = false;
   state.hasPermissions = false;
@@ -80,9 +89,21 @@ function buildDirectory(state, selfNameLower, isFresh) {
     getUser: (name) => (name ? state.users.get(String(name).toLowerCase()) || null : null),
     getPermissions: () => ({ ...state.permissions }),
     isLocked: () => state.playlistLocked,
+    snapshot: () => snapshotDirectory(state, selfNameLower, isFresh),
     isFresh,
     self: () => state.users.get(selfNameLower) || { name: selfNameLower, rank: -1 },
     getUsers: () => Array.from(state.users.values()),
+  };
+}
+
+function snapshotDirectory(state, selfNameLower, isFresh) {
+  return {
+    fresh: isFresh(),
+    users: Array.from(state.users.values()),
+    permissions: { ...state.permissions },
+    playlistLocked: state.playlistLocked,
+    openqueue: state.openQueue,
+    self: state.users.get(selfNameLower) || { name: selfNameLower, rank: -1 },
   };
 }
 

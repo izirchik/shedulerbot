@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
 
 function setValidRequiredEnv() {
+  process.env.PUBLIC_BASE_URL = 'https://scheduler.example.com';
   process.env.DATABASE_URL = 'postgresql://test:test@localhost/test';
   process.env.CYTUBE_HOST = 'https://tv.2ch.su';
   process.env.CYTUBE_CHANNEL = 'test';
@@ -45,10 +46,57 @@ describe('loadConfig', () => {
   });
 
   it('выходит с кодом 1 без DATABASE_URL', () => {
+    setValidRequiredEnv();
     const { exitCode, errors } = runWithoutDatabaseUrl();
     assert.equal(exitCode, 1);
     const mentioned = errors.some((e) => String(e).includes('DATABASE_URL'));
     assert.ok(mentioned, 'должен упомянуть DATABASE_URL');
+  });
+
+});
+
+describe('loadConfig - публичный адрес и debug', () => {
+  it('выходит с кодом 1 без PUBLIC_BASE_URL', () => {
+    setValidRequiredEnv();
+    delete process.env.PUBLIC_BASE_URL;
+    let exitCode = null;
+    const originalExit = process.exit;
+    const originalError = console.error;
+    const errors = [];
+    process.exit = (code) => { exitCode = code; throw new Error('EXIT'); };
+    console.error = (message) => errors.push(message);
+
+    try {
+      loadConfig();
+    } catch (err) {
+      if (err.message !== 'EXIT') throw err;
+    } finally {
+      process.exit = originalExit;
+      console.error = originalError;
+    }
+
+    assert.equal(exitCode, 1);
+    assert.ok(errors.some((message) => String(message).includes('PUBLIC_BASE_URL')));
+  });
+
+  it('включает снимок реестра только при DEBUG_REGISTRY=1', () => {
+    setValidRequiredEnv();
+    process.env.DEBUG_REGISTRY = '1';
+    assert.equal(loadConfig().debugRegistry, true);
+    process.env.DEBUG_REGISTRY = 'true';
+    assert.equal(loadConfig().debugRegistry, false);
+  });
+});
+
+describe('loadConfig - числовые настройки', () => {
+  let savedEnv;
+
+  beforeEach(() => {
+    savedEnv = { ...process.env };
+  });
+
+  afterEach(() => {
+    process.env = savedEnv;
   });
 
   it('возвращает значения по умолчанию при заданных обязательных', () => {

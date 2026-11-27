@@ -5,15 +5,15 @@ import express from 'express';
 import { logger } from './logger.js';
 
 function startWeb(config, db, bot = null, scheduler = null) {
-  const app = buildApp(db, bot, scheduler);
+  const app = buildApp(config, db, bot, scheduler);
   const server = listen(app, config.port);
   return { app, server };
 }
 
-function buildApp(db, bot, scheduler) {
+function buildApp(config, db, bot, scheduler) {
   const app = express();
   app.disable('x-powered-by');
-  app.get('/health', (request, response) => handleHealth(request, response, db, bot, scheduler));
+  app.get('/health', (request, response) => handleHealth(request, response, config, db, bot, scheduler));
   return app;
 }
 
@@ -24,7 +24,7 @@ function listen(app, port) {
   return server;
 }
 
-async function handleHealth(_request, response, db, bot, scheduler) {
+async function handleHealth(_request, response, config, db, bot, scheduler) {
   const dbHealth = await db.ping();
 
   const body = {
@@ -37,7 +37,21 @@ async function handleHealth(_request, response, db, bot, scheduler) {
     },
   };
 
+  addRegistrySnapshot(body, config, dbHealth, bot);
+
   response.status(200).json(body);
+}
+
+function addRegistrySnapshot(body, config, dbHealth, bot) {
+  if (!config.debugRegistry || !bot) return;
+  const botState = bot.getState();
+  body.registry = {
+    ...bot.directory.snapshot(),
+    db: dbHealth.status,
+    botConnected: botState.connected,
+    synced: botState.online,
+    playlistLocked: botState.playlistLocked,
+  };
 }
 
 function resolveBotStatus(bot) {

@@ -33,11 +33,13 @@ function readEnv() {
     misfireGraceSec:      parseInt(process.env.MISFIRE_GRACE_SEC, 10) || 300,
     maxUpcomingPerUser:   parseInt(process.env.MAX_UPCOMING_PER_USER, 10) || 10,
     maxFutureDays:        parseInt(process.env.MAX_FUTURE_DAYS, 10) || 90,
+    debugRegistry:        process.env.DEBUG_REGISTRY === '1',
   };
 }
 
 function findMissing(raw) {
   const required = [
+    ['PUBLIC_BASE_URL', raw.publicBaseUrl],
     ['DATABASE_URL', raw.databaseUrl],
     ['CYTUBE_HOST', raw.cytubeHost],
     ['CYTUBE_CHANNEL', raw.cytubeChannel],

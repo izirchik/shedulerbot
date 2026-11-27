@@ -67,7 +67,8 @@ git remote set-url origin https://github.com/nsected/shedulerbot.git
 * Флаг окружения DEBUG_REGISTRY=1. По умолчанию выключен. Добавь в .env.example
    и config.js (необязательная переменная).
    Если флаг включён, в тело /health добавляется поле "registry" со значением
-   bot.directory.snapshot(): fresh, users[{name, rank}], permissions,
+   bot.directory.snapshot(): fresh, users[{name, rank}], permissions, Статус БД (`db`), 
+  Статус подключения бота к CyTube (`botConnected`, `synced`, `playlistLocked`, `openqueue`).
    playlistLocked, self. Если snapshot() ещё нет, сначала добавь его
 
 * `scheduler/media-link.js`: таблица правил для `yt`, `vi`, `dm`, `fi`, юнит-тесты;

@@ -51,6 +51,7 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
   };
 
   const onQueueFail = (data) => {
+    if (!isMatchingQueueFail(data, media)) return;
     cleanup();
     reject(new Error(data?.msg || 'CyTube отклонил добавление видео'));
   };
@@ -68,6 +69,11 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
     timer = createdTimer;
     return cleanup;
   };
+}
+
+function isMatchingQueueFail(data, media) {
+  if (!data?.id) return false;
+  return String(data.id) === String(media.id);
 }
 
 function isMatchingQueue(data, botNameLower, media) {

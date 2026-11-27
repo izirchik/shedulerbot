@@ -123,8 +123,11 @@ function notifyBatch(onChange, events) {
 }
 
 function notifyOne(onChange, event) {
-  if (event && onChange) {
+  if (!event || !onChange) return;
+  try {
     onChange('upsert', event);
+  } catch (err) {
+    logger.error('scheduler', `Ошибка подписчика onChange: ${err.message}`);
   }
 }
 

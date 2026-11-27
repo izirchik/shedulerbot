@@ -37,6 +37,7 @@ function createBot(config) {
       connected: client.isConnected(),
       kicked: client.isKicked(),
       self: registry.directory.self(),
+      playlistLocked: registry.directory.isLocked(),
     }),
     directory: registry.directory,
     playlist,

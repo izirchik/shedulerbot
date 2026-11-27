@@ -47,6 +47,27 @@ describe('bot/registry', () => {
     assert.equal(registry.isFresh(), false);
     assert.equal(registry.directory.getUser('alice'), null);
   });
+
+});
+
+describe('bot/registry snapshot', () => {
+  it('отдаёт снимок реестра для отладочного health', () => {
+    const registry = createRegistry('_testbot');
+    registry.setLoggedIn(true);
+    registry.applyUserlist([{ name: '_TestBot', rank: 2 }, { name: 'Alice', rank: 1 }]);
+    registry.applySetPermissions({ playlistadd: 1.5 });
+    registry.applyPlaylistLocked(true);
+    registry.applyChannelOptions({ openqueue: false });
+
+    assert.deepEqual(registry.directory.snapshot(), {
+      fresh: true,
+      users: [{ name: '_testbot', rank: 2 }, { name: 'alice', rank: 1 }],
+      permissions: { playlistadd: 1.5 },
+      playlistLocked: true,
+      openqueue: false,
+      self: { name: '_testbot', rank: 2 },
+    });
+  });
 });
 
 describe('bot/PM filter', () => {

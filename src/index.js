@@ -13,8 +13,6 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 async function main() {
   const config = loadConfig();
   const db = await createDb(config);
-  await db.acquireLeaderLock();
-
   const bot = createBot(config);
   const scheduler = createScheduler({ db, bot, config });
   const web = startWeb(config, db, bot, scheduler);
@@ -22,6 +20,7 @@ async function main() {
   registerShutdown(web.server, db, bot, scheduler);
   registerErrorHandlers();
 
+  await db.acquireLeaderLock();
   bot.onState((online) => logger.info('index', `Состояние бота: online=${online}`));
   await bot.start();
   scheduler.start();
