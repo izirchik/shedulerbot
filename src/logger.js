@@ -2,16 +2,21 @@
 // DEBUG выбирает модули для trace; буфер сохраняет info+ или полную трассировку выбранных модулей.
 
 import pino from 'pino';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 
 const MAX_BUFFER_SIZE = 200;
 const MAX_SHORT_STRING_LENGTH = 300;
 const MAX_SHORT_ARRAY_ITEMS = 10;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 const recentLogs = [];
+const traceStorage = new AsyncLocalStorage();
 const debugSetting = (process.env.DEBUG || '').trim();
 const debugModules = debugSetting.split(',').map((name) => name.trim()).filter(Boolean);
 const debugAllModules = debugSetting === '1' || debugSetting === '*';
-const bufferLevel = debugSetting ? 'trace' : 'info';
+const hasDebugFilter = debugAllModules || debugModules.length > 0;
+const bufferLevel = hasDebugFilter ? 'trace' : 'info';
+const backgroundTraceId = `background-${process.pid}`;
 
 const streams = [
   { level: 'trace', stream: process.stdout },
@@ -31,7 +36,31 @@ function createLogger(moduleName) {
     level: resolveModuleLevel(name),
     base: { module: name },
     timestamp: pino.stdTimeFunctions.isoTime,
+    mixin: addTraceContext,
   }, output);
+}
+
+/**
+ * Добавляет контекст текущей асинхронной операции к каждой записи.
+ * @returns {{traceId: string, traceSource?: string}} Поля корреляции лога.
+ */
+function addTraceContext() {
+  const context = traceStorage.getStore();
+  return {
+    traceId: context?.traceId || backgroundTraceId,
+    ...(context?.source ? { traceSource: context.source } : {}),
+  };
+}
+
+/**
+ * Выполняет callback в отдельном контексте трассировки.
+ * @param {string} source Источник операции: http, socket, pm, scheduler.
+ * @param {Function} callback Асинхронная или синхронная операция.
+ * @param {string} traceId Идентификатор цепочки; по умолчанию генерируется UUID.
+ * @returns {*} Результат callback.
+ */
+function runWithTraceId(source, callback, traceId = randomUUID()) {
+  return traceStorage.run({ traceId, source }, callback);
 }
 
 /**
@@ -115,4 +144,4 @@ function shortString(value) {
   return `${value.slice(0, MAX_SHORT_STRING_LENGTH)}… (+${omitted} символов)`;
 }
 
-export { createLogger, getRecentLogs, short };
+export { createLogger, getRecentLogs, runWithTraceId, short };
