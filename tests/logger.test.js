@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createLogger, getRecentLogs, runWithTraceId, short } from '../src/logger.js';
 
+process.env.LOG_LEVEL = 'info';
+
 describe('logger - Pino и кольцевой буфер', () => {
   it('хранит не более 200 записей info и выше', () => {
     const log = createLogger('tests/logger/buffer');
