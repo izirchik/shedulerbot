@@ -68,9 +68,14 @@ async function sendInitialState(socket, scheduler, bot) {
   try {
     const events = await scheduler.list();
     const botState = { online: bot.isReady() };
+    const clientConfig = { commands: [] };
+
+    log.trace({ socketId: socket.id, event: 'events:list', eventCount: events.length, payload: short(events), raw: events }, 'Socket.IO → events:list');
     socket.emit('events:list', events);
+    log.trace({ socketId: socket.id, event: 'bot:state', raw: botState }, 'Socket.IO → bot:state');
     socket.emit('bot:state', botState);
-    socket.emit('config', { commands: [] });
+    log.trace({ socketId: socket.id, event: 'config', raw: clientConfig }, 'Socket.IO → config');
+    socket.emit('config', clientConfig);
     log.trace({
       socketId: socket.id,
       eventCount: events.length,
