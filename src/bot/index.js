@@ -61,11 +61,11 @@ function createBot(config) {
     chat,
     onPm: (listener) => {
       log.trace({}, 'Добавлен подписчик PM бота');
-      pmListeners.push(listener);
+      return pmListeners.push(listener);
     },
     onState: (listener) => {
       log.trace({}, 'Добавлен подписчик состояния бота');
-      stateListeners.push(listener);
+      return stateListeners.push(listener);
     },
   };
 }
