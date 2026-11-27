@@ -1,7 +1,7 @@
 // src/bot/chat.js — отправка сообщений в чат и ожидание ответа от другого бота
 // Подписка на события создаётся ДО отправки сообщения, чтобы не пропустить быстрый ответ.
 
-import { createLogger, short } from '../logger.js';
+import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('bot/chat');
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -48,7 +48,8 @@ function awaitQueueBy(socket, botName, timeoutMs) {
       log.info({ botName, uid: data.item.uid }, 'Получен элемент от целевого бота');
       resolve(data.item.uid);
     };
-    const cleanup = setupWait(socket, 'queue', onQueue, timeoutMs, reject, 'Таймаут ожидания элемента от бота');
+    const tracedOnQueue = (...args) => runWithTraceId('cytube:queue', () => onQueue(...args));
+    const cleanup = setupWait(socket, 'queue', tracedOnQueue, timeoutMs, reject, 'Таймаут ожидания элемента от бота');
   });
 }
 
@@ -73,7 +74,8 @@ function awaitChatLink(socket, botName, timeoutMs) {
       log.info({ botName, url }, 'Получена ссылка от целевого бота');
       resolve(url);
     };
-    const cleanup = setupWait(socket, 'chatMsg', onChatMsg, timeoutMs, reject, 'Таймаут ожидания ссылки от бота');
+    const tracedOnChatMsg = (...args) => runWithTraceId('cytube:chatMsg', () => onChatMsg(...args));
+    const cleanup = setupWait(socket, 'chatMsg', tracedOnChatMsg, timeoutMs, reject, 'Таймаут ожидания ссылки от бота');
   });
 }
 
