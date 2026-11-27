@@ -2,7 +2,7 @@
 // Операции выполняются строго по одной через цепочку промисов.
 // Локальная копия плейлиста не ведётся.
 
-import { createLogger, short } from '../logger.js';
+import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('bot/playlist');
 const OPERATION_TIMEOUT_MS = 10_000;
@@ -69,14 +69,17 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
     reject(error);
   };
 
+  const tracedOnQueue = (...args) => runWithTraceId('cytube:queue', () => onQueue(...args));
+  const tracedOnQueueFail = (...args) => runWithTraceId('cytube:queueFail', () => onQueueFail(...args));
+
   function cleanup() {
     if (timer) clearTimeout(timer);
-    socket.off('queue', onQueue);
-    socket.off('queueFail', onQueueFail);
+    socket.off('queue', tracedOnQueue);
+    socket.off('queueFail', tracedOnQueueFail);
   }
 
-  socket.on('queue', onQueue);
-  socket.on('queueFail', onQueueFail);
+  socket.on('queue', tracedOnQueue);
+  socket.on('queueFail', tracedOnQueueFail);
 
   return (createdTimer) => {
     timer = createdTimer;
@@ -126,10 +129,11 @@ function attachPlayListener(socket, targetUid, resolve) {
 
   function cleanup() {
     if (timer) clearTimeout(timer);
-    socket.off('setCurrent', onSetCurrent);
+    socket.off('setCurrent', tracedOnSetCurrent);
   }
 
-  socket.on('setCurrent', onSetCurrent);
+  const tracedOnSetCurrent = (currentUid) => runWithTraceId('cytube:setCurrent', () => onSetCurrent(currentUid));
+  socket.on('setCurrent', tracedOnSetCurrent);
 
   return (createdTimer) => {
     timer = createdTimer;
