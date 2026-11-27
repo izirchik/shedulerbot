@@ -144,4 +144,29 @@ function shortString(value) {
   return `${value.slice(0, MAX_SHORT_STRING_LENGTH)}… (+${omitted} символов)`;
 }
 
-export { createLogger, getRecentLogs, runWithTraceId, short };
+
+const debugWarningLog = createLogger('logger');
+let debugWarningTimer = null;
+
+function writeDebugWarning() {
+  debugWarningLog.warn({
+    debug: process.env.DEBUG,
+    raw: {
+      warning: 'DEBUG=1 пишет пароли, токены, challenge-коды, request/response body и SQL-параметры в stdout и кольцевой буфер',
+    },
+  }, 'ВНИМАНИЕ: включён DEBUG=1. Логи содержат секреты и полные диагностические данные');
+}
+
+function stopDebugWarning() {
+  if (!debugWarningTimer) return;
+  clearInterval(debugWarningTimer);
+  debugWarningTimer = null;
+}
+
+if (process.env.DEBUG === '1') {
+  writeDebugWarning();
+  debugWarningTimer = setInterval(writeDebugWarning, 5 * 60 * 1000);
+  debugWarningTimer.unref();
+}
+
+export { createLogger, getRecentLogs, runWithTraceId, short, stopDebugWarning };
