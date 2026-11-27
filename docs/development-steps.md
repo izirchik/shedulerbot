@@ -59,7 +59,7 @@
 * `send` отправляет сообщение в чат.
 
 ---
-
+git remote set-url origin https://github.com/nsected/shedulerbot.git
 ## Этап 3. Планировщик (ядро продукта)
 
 **Делаем:**
