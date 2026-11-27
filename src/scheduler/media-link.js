@@ -15,7 +15,9 @@ const MEDIA_RULES = [
 
 /** Разбирает URL в { type, id } или возвращает null, если формат не поддерживается. */
 function parseMediaLink(rawUrl) {
-  log.trace({ url: short(rawUrl), raw: rawUrl }, 'Разбор ссылки на медиа начат');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ url: short(rawUrl), raw: rawUrl }, 'Разбор ссылки на медиа начат');
+  }
   const url = parseHttpUrl(rawUrl);
   if (!url) {
     log.trace({ url: short(rawUrl), raw: rawUrl }, 'Ссылка не является корректным HTTP URL');
@@ -42,7 +44,9 @@ function parseHttpUrl(rawUrl) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     return url;
   } catch (err) {
-    log.trace({ err, url: short(rawUrl), raw: rawUrl }, 'Не удалось разобрать URL медиа');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ err, url: short(rawUrl), raw: rawUrl }, 'Не удалось разобрать URL медиа');
+    }
     return null;
   }
 }
