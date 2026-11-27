@@ -1,14 +1,14 @@
 // src/connector/index.js — Socket.IO-протокол календаря и связь с auth/scheduler.
 
 import { Server } from 'socket.io';
-import { createLogger, short } from '../logger.js';
+import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('connector');
 const MAX_MESSAGE_SIZE = 10_240;
 
 function createConnector({ httpServer, auth, scheduler, bot, config }) {
   const io = new Server(httpServer, createSocketOptions(config));
-  io.on('connection', (socket) => handleConnection(io, socket, auth, scheduler, bot));
+  io.on('connection', (socket) => runWithTraceId('app-socket:connection', () => handleConnection(io, socket, auth, scheduler, bot)));
 
   log.info({ maxMessageSize: MAX_MESSAGE_SIZE }, 'Socket.IO connector создан');
 
@@ -57,11 +57,11 @@ async function handleConnection(io, socket, auth, scheduler, bot) {
   await sendInitialState(socket, scheduler, bot);
   attachEditRequest(socket, auth);
   attachEventHandlers(socket, auth, scheduler, bot);
-  socket.on('disconnect', (reason) => {
+  onAppEvent(socket, 'disconnect', (reason) => {
     log.info({ socketId: socket.id, reason }, 'Браузер отключён');
     auth.forgetSocket(socket.id);
   });
-  socket.on('error', (error) => log.error({ socketId: socket.id, err: error }, 'Ошибка сокета браузера'));
+  onAppEvent(socket, 'error', (error) => log.error({ socketId: socket.id, err: error }, 'Ошибка сокета браузера'));
 }
 
 async function sendInitialState(socket, scheduler, bot) {
@@ -84,30 +84,30 @@ async function sendInitialState(socket, scheduler, bot) {
 
 function attachEditRequest(socket, auth) {
   const limit = createRateLimit(5, 60_000);
-  socket.on('edit:request', (acknowledge = () => {}) => {
+  onAppEvent(socket, 'edit:request', (acknowledge = () => {}) => {
     log.trace({ socketId: socket.id }, 'Получен edit:request');
     if (!limit()) {
       log.warn({ socketId: socket.id }, 'Превышен лимит запросов подтверждения');
-      return acknowledge(errorResult('rate_limited', 'Слишком много запросов подтверждения'));
+      return sendAcknowledgement(socket, 'edit:request', acknowledge, errorResult('rate_limited', 'Слишком много запросов подтверждения'));
     }
     const code = auth.requestChallenge(socket.id);
     socket.emit('edit:challenge', { code });
     log.trace({ socketId: socket.id, raw: { code } }, 'Отправлен edit:challenge');
-    acknowledge({ ok: true });
+    sendAcknowledgement(socket, 'edit:request', acknowledge, { ok: true });
   });
 }
 
 function attachEventHandlers(socket, auth, scheduler, bot) {
   const limit = createRateLimit(30, 60_000);
-  socket.on('event:create', (input, acknowledge = () => {}) => {
+  onAppEvent(socket, 'event:create', (input, acknowledge = () => {}) => {
     log.trace({ socketId: socket.id, action: 'create', raw: input }, 'Получен event:create');
     runWrite(socket, auth, scheduler, bot, limit, 'create', input, acknowledge);
   });
-  socket.on('event:update', (input, acknowledge = () => {}) => {
+  onAppEvent(socket, 'event:update', (input, acknowledge = () => {}) => {
     log.trace({ socketId: socket.id, action: 'update', raw: input }, 'Получен event:update');
     runWrite(socket, auth, scheduler, bot, limit, 'update', input, acknowledge);
   });
-  socket.on('event:cancel', (input, acknowledge = () => {}) => {
+  onAppEvent(socket, 'event:cancel', (input, acknowledge = () => {}) => {
     log.trace({ socketId: socket.id, action: 'cancel', raw: input }, 'Получен event:cancel');
     runWrite(socket, auth, scheduler, bot, limit, 'cancel', input, acknowledge);
   });
@@ -121,11 +121,26 @@ async function runWrite(socket, auth, scheduler, bot, limit, action, input, ackn
     log.trace({ socketId: socket.id, action, actor, raw: { input, actor } }, 'Начата операция записи');
     const event = await scheduler[action](actor, input);
     log.trace({ socketId: socket.id, action, eventId: event?.id, raw: event }, 'Операция записи завершена');
-    acknowledge({ ok: true, event });
+    sendAcknowledgement(socket, `event:${action}`, acknowledge, { ok: true, event });
   } catch (error) {
     log.warn({ socketId: socket.id, action, err: error, raw: input }, 'Операция записи отклонена');
-    acknowledge(toErrorResult(error));
+    sendAcknowledgement(socket, `event:${action}`, acknowledge, toErrorResult(error));
   }
+}
+
+
+function onAppEvent(socket, eventName, handler) {
+  const tracedHandler = (...args) => runWithTraceId(`app-socket:${eventName}`, () => {
+    const payload = typeof args.at(-1) === 'function' ? args.slice(0, -1) : args;
+    log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(payload), raw: payload }, 'Получено событие приложения');
+    return handler(...args);
+  });
+  socket.on(eventName, tracedHandler);
+}
+
+function sendAcknowledgement(socket, eventName, acknowledge, payload) {
+  log.trace({ socketId: socket.id, eventName, acknowledgement: short(payload), raw: payload }, 'Socket.IO → acknowledgement');
+  acknowledge(payload);
 }
 
 function createRateLimit(maximum, windowMs) {
@@ -156,18 +171,28 @@ function getActor(auth, socketId) {
 function notifyProof(io, result) {
   log.trace({ socketId: result?.socketId, ok: result?.ok, code: result?.code, raw: result }, 'Получен результат проверки личности');
   if (!result?.socketId) return;
-  if (result.ok) return io.to(result.socketId).emit('edit:granted', { actor: result.actor });
-  io.to(result.socketId).emit('edit:denied', { code: result.code, message: result.message });
+  if (result.ok) {
+    const payload = { actor: result.actor };
+    log.trace({ socketId: result.socketId, event: 'edit:granted', raw: payload }, 'Socket.IO → edit:granted');
+    return io.to(result.socketId).emit('edit:granted', payload);
+  }
+  const payload = { code: result.code, message: result.message };
+  log.trace({ socketId: result.socketId, event: 'edit:denied', raw: payload }, 'Socket.IO → edit:denied');
+  io.to(result.socketId).emit('edit:denied', payload);
 }
 
 function broadcastChange(io, type, event) {
   log.trace({ type, eventId: event?.id, status: event?.status, raw: event }, 'Рассылка изменения календаря');
-  io.emit('events:changed', { type, event });
+  const payload = { type, event };
+  log.trace({ event: 'events:changed', payload: short(payload), raw: payload }, 'Socket.IO → events:changed');
+  io.emit('events:changed', payload);
 }
 
 function broadcastBotState(io, online) {
   log.info({ online }, 'Рассылка состояния бота');
-  io.emit('bot:state', { online });
+  const payload = { online };
+  log.trace({ event: 'bot:state', raw: payload }, 'Socket.IO → bot:state');
+  io.emit('bot:state', payload);
 }
 
 function toErrorResult(error) {
