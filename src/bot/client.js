@@ -2,7 +2,7 @@
 // Принимаются только PM формата AUTH:<32 hex>; собственные сообщения игнорируются.
 
 import { io } from 'socket.io-client';
-import { createLogger, short } from '../logger.js';
+import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('bot/client');
 const AUTH_PM_PATTERN = /^AUTH:[0-9a-f]{32}$/;
@@ -99,10 +99,13 @@ function attachHandlers(socket, config, registry, state, botNameLower, callbacks
   attachLifecycleHandlers(socket, config, registry, state, callbacks);
   attachRegistryHandlers(socket, registry, callbacks);
   attachPmHandler(socket, botNameLower, callbacks);
+  socket.onAny((eventName, ...args) => runWithTraceId(`cytube:${eventName}`, () => {
+    log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'Получено событие CyTube');
+  }));
 }
 
 function attachLifecycleHandlers(socket, config, registry, state, callbacks) {
-  socket.on('connect', () => {
+  onCyTubeEvent(socket, 'connect', () => {
     log.info({ socketId: socket.id, channel: config.cytubeChannel }, 'Socket.IO подключён, отправляется вход в канал');
     const joinPayload = { name: config.cytubeChannel };
     log.trace({ event: 'joinChannel', raw: joinPayload }, 'CyTube ← joinChannel');
@@ -112,19 +115,29 @@ function attachLifecycleHandlers(socket, config, registry, state, callbacks) {
     socket.emit('login', loginPayload);
   });
 
-  socket.on('needPassword', () => {
+  onCyTubeEvent(socket, 'needPassword', () => {
     const password = config.cytubeChannelPassword;
     log.trace({ event: 'channelPassword', raw: password }, 'CyTube запросил пароль комнаты');
     socket.emit('channelPassword', password);
   });
 
-  socket.on('login', (data) => {
+  onCyTubeEvent(socket, 'login', (data) => {
     log.trace({ event: 'login', raw: data }, 'CyTube → login');
     handleLoginResult(data, registry, callbacks);
   });
-  socket.on('disconnect', (reason) => handleDisconnect(reason, registry, callbacks));
-  socket.on('kick', (data) => handleKick(data, socket, state, registry, callbacks));
-  socket.on('connect_error', (err) => log.warn({ err }, 'Ошибка подключения к CyTube'));
+  onCyTubeEvent(socket, 'disconnect', (reason) => handleDisconnect(reason, registry, callbacks));
+  onCyTubeEvent(socket, 'kick', (data) => handleKick(data, socket, state, registry, callbacks));
+  onCyTubeEvent(socket, 'connect_error', (err) => log.warn({ err }, 'Ошибка подключения к CyTube'));
+}
+
+
+function onCyTubeEvent(socket, eventName, handler) {
+  const tracedHandler = (...args) => runWithTraceId(`cytube:${eventName}`, () => {
+    log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'CyTube event handler');
+    return handler(...args);
+  });
+  socket.on(eventName, tracedHandler);
+  return tracedHandler;
 }
 
 function handleLoginResult(data, registry, callbacks) {
@@ -152,44 +165,44 @@ function handleKick(data, socket, state, registry, callbacks) {
 }
 
 function attachRegistryHandlers(socket, registry, callbacks) {
-  socket.on('userlist', (list) => {
+  onCyTubeEvent(socket, 'userlist', (list) => {
     log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'CyTube → userlist');
     registry.applyUserlist(list);
     callbacks.onStateChange();
   });
-  socket.on('addUser', (user) => {
+  onCyTubeEvent(socket, 'addUser', (user) => {
     log.trace({ raw: user }, 'CyTube → addUser');
     registry.applyAddUser(user);
   });
-  socket.on('userLeave', (user) => {
+  onCyTubeEvent(socket, 'userLeave', (user) => {
     log.trace({ raw: user }, 'CyTube → userLeave');
     registry.applyUserLeave(user);
   });
-  socket.on('setUserRank', (data) => {
+  onCyTubeEvent(socket, 'setUserRank', (data) => {
     log.trace({ raw: data }, 'CyTube → setUserRank');
     registry.applySetUserRank(data);
   });
-  socket.on('setPermissions', (perms) => {
+  onCyTubeEvent(socket, 'setPermissions', (perms) => {
     log.trace({ permissionCount: Object.keys(perms || {}).length, raw: perms }, 'CyTube → setPermissions');
     registry.applySetPermissions(perms);
     callbacks.onStateChange();
   });
-  socket.on('setPlaylistLocked', (locked) => {
+  onCyTubeEvent(socket, 'setPlaylistLocked', (locked) => {
     log.trace({ raw: locked }, 'CyTube → setPlaylistLocked');
     registry.applyPlaylistLocked(locked);
   });
-  socket.on('channelOpts', (options) => {
+  onCyTubeEvent(socket, 'channelOpts', (options) => {
     log.trace({ raw: options }, 'CyTube → channelOpts');
     registry.applyChannelOptions(options);
   });
-  socket.on('setChannelOpts', (options) => {
+  onCyTubeEvent(socket, 'setChannelOpts', (options) => {
     log.trace({ raw: options }, 'CyTube → setChannelOpts');
     registry.applyChannelOptions(options);
   });
 }
 
 function attachPmHandler(socket, botNameLower, callbacks) {
-  socket.on('pm', (data) => {
+  onCyTubeEvent(socket, 'pm', (data) => {
     log.trace({ sender: data?.username, raw: data }, 'CyTube → pm');
     const sender = (data?.username || '').toLowerCase();
     if (!sender || sender === botNameLower) return;
