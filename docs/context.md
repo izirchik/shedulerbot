@@ -19,6 +19,7 @@
 - `src/index.js` — `acquireLeaderLock()` вызывается до `bot.start()` и `scheduler.start()`.
 - Отладка реестра завершена: `DEBUG_REGISTRY=1` документирован в `.env.example`, `GET /health` включает `registry` со снимком пользователей, permissions, `playlistLocked`, `openqueue`, состояниями DB и подключения бота. Реестр читает `channelOpts` / `setChannelOpts`, если CyTube присылает `openqueue`.
 - Исключение в подписчике `onChange` логируется и больше не меняет уже завершённое событие на `failed`.
+- `src/logger.js`: `DEBUG=*,-db` и `DEBUG=1,-db` включают `debug` для всех модулей, кроме `db` и его подпапок (`info`); остальные форматы DEBUG сохраняют прежнее поведение.
 
 ## Что проверено
 

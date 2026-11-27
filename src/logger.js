@@ -14,7 +14,17 @@ const traceStorage = new AsyncLocalStorage();
 const rawDebugSetting = (process.env.DEBUG || '').trim();
 const debugSetting = ['0', 'false'].includes(rawDebugSetting.toLowerCase()) ? '' : rawDebugSetting;
 const debugModules = debugSetting.split(',').map((name) => name.trim()).filter(Boolean);
-const debugAllModules = debugSetting === '1' || debugSetting === '*';
+const debugSelectors = debugModules.filter((name) => !name.startsWith('-'));
+const debugExclusions = debugModules
+  .filter((name) => name.startsWith('-'))
+  .map((name) => name.slice(1))
+  .filter(Boolean);
+// Глобальный фильтр с исключениями снижает шум, но оставляет debug для остальных модулей.
+const debugAllWithExclusions = debugSelectors.length === 1
+  && ['1', '*'].includes(debugSelectors[0])
+  && debugExclusions.length > 0
+  && debugModules.every((name) => name === debugSelectors[0] || name.startsWith('-'));
+const debugAllModules = debugSetting === '1' || debugSetting === '*' || debugAllWithExclusions;
 const hasDebugFilter = debugAllModules || debugModules.length > 0;
 const bufferLevel = hasDebugFilter ? 'trace' : 'info';
 const backgroundTraceId = `background-${process.pid}`;
@@ -70,9 +80,17 @@ function runWithTraceId(source, callback, traceId = randomUUID()) {
  * @returns {string} Уровень Pino.
  */
 function resolveModuleLevel(moduleName) {
-  const isDebugModule = debugAllModules
-    || debugModules.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
+  const isExcludedModule = debugExclusions.some(
+    (name) => moduleName === name || moduleName.startsWith(`${name}/`),
+  );
+  if (isExcludedModule) return 'info';
 
+  if (debugAllWithExclusions) return 'debug';
+  if (debugAllModules) return 'trace';
+
+  const isDebugModule = debugSelectors.some(
+    (name) => moduleName === name || moduleName.startsWith(`${name}/`),
+  );
   if (isDebugModule) return 'trace';
 
   const configuredLevel = (process.env.LOG_LEVEL || 'info').trim().toLowerCase();
