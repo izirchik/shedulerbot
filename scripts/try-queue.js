@@ -3,10 +3,14 @@
 
 import { loadConfig } from '../src/config.js';
 import { createBot } from '../src/bot/index.js';
+import { createLogger, short } from '../src/logger.js';
+
+const log = createLogger('scripts/try-queue');
 
 async function main() {
   const config = loadConfig();
   const bot = createBot(config);
+  log.info({ channel: config.cytubeChannel, args: process.argv.slice(2) }, 'Запуск диагностического скрипта');
 
   await bot.start();
   await waitUntilReady(bot, 15_000);
@@ -15,15 +19,24 @@ async function main() {
   await runRequestedActions(bot, process.argv.slice(2));
 
   bot.stop();
+  log.info({}, 'Диагностический скрипт завершён');
   process.exit(0);
 }
 
 function waitUntilReady(bot, timeoutMs) {
-  if (bot.isReady()) return Promise.resolve();
+  if (bot.isReady()) {
+    log.trace({}, 'Бот уже готов к работе');
+    return Promise.resolve();
+  }
 
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Таймаут ожидания готовности бота')), timeoutMs);
+    const timer = setTimeout(() => {
+      const error = new Error('Таймаут ожидания готовности бота');
+      log.error({ err: error, timeoutMs }, 'Не дождались готовности бота');
+      reject(error);
+    }, timeoutMs);
     bot.onState((online) => {
+      log.trace({ online }, 'Получено изменение состояния бота при ожидании');
       if (!online) return;
       clearTimeout(timer);
       resolve();
@@ -34,10 +47,13 @@ function waitUntilReady(bot, timeoutMs) {
 function printStatus(bot) {
   const self = bot.directory.self();
   const users = bot.directory.getUsers();
-  const perms = bot.directory.getPermissions();
-  console.log('Бот готов:', self);
-  console.log('Пользователей в комнате:', users.length, users);
-  console.log('playlistadd:', perms.playlistadd, 'playlistjump:', perms.playlistjump, 'locked:', bot.directory.isLocked());
+  const permissions = bot.directory.getPermissions();
+  log.info({ self, userCount: users.length, users: short(users), raw: { self, users, permissions } }, 'Снимок состояния комнаты');
+  log.info({
+    playlistadd: permissions.playlistadd,
+    playlistjump: permissions.playlistjump,
+    locked: bot.directory.isLocked(),
+  }, 'Ключевые разрешения комнаты');
 }
 
 async function runRequestedActions(bot, args) {
@@ -45,12 +61,13 @@ async function runRequestedActions(bot, args) {
   if (queueIndex !== -1) {
     const type = args[queueIndex + 1];
     const id = args[queueIndex + 2];
+    log.info({ type, id }, 'Ручная проверка добавления медиа');
     const uid = await bot.playlist.queue({ type, id }, { pos: 'end', temp: true });
-    console.log('Добавлено в плейлист, uid =', uid);
+    log.info({ uid }, 'Медиа добавлено в плейлист');
 
     if (args.includes('--play')) {
       await bot.playlist.play(uid);
-      console.log('Переключено на uid =', uid);
+      log.info({ uid }, 'Воспроизведение переключено на добавленный элемент');
     }
   }
 
@@ -58,11 +75,11 @@ async function runRequestedActions(bot, args) {
   if (chatIndex !== -1) {
     const text = args[chatIndex + 1];
     bot.chat.send(text);
-    console.log('Отправлено в чат:', text);
+    log.info({ message: short(text), raw: text }, 'Тестовое сообщение отправлено в чат');
   }
 }
 
 main().catch((err) => {
-  console.error('Ошибка:', err.message);
+  log.fatal({ err, raw: err }, 'Ошибка диагностического скрипта');
   process.exit(1);
 });
