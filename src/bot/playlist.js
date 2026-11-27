@@ -35,7 +35,7 @@ function createPlaylist(getSocket, botUsername) {
 
 function executeQueue(socket, botNameLower, media, options) {
   if (!socket?.connected) {
-    log.warn({ media: short(media), raw: media }, 'Queue не выполнен: бот не подключён');
+    log.warn({ media: short(media) }, 'Queue не выполнен: бот не подключён');
     return Promise.reject(new Error('Бот не подключён к CyTube'));
   }
 
