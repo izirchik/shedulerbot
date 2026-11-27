@@ -42,7 +42,10 @@ function handleProof(challenges, grants, directory, text, username, now) {
   const challenge = challenges.get(code);
   challenges.delete(code);
   if (!challenge) {
-    log.warn({ username, raw: { code } }, 'Challenge не найден или уже использован');
+    log.warn({ username }, 'Challenge не найден или уже использован');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ username, raw: { code } }, 'Неизвестный или повторно использованный challenge');
+    }
     return { ok: false, code: 'not_found', message: 'Подтверждение не найдено' };
   }
   if (challenge.expiresAt < now()) {
