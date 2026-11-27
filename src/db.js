@@ -126,7 +126,38 @@ function buildSchedulerQueries(pool) {
       const sql = `UPDATE scheduled_events SET status = 'scheduled', locked_at = NULL, error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
       return (await pool.query(sql, [id, errorMessage])).rows[0] || null;
     },
+    listCalendarEvents: async () => (await pool.query(`SELECT * FROM scheduled_events
+      WHERE start_at >= now() - interval '30 days' AND status != 'cancelled'
+      ORDER BY start_at, id;`)).rows,
+    countUpcomingEvents: async (username) => (await pool.query(`SELECT count(*)::int AS count
+      FROM scheduled_events WHERE created_by = $1 AND status = 'scheduled' AND start_at > now();`, [username])).rows[0].count,
+    findEvent: async (id) => (await pool.query('SELECT * FROM scheduled_events WHERE id = $1;', [id])).rows[0] || null,
+    insertEvent: (event) => insertEvent(pool, event),
+    updateEvent: (event) => updateEvent(pool, event),
+    cancelEvent: (id, version) => cancelEvent(pool, id, version),
   };
+}
+
+async function insertEvent(pool, event) {
+  const sql = `INSERT INTO scheduled_events
+    (kind, media_url, media_type, media_id, title, start_at, end_at, skip_current, created_by)
+    VALUES ('media', $1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;`;
+  const values = [event.mediaUrl, event.mediaType, event.mediaId, event.title, event.startAt, event.endAt, event.skipCurrent, event.createdBy];
+  return (await pool.query(sql, values)).rows[0];
+}
+
+async function updateEvent(pool, event) {
+  const sql = `UPDATE scheduled_events SET media_url = $3, media_type = $4, media_id = $5,
+    title = $6, start_at = $7, end_at = $8, skip_current = $9, version = version + 1, updated_at = now()
+    WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
+  const values = [event.id, event.version, event.mediaUrl, event.mediaType, event.mediaId, event.title, event.startAt, event.endAt, event.skipCurrent];
+  return (await pool.query(sql, values)).rows[0] || null;
+}
+
+async function cancelEvent(pool, id, version) {
+  const sql = `UPDATE scheduled_events SET status = 'cancelled', version = version + 1, updated_at = now()
+    WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
+  return (await pool.query(sql, [id, version])).rows[0] || null;
 }
 
 async function ping(pool) {

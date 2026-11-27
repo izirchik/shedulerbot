@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <title>CyTube Scheduler — Connector test</title>
+  </head>
+  <body>
+    <h1>Connector: тест протокола</h1>
+    <button id="request-edit">Запросить подтверждение</button>
+    <pre id="log"></pre>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      const log = document.getElementById('log');
+      const socket = io();
+      const write = (message) => { log.textContent += `${message}\n`; };
+      socket.on('connect', () => write(`connected: ${socket.id}`));
+      socket.on('events:list', (events) => write(`events: ${JSON.stringify(events)}`));
+      socket.on('bot:state', (state) => write(`bot: ${JSON.stringify(state)}`));
+      socket.on('edit:challenge', (data) => write(`challenge: ${data.code}`));
+      socket.on('edit:granted', (data) => write(`granted: ${JSON.stringify(data)}`));
+      socket.on('edit:denied', (data) => write(`denied: ${JSON.stringify(data)}`));
+      document.getElementById('request-edit').onclick = () => socket.emit('edit:request', write);
+    </script>
+  </body>
+</html>

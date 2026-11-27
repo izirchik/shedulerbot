@@ -89,6 +89,7 @@ function buildDirectory(state, selfNameLower, isFresh) {
     getUser: (name) => (name ? state.users.get(String(name).toLowerCase()) || null : null),
     getPermissions: () => ({ ...state.permissions }),
     isLocked: () => state.playlistLocked,
+    isOpenQueue: () => state.openQueue === true,
     snapshot: () => snapshotDirectory(state, selfNameLower, isFresh),
     isFresh,
     self: () => state.users.get(selfNameLower) || { name: selfNameLower, rank: -1 },

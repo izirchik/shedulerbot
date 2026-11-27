@@ -2,7 +2,11 @@
 // /health всегда отвечает 200, чтобы хостинг не перезапускал сервис при оффлайн-боте.
 
 import express from 'express';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { logger } from './logger.js';
+
+const TEST_PAGE_DIR = fileURLToPath(new URL('../public/test', import.meta.url));
 
 function startWeb(config, db, bot = null, scheduler = null) {
   const app = buildApp(config, db, bot, scheduler);
@@ -13,6 +17,7 @@ function startWeb(config, db, bot = null, scheduler = null) {
 function buildApp(config, db, bot, scheduler) {
   const app = express();
   app.disable('x-powered-by');
+  app.use('/test', express.static(path.join(TEST_PAGE_DIR)));
   app.get('/health', (request, response) => handleHealth(request, response, config, db, bot, scheduler));
   return app;
 }
