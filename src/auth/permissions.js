@@ -1,7 +1,22 @@
 // src/auth/permissions.js — проверка прав пользователя и бота по permissions комнаты.
 
+import { createLogger } from '../logger.js';
+
+const log = createLogger('auth/permissions');
+
 function createPermissions(directory) {
-  return { can: (actor, action, event) => checkPermission(directory, actor, action, event) };
+  return {
+    can: (actor, action, event) => {
+      const verdict = checkPermission(directory, actor, action, event);
+      log.trace({
+        actor,
+        action,
+        verdict,
+        raw: { actor, action, event, permissions: directory.getPermissions(), bot: directory.self() },
+      }, 'Результат проверки разрешения');
+      return verdict;
+    },
+  };
 }
 
 function checkPermission(directory, actor, action, event) {
@@ -37,9 +52,19 @@ function isEventOwner(actor, event) {
 
 function checkBothRanks(directory, actor, permissionName) {
   const requiredRank = directory.getPermissions()[permissionName];
-  if (typeof requiredRank !== 'number') return deny('forbidden', `В комнате нет права ${permissionName}`);
-  if (actor.rank < requiredRank) return deny('forbidden', `Недостаточен ранг для ${permissionName}`);
-  if (directory.self().rank < requiredRank) return deny('forbidden', `У бота нет права ${permissionName}`);
+  const botRank = directory.self().rank;
+  if (typeof requiredRank !== 'number') {
+    log.trace({ permissionName, actorRank: actor.rank, botRank }, 'Разрешение отсутствует в настройках комнаты');
+    return deny('forbidden', `В комнате нет права ${permissionName}`);
+  }
+  if (actor.rank < requiredRank) {
+    log.trace({ permissionName, requiredRank, actorRank: actor.rank, botRank }, 'Пользователю недостаточно ранга');
+    return deny('forbidden', `Недостаточен ранг для ${permissionName}`);
+  }
+  if (botRank < requiredRank) {
+    log.trace({ permissionName, requiredRank, actorRank: actor.rank, botRank }, 'Боту недостаточно ранга');
+    return deny('forbidden', `У бота нет права ${permissionName}`);
+  }
   return allow();
 }
 
