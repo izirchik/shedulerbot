@@ -3,7 +3,7 @@
 
 import { loadConfig } from '../src/config.js';
 import { createBot } from '../src/bot/index.js';
-import { createLogger, short } from '../src/logger.js';
+import { createLogger } from '../src/logger.js';
 
 const log = createLogger('scripts/try-queue');
 
