@@ -7,6 +7,31 @@ import { createLogger, runWithTraceId, short } from '../logger.js';
 const log = createLogger('bot/client');
 const AUTH_PM_PATTERN = /^AUTH:[0-9a-f]{32}$/;
 const RECONNECT_MAX_DELAY_MS = 30_000;
+const HANDLED_CYTUBE_EVENTS = [
+  'connect',
+  'needPassword',
+  'login',
+  'disconnect',
+  'kick',
+  'connect_error',
+  'userlist',
+  'addUser',
+  'userLeave',
+  'setUserRank',
+  'setPermissions',
+  'setPlaylistLocked',
+  'channelOpts',
+  'setChannelOpts',
+  'pm',
+];
+const LOGGED_CYTUBE_OUTGOING_EVENTS = [
+  'joinChannel',
+  'login',
+  'channelPassword',
+  'queue',
+  'playlistJump',
+  'chatMsg',
+];
 
 /** Создаёт клиент подключения к CyTube. */
 function createClient(config, registry, callbacks) {
@@ -100,9 +125,16 @@ function attachHandlers(socket, config, registry, state, botNameLower, callbacks
   attachRegistryHandlers(socket, registry, callbacks);
   attachPmHandler(socket, botNameLower, callbacks);
   socket.onAny((eventName, ...args) => {
-    if (!log.isLevelEnabled('trace')) return;
+    if (HANDLED_CYTUBE_EVENTS.includes(eventName) || !log.isLevelEnabled('trace')) return;
     runWithTraceId(`cytube:${eventName}`, () => {
-      log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'Получено событие CyTube');
+      log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'Получено дополнительное событие CyTube');
+    });
+  });
+
+  socket.onAnyOutgoing((eventName, ...args) => {
+    if (LOGGED_CYTUBE_OUTGOING_EVENTS.includes(eventName) || !log.isLevelEnabled('trace')) return;
+    runWithTraceId(`cytube-out:${eventName}`, () => {
+      log.trace({ direction: 'out', eventName, payload: short(args), raw: args }, 'Отправлено дополнительное событие CyTube');
     });
   });
 }
