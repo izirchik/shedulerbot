@@ -106,13 +106,15 @@ async function queryWithTrace(client, sql, params = [], operation = 'query') {
 
   try {
     const result = await client.query(sql, params);
-    log.trace({
-      operation,
-      durationMs: Date.now() - startedAt,
-      rowCount: result.rowCount,
-      rows: short(result.rows),
-      raw: { sql, params, rows: result.rows },
-    }, 'SQL запрос выполнен');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({
+        operation,
+        durationMs: Date.now() - startedAt,
+        rowCount: result.rowCount,
+        rows: short(result.rows),
+        raw: { sql, params, rows: result.rows },
+      }, 'SQL запрос выполнен');
+    }
     return result;
   } catch (err) {
     log.error({
