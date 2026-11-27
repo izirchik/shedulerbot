@@ -53,7 +53,7 @@ function createScheduler({ db, bot, config, can = () => ({ ok: false, code: 'not
     },
     onChange: (listener) => {
       log.trace({}, 'Добавлен подписчик изменений планировщика');
-      changeListeners.push(listener);
+      return changeListeners.push(listener);
     },
   };
 }
