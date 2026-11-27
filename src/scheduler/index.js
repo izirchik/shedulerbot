@@ -10,7 +10,9 @@ const log = createLogger('scheduler');
 function createScheduler({ db, bot, config, can = () => ({ ok: false, code: 'not_authorized', message: 'Авторизация не подключена' }), now }) {
   const changeListeners = [];
   const notifyChange = (type, event) => {
-    log.trace({ type, eventId: event?.id, status: event?.status, event: short(event), raw: event }, 'Изменение передано подписчикам планировщика');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ type, eventId: event?.id, status: event?.status, event: short(event), raw: event }, 'Изменение передано подписчикам планировщика');
+    }
     for (const listener of changeListeners) {
       listener(type, event);
     }
@@ -48,7 +50,9 @@ function createScheduler({ db, bot, config, can = () => ({ ok: false, code: 'not
     },
     list: async () => {
       const result = await events.list();
-      log.trace({ eventCount: result.length, events: short(result), raw: result }, 'Список событий получен');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({ eventCount: result.length, events: short(result), raw: result }, 'Список событий получен');
+      }
       return result;
     },
     onChange: (listener) => {
