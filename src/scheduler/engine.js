@@ -108,7 +108,9 @@ async function dispatchEvent(bot, event) {
 
 async function runMedia(bot, event) {
   const media = { type: event.media_type, id: event.media_id };
-  log.trace({ eventId: event.id, media: short(media), skipCurrent: event.skip_current, raw: { event, media } }, 'Выполнение медиа-события');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ eventId: event.id, media: short(media), skipCurrent: event.skip_current, raw: { event, media } }, 'Выполнение медиа-события');
+  }
   if (event.skip_current) {
     const uid = await bot.playlist.queue(media, { pos: 'next', temp: true });
     log.trace({ eventId: event.id, uid }, 'Медиа добавлено следующим элементом');
@@ -157,7 +159,7 @@ function isWithinGraceWindow(event, currentTime, graceSec) {
 
 function notifyBatch(onChange, events) {
   if (!Array.isArray(events)) return;
-  if (events.length > 0) {
+  if (events.length > 0 && log.isLevelEnabled('trace')) {
     log.trace({ count: events.length, events: short(events), raw: events }, 'Рассылка пачки изменений планировщика');
   }
   for (const event of events) {
