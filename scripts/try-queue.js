@@ -48,7 +48,10 @@ function printStatus(bot) {
   const self = bot.directory.self();
   const users = bot.directory.getUsers();
   const permissions = bot.directory.getPermissions();
-  log.info({ self, userCount: users.length, users: short(users), raw: { self, users, permissions } }, 'Снимок состояния комнаты');
+  log.info({ self, userCount: users.length }, 'Состояние комнаты');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: { self, users, permissions } }, 'Подробный снимок состояния комнаты');
+  }
   log.info({
     playlistadd: permissions.playlistadd,
     playlistjump: permissions.playlistjump,
@@ -75,11 +78,17 @@ async function runRequestedActions(bot, args) {
   if (chatIndex !== -1) {
     const text = args[chatIndex + 1];
     bot.chat.send(text);
-    log.info({ message: short(text), raw: text }, 'Тестовое сообщение отправлено в чат');
+    log.info({}, 'Тестовое сообщение отправлено в чат');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ raw: text }, 'Текст тестового сообщения');
+    }
   }
 }
 
 main().catch((err) => {
-  log.fatal({ err, raw: err }, 'Ошибка диагностического скрипта');
+  log.fatal({ err }, 'Ошибка диагностического скрипта');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: err }, 'Полные данные ошибки диагностического скрипта');
+  }
   process.exit(1);
 });
