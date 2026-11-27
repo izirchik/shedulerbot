@@ -1,7 +1,7 @@
 // src/bot/registry.js — реестр пользователей, рангов, permissions и блокировки плейлиста
 // Имена хранятся в нижнем регистре; fresh = вошёл && userlist && permissions.
 
-import { createLogger, short } from '../logger.js';
+import { createLogger } from '../logger.js';
 
 const log = createLogger('bot/registry');
 
