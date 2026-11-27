@@ -15,7 +15,9 @@ function createChat(getSocket) {
       throw new Error('Бот не подключён к CyTube');
     }
     const payload = { msg: text, meta: {} };
-    log.trace({ event: 'chatMsg', message: short(text), raw: payload }, 'CyTube ← chatMsg');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ event: 'chatMsg', message: short(text), raw: payload }, 'CyTube ← chatMsg');
+    }
     socket.emit('chatMsg', payload);
   }
 
@@ -62,7 +64,9 @@ function awaitChatLink(socket, botName, timeoutMs) {
   const targetLower = botName.toLowerCase();
   return new Promise((resolve, reject) => {
     const onChatMsg = (data) => {
-      log.trace({ event: 'chatMsg', sender: data?.username, message: short(data?.msg || ''), raw: data }, 'CyTube → chatMsg (ожидание ссылки)');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({ event: 'chatMsg', sender: data?.username, message: short(data?.msg || ''), raw: data }, 'CyTube → chatMsg (ожидание ссылки)');
+      }
       const sender = (data?.username || '').toLowerCase();
       if (sender !== targetLower) return;
       const url = extractLinkFromHtml(data?.msg || '');
@@ -103,7 +107,9 @@ function setupWait(socket, eventName, handler, timeoutMs, reject, timeoutMessage
  * CyTube оборачивает ссылки в <a href="..." target="_blank">...</a> и экранирует &.
  */
 function extractLinkFromHtml(html) {
-  log.trace({ message: short(html || ''), raw: html }, 'Разбор HTML-сообщения на ссылку');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ message: short(html || ''), raw: html }, 'Разбор HTML-сообщения на ссылку');
+  }
   if (!html) return null;
   const hrefMatch = html.match(/href=["'](https?:\/\/[^"']+)["']/i);
   if (hrefMatch) {
