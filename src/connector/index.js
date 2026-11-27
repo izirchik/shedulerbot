@@ -138,7 +138,10 @@ async function runWrite(socket, auth, scheduler, bot, limit, action, input, ackn
     log.trace({ socketId: socket.id, action, eventId: event?.id, raw: event }, 'Операция записи завершена');
     sendAcknowledgement(socket, `event:${action}`, acknowledge, { ok: true, event });
   } catch (error) {
-    log.warn({ socketId: socket.id, action, err: error, raw: input }, 'Операция записи отклонена');
+    log.warn({ socketId: socket.id, action, err: error }, 'Операция записи отклонена');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ socketId: socket.id, action, raw: input }, 'Payload отклонённой операции записи');
+    }
     sendAcknowledgement(socket, `event:${action}`, acknowledge, toErrorResult(error));
   }
 }
