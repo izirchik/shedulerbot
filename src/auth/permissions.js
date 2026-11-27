@@ -8,12 +8,14 @@ function createPermissions(directory) {
   return {
     can: (actor, action, event) => {
       const verdict = checkPermission(directory, actor, action, event);
-      log.trace({
-        actor,
-        action,
-        verdict,
-        raw: { actor, action, event, permissions: directory.getPermissions(), bot: directory.self() },
-      }, 'Результат проверки разрешения');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({
+          actor,
+          action,
+          verdict,
+          raw: { actor, action, event, permissions: directory.getPermissions(), bot: directory.self() },
+        }, 'Результат проверки разрешения');
+      }
       return verdict;
     },
   };
