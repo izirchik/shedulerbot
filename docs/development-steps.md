@@ -24,7 +24,6 @@
 
 ## Этап 1. Каркас
 
-**Делаем:**
 
 * `package.json`, `.env.example`, `.eslintrc.json`, `config.js` с проверкой обязательных переменных;
 * `logger.js` с кольцевым буфером;
@@ -64,6 +63,12 @@
 ## Этап 3. Планировщик (ядро продукта)
 
 **Делаем:**
+*показ  состояния реестра бота в GET /health для отладки
+* Флаг окружения DEBUG_REGISTRY=1. По умолчанию выключен. Добавь в .env.example
+   и config.js (необязательная переменная).
+   Если флаг включён, в тело /health добавляется поле "registry" со значением
+   bot.directory.snapshot(): fresh, users[{name, rank}], permissions,
+   playlistLocked, self. Если snapshot() ещё нет, сначала добавь его
 
 * `scheduler/media-link.js`: таблица правил для `yt`, `vi`, `dm`, `fi`, юнит-тесты;
 * `scheduler/engine.js`: тик, claim через `FOR UPDATE SKIP LOCKED`, misfire (`missed`), ретраи, зависшие `processing` → `failed`;
