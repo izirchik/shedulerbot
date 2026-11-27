@@ -49,17 +49,17 @@ async function cancelEvent(db, can, actor, input) {
 }
 
 async function findEditableEvent(db, input) {
-  if (!input?.id || !Number.isInteger(input.version)) throw fail('invalid', 'Нужны id и version события');
+  if (!input?.id || !Number.isInteger(input.version)) throw fail('invalid', 'Нужны id и version события', { fields: { id: input?.id, version: input?.version }, rule: 'id обязателен, version должен быть целым числом' });
   const event = await db.findEvent(input.id);
-  if (!event) throw fail('not_found', 'Событие не найдено');
-  if (event.status !== 'scheduled') throw fail('locked', 'Можно менять только запланированное событие');
+  if (!event) throw fail('not_found', 'Событие не найдено', { eventId: input.id });
+  if (event.status !== 'scheduled') throw fail('locked', 'Можно менять только запланированное событие', { eventId: event.id, receivedStatus: event.status, rule: 'status должен быть scheduled' });
   log.trace({ eventId: event.id, status: event.status, version: event.version, raw: event }, 'Найдено редактируемое событие');
   return event;
 }
 
 function validateMediaEvent(input, config, currentTime) {
   log.trace({ input: short(input), raw: input }, 'Проверка полей медиа-события');
-  if (input?.kind && input.kind !== 'media') throw fail('invalid', 'События-команды будут доступны на этапе 7');
+  if (input?.kind && input.kind !== 'media') throw fail('invalid', 'События-команды будут доступны на этапе 7', { field: 'kind', received: input.kind, rule: 'пока поддерживается только media' });
   const title = validateTitle(input?.title);
   const media = validateMediaUrl(input?.media_url);
   const time = validateTime(input, config, currentTime);
@@ -69,25 +69,25 @@ function validateMediaEvent(input, config, currentTime) {
 }
 
 function validateTitle(title) {
-  if (typeof title !== 'string') throw fail('invalid', 'Нужно название события');
+  if (typeof title !== 'string') throw fail('invalid', 'Нужно название события', { field: 'title', received: title, rule: 'значение должно быть строкой' });
   const normalized = title.trim();
-  if (!normalized || normalized.length > 200) throw fail('invalid', 'Название должно содержать от 1 до 200 символов');
+  if (!normalized || normalized.length > 200) throw fail('invalid', 'Название должно содержать от 1 до 200 символов', { field: 'title', received: title, normalized, length: normalized.length, rule: 'от 1 до 200 символов после trim' });
   return normalized;
 }
 
 function validateMediaUrl(rawUrl) {
   const media = parseMediaLink(rawUrl);
-  if (!media) throw fail('invalid', 'Ссылка должна быть поддерживаемым http/https медиа');
+  if (!media) throw fail('invalid', 'Ссылка должна быть поддерживаемым http/https медиа', { field: 'media_url', received: rawUrl, rule: 'поддерживаемая ссылка http/https: yt, vi, dm или fi' });
   return { ...media, url: rawUrl.trim() };
 }
 
 function validateTime(input, config, currentTime) {
   const startAt = new Date(input?.start_at);
   const endAt = new Date(input?.end_at);
-  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) throw fail('invalid', 'Неверное время события');
-  if (startAt.getTime() < currentTime.getTime() + 60_000) throw fail('invalid', 'Начало должно быть минимум через минуту');
-  if (startAt.getTime() > currentTime.getTime() + config.maxFutureDays * 86_400_000) throw fail('invalid', 'Событие слишком далеко в будущем');
-  if (endAt <= startAt || endAt.getTime() - startAt.getTime() > 86_400_000) throw fail('invalid', 'Длительность должна быть от 1 мс до 24 часов');
+  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) throw fail('invalid', 'Неверное время события', { fields: { start_at: input?.start_at, end_at: input?.end_at }, rule: 'start_at и end_at должны быть корректными датами' });
+  if (startAt.getTime() < currentTime.getTime() + 60_000) throw fail('invalid', 'Начало должно быть минимум через минуту', { field: 'start_at', received: input?.start_at, minimum: new Date(currentTime.getTime() + 60_000).toISOString(), rule: 'начало минимум на 60 секунд позже текущего времени' });
+  if (startAt.getTime() > currentTime.getTime() + config.maxFutureDays * 86_400_000) throw fail('invalid', 'Событие слишком далеко в будущем', { field: 'start_at', received: input?.start_at, maximum: new Date(currentTime.getTime() + config.maxFutureDays * 86_400_000).toISOString(), maxFutureDays: config.maxFutureDays, rule: 'событие должно быть в пределах MAX_FUTURE_DAYS' });
+  if (endAt <= startAt || endAt.getTime() - startAt.getTime() > 86_400_000) throw fail('invalid', 'Длительность должна быть от 1 мс до 24 часов', { fields: { start_at: input?.start_at, end_at: input?.end_at }, durationMs: endAt.getTime() - startAt.getTime(), rule: 'end_at позже start_at, длительность не более 24 часов' });
   log.trace({ startAt, endAt, durationMs: endAt.getTime() - startAt.getTime() }, 'Временные поля события прошли проверку');
   return { startAt, endAt };
 }
@@ -95,7 +95,7 @@ function validateTime(input, config, currentTime) {
 async function checkUpcomingLimit(db, config, username) {
   const count = await db.countUpcomingEvents(username);
   log.trace({ username, count, limit: config.maxUpcomingPerUser }, 'Проверка лимита будущих событий');
-  if (count >= config.maxUpcomingPerUser) throw fail('limit_exceeded', 'Достигнут лимит будущих событий');
+  if (count >= config.maxUpcomingPerUser) throw fail('limit_exceeded', 'Достигнут лимит будущих событий', { username, count, limit: config.maxUpcomingPerUser, rule: 'количество будущих событий меньше MAX_UPCOMING_PER_USER' });
 }
 
 function checkPermission(can, actor, action, event) {
@@ -104,8 +104,8 @@ function checkPermission(can, actor, action, event) {
   if (!verdict.ok) throw fail(verdict.code, verdict.message);
 }
 
-function fail(code, message) {
-  log.warn({ code, message }, 'Операция с событием отклонена');
+function fail(code, message, details = {}) {
+  log.warn({ code, message, ...details, raw: details }, 'Операция с событием отклонена');
   const error = new Error(message);
   error.code = code;
   return error;
