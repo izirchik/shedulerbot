@@ -1,5 +1,5 @@
 // src/logger.js — единая настройка Pino, stdout и кольцевого буфера диагностики.
-// DEBUG выбирает модули для trace; глобальная отладка не сохраняет строки в буфер админки.
+// DEBUG выбирает модули для trace; буфер сохраняет info+ или полную трассировку выбранных модулей.
 
 import pino from 'pino';
 
@@ -11,15 +11,12 @@ const recentLogs = [];
 const debugSetting = (process.env.DEBUG || '').trim();
 const debugModules = debugSetting.split(',').map((name) => name.trim()).filter(Boolean);
 const debugAllModules = debugSetting === '1' || debugSetting === '*';
-const enableBuffer = !debugAllModules;
+const bufferLevel = debugSetting ? 'trace' : 'info';
 
 const streams = [
   { level: 'trace', stream: process.stdout },
+  { level: bufferLevel, stream: createBufferStream() },
 ];
-
-if (enableBuffer) {
-  streams.push({ level: 'info', stream: createBufferStream() });
-}
 
 const output = pino.multistream(streams);
 
@@ -30,13 +27,11 @@ const output = pino.multistream(streams);
  */
 function createLogger(moduleName) {
   const name = String(moduleName || 'app');
-  const logger = pino({
+  return pino({
     level: resolveModuleLevel(name),
     base: { module: name },
     timestamp: pino.stdTimeFunctions.isoTime,
   }, output);
-
-  return logger;
 }
 
 /**
@@ -55,7 +50,7 @@ function resolveModuleLevel(moduleName) {
 }
 
 /**
- * Создаёт поток, который сохраняет последние информационные сообщения для админки.
+ * Создаёт поток, который сохраняет последние записи для админки.
  * @returns {{write: (line: string) => void}} Поток для Pino multistream.
  */
 function createBufferStream() {
@@ -75,7 +70,7 @@ function createBufferStream() {
 }
 
 /**
- * Возвращает копию последних записей уровня info и выше.
+ * Возвращает копию последних записей кольцевого буфера.
  * @returns {Array<object>} Последние записи в порядке поступления.
  */
 function getRecentLogs() {
