@@ -2,6 +2,9 @@
 // Операции выполняются строго по одной через цепочку промисов.
 // Локальная копия плейлиста не ведётся.
 
+import { createLogger, short } from '../logger.js';
+
+const log = createLogger('bot/playlist');
 const OPERATION_TIMEOUT_MS = 10_000;
 
 /** Создаёт контроллер плейлиста поверх сокета CyTube. */
@@ -16,10 +19,12 @@ function createPlaylist(getSocket, botUsername) {
   }
 
   function queue(media, options = {}) {
+    log.trace({ media: short(media), options, raw: { media, options } }, 'Операция queue поставлена в последовательную очередь');
     return enqueue(() => executeQueue(getSocket(), botNameLower, media, options));
   }
 
   function play(uid) {
+    log.trace({ uid }, 'Операция play поставлена в последовательную очередь');
     return enqueue(() => executePlay(getSocket(), uid));
   }
 
@@ -28,15 +33,18 @@ function createPlaylist(getSocket, botUsername) {
 
 function executeQueue(socket, botNameLower, media, options) {
   if (!socket?.connected) {
+    log.warn({ media: short(media), raw: media }, 'Queue не выполнен: бот не подключён');
     return Promise.reject(new Error('Бот не подключён к CyTube'));
   }
 
   const pos = options.next ? 'next' : (options.pos || 'end');
   const temp = options.temp !== undefined ? Boolean(options.temp) : true;
+  const payload = { id: media.id, type: media.type, pos, temp };
 
   return new Promise((resolve, reject) => {
     const cleanup = attachQueueListeners(socket, botNameLower, media, resolve, reject);
-    socket.emit('queue', { id: media.id, type: media.type, pos, temp });
+    log.trace({ event: 'queue', media: short(media), pos, temp, raw: payload }, 'CyTube ← queue');
+    socket.emit('queue', payload);
     startTimeout(cleanup, reject, 'Таймаут ожидания подтверждения queue (10 с)');
   });
 }
@@ -45,15 +53,20 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
   let timer = null;
 
   const onQueue = (data) => {
+    log.trace({ event: 'queue', raw: data }, 'CyTube → queue');
     if (!isMatchingQueue(data, botNameLower, media)) return;
     cleanup();
+    log.info({ uid: data.item.uid, mediaType: media.type, mediaId: media.id }, 'CyTube подтвердил добавление в плейлист');
     resolve(data.item.uid);
   };
 
   const onQueueFail = (data) => {
+    log.trace({ event: 'queueFail', raw: data }, 'CyTube → queueFail');
     if (!isMatchingQueueFail(data, media)) return;
     cleanup();
-    reject(new Error(data?.msg || 'CyTube отклонил добавление видео'));
+    const error = new Error(data?.msg || 'CyTube отклонил добавление видео');
+    log.warn({ err: error, media: short(media), raw: { media, queueFail: data } }, 'CyTube отклонил добавление в плейлист');
+    reject(error);
   };
 
   function cleanup() {
@@ -87,12 +100,15 @@ function isMatchingQueue(data, botNameLower, media) {
 
 function executePlay(socket, uid) {
   if (!socket?.connected) {
+    log.warn({ uid }, 'PlaylistJump не выполнен: бот не подключён');
     return Promise.reject(new Error('Бот не подключён к CyTube'));
   }
 
   return new Promise((resolve, reject) => {
     const cleanup = attachPlayListener(socket, uid, resolve);
-    socket.emit('playlistJump', { uid });
+    const payload = { uid };
+    log.trace({ event: 'playlistJump', uid, raw: payload }, 'CyTube ← playlistJump');
+    socket.emit('playlistJump', payload);
     startTimeout(cleanup, reject, 'Таймаут ожидания перехода playlistJump (10 с)');
   });
 }
@@ -101,8 +117,10 @@ function attachPlayListener(socket, targetUid, resolve) {
   let timer = null;
 
   const onSetCurrent = (currentUid) => {
+    log.trace({ event: 'setCurrent', currentUid, targetUid }, 'CyTube → setCurrent');
     if (currentUid !== targetUid) return;
     cleanup();
+    log.info({ uid: targetUid }, 'CyTube подтвердил переход к элементу плейлиста');
     resolve(targetUid);
   };
 
@@ -123,7 +141,9 @@ function startTimeout(bindTimer, reject, message) {
   let cleanupFn = null;
   const timer = setTimeout(() => {
     if (cleanupFn) cleanupFn();
-    reject(new Error(message));
+    const error = new Error(message);
+    log.error({ err: error, timeoutMs: OPERATION_TIMEOUT_MS }, 'Истёк таймаут операции плейлиста');
+    reject(error);
   }, OPERATION_TIMEOUT_MS);
   cleanupFn = bindTimer(timer);
 }
