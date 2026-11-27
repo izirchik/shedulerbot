@@ -1,6 +1,9 @@
 // src/scheduler/media-link.js — разбор медиа-ссылок в { type, id }
 // Поддерживаются: yt, vi, dm, fi. Исходящих запросов по ссылке не делается.
 
+import { createLogger, short } from '../logger.js';
+
+const log = createLogger('scheduler/media-link');
 const FILE_EXTENSIONS = /\.(mp4|webm|ogg|ogv|mp3|m4a|m3u8)(\?.*)?$/i;
 
 const MEDIA_RULES = [
@@ -12,13 +15,23 @@ const MEDIA_RULES = [
 
 /** Разбирает URL в { type, id } или возвращает null, если формат не поддерживается. */
 function parseMediaLink(rawUrl) {
+  log.trace({ url: short(rawUrl), raw: rawUrl }, 'Разбор ссылки на медиа начат');
   const url = parseHttpUrl(rawUrl);
-  if (!url) return null;
+  if (!url) {
+    log.trace({ url: short(rawUrl), raw: rawUrl }, 'Ссылка не является корректным HTTP URL');
+    return null;
+  }
 
   for (const rule of MEDIA_RULES) {
     const id = rule.match(url);
-    if (id) return { type: rule.type, id };
+    if (id) {
+      const result = { type: rule.type, id };
+      log.trace({ result, raw: { input: rawUrl, result } }, 'Ссылка распознана как медиа');
+      return result;
+    }
   }
+
+  log.trace({ hostname: url.hostname, pathname: url.pathname, raw: rawUrl }, 'Формат ссылки не поддерживается');
   return null;
 }
 
@@ -28,7 +41,8 @@ function parseHttpUrl(rawUrl) {
     const url = new URL(rawUrl.trim());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     return url;
-  } catch {
+  } catch (err) {
+    log.trace({ err, url: short(rawUrl), raw: rawUrl }, 'Не удалось разобрать URL медиа');
     return null;
   }
 }
