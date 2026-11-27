@@ -116,15 +116,15 @@ function attachEventHandlers(socket, auth, scheduler, bot) {
   const limit = createRateLimit(30, 60_000);
   onAppEvent(socket, 'event:create', (input, acknowledge = () => {}) => {
     log.trace({ socketId: socket.id, action: 'create', raw: input }, 'Получен event:create');
-    runWrite(socket, auth, scheduler, bot, limit, 'create', input, acknowledge);
+    return runWrite(socket, auth, scheduler, bot, limit, 'create', input, acknowledge);
   });
   onAppEvent(socket, 'event:update', (input, acknowledge = () => {}) => {
     log.trace({ socketId: socket.id, action: 'update', raw: input }, 'Получен event:update');
-    runWrite(socket, auth, scheduler, bot, limit, 'update', input, acknowledge);
+    return runWrite(socket, auth, scheduler, bot, limit, 'update', input, acknowledge);
   });
   onAppEvent(socket, 'event:cancel', (input, acknowledge = () => {}) => {
     log.trace({ socketId: socket.id, action: 'cancel', raw: input }, 'Получен event:cancel');
-    runWrite(socket, auth, scheduler, bot, limit, 'cancel', input, acknowledge);
+    return runWrite(socket, auth, scheduler, bot, limit, 'cancel', input, acknowledge);
   });
 }
 
