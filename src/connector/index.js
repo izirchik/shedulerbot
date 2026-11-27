@@ -185,14 +185,14 @@ function broadcastChange(io, type, event) {
   log.trace({ type, eventId: event?.id, status: event?.status, raw: event }, 'Рассылка изменения календаря');
   const payload = { type, event };
   log.trace({ event: 'events:changed', payload: short(payload), raw: payload }, 'Socket.IO → events:changed');
-  io.emit('events:changed', payload);
+  return io.emit('events:changed', payload);
 }
 
 function broadcastBotState(io, online) {
   log.info({ online }, 'Рассылка состояния бота');
   const payload = { online };
   log.trace({ event: 'bot:state', raw: payload }, 'Socket.IO → bot:state');
-  io.emit('bot:state', payload);
+  return io.emit('bot:state', payload);
 }
 
 function toErrorResult(error) {
