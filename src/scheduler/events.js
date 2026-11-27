@@ -17,9 +17,13 @@ function createEvents({ db, can, config, now = () => new Date() }) {
 }
 
 async function createEvent(db, can, config, now, actor, input) {
-  log.trace({ actor, input: short(input), raw: { actor, input } }, 'Начата проверка нового события');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ actor, input: short(input), raw: { actor, input } }, 'Начата проверка нового события');
+  }
   const event = validateMediaEvent(input, config, now());
-  log.trace({ event: short(event), raw: event }, 'Событие прошло проверку данных');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ event: short(event), raw: event }, 'Событие прошло проверку данных');
+  }
   checkPermission(can, actor, 'create', event);
   await checkUpcomingLimit(db, config, actor.username);
   const saved = await db.insertEvent({ ...event, createdBy: actor.username });
@@ -58,13 +62,17 @@ async function findEditableEvent(db, input) {
 }
 
 function validateMediaEvent(input, config, currentTime) {
-  log.trace({ input: short(input), raw: input }, 'Проверка полей медиа-события');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ input: short(input), raw: input }, 'Проверка полей медиа-события');
+  }
   if (input?.kind && input.kind !== 'media') throw fail('invalid', 'События-команды будут доступны на этапе 7', { field: 'kind', received: input.kind, rule: 'пока поддерживается только media' });
   const title = validateTitle(input?.title);
   const media = validateMediaUrl(input?.media_url);
   const time = validateTime(input, config, currentTime);
   const event = { title, mediaUrl: media.url, mediaType: media.type, mediaId: media.id, ...time, skipCurrent: Boolean(input?.skip_current) };
-  log.trace({ event: short(event), raw: event }, 'Нормализованы поля медиа-события');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ event: short(event), raw: event }, 'Нормализованы поля медиа-события');
+  }
   return event;
 }
 
