@@ -113,7 +113,10 @@ function checkPermission(can, actor, action, event) {
 }
 
 function fail(code, message, details = {}) {
-  log.warn({ code, message, ...details, raw: details }, 'Операция с событием отклонена');
+  log.warn({ code, message }, 'Операция с событием отклонена');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ code, message, ...details, raw: details }, 'Подробности отклонённого события');
+  }
   const error = new Error(message);
   error.code = code;
   return error;
