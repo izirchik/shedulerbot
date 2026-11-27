@@ -52,15 +52,16 @@ function isEventOwner(actor, event) {
 
 function checkBothRanks(directory, actor, permissionName) {
   const requiredRank = directory.getPermissions()[permissionName];
-  const botRank = directory.self().rank;
   if (typeof requiredRank !== 'number') {
-    log.trace({ permissionName, actorRank: actor.rank, botRank }, 'Разрешение отсутствует в настройках комнаты');
+    log.trace({ permissionName, actorRank: actor.rank }, 'Разрешение отсутствует в настройках комнаты');
     return deny('forbidden', `В комнате нет права ${permissionName}`);
   }
   if (actor.rank < requiredRank) {
-    log.trace({ permissionName, requiredRank, actorRank: actor.rank, botRank }, 'Пользователю недостаточно ранга');
+    log.trace({ permissionName, requiredRank, actorRank: actor.rank }, 'Пользователю недостаточно ранга');
     return deny('forbidden', `Недостаточен ранг для ${permissionName}`);
   }
+
+  const botRank = directory.self().rank;
   if (botRank < requiredRank) {
     log.trace({ permissionName, requiredRank, actorRank: actor.rank, botRank }, 'Боту недостаточно ранга');
     return deny('forbidden', `У бота нет права ${permissionName}`);
