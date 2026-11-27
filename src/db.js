@@ -124,8 +124,10 @@ async function queryWithTrace(client, sql, params = [], operation = 'query') {
       detail: err.detail,
       constraint: err.constraint,
       durationMs: Date.now() - startedAt,
-      raw: { sql, params },
     }, 'Ошибка SQL-запроса');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ operation, raw: { sql, params } }, 'SQL и параметры неудачного запроса');
+    }
     throw err;
   }
 }
