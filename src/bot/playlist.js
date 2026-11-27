@@ -19,7 +19,9 @@ function createPlaylist(getSocket, botUsername) {
   }
 
   function queue(media, options = {}) {
-    log.trace({ media: short(media), options, raw: { media, options } }, 'Операция queue поставлена в последовательную очередь');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ media: short(media), options, raw: { media, options } }, 'Операция queue поставлена в последовательную очередь');
+    }
     return enqueue(() => executeQueue(getSocket(), botNameLower, media, options));
   }
 
