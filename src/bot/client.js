@@ -41,14 +41,8 @@ function createClient(config, registry, callbacks) {
   async function connect() {
     state.stopped = false;
     state.kicked = false;
-    log.info({ channel: config.cytubeChannel }, 'Поиск Socket.IO сервера CyTube');
     const socketUrl = await resolveSocketUrl(config);
-    if (state.stopped) {
-      log.trace({}, 'Подключение отменено до создания сокета');
-      return;
-    }
-
-    log.info({ socketUrl }, 'Создание Socket.IO подключения к CyTube');
+    if (state.stopped) return;
     const socket = io(socketUrl, {
       transports: ['websocket'],
       reconnection: true,
