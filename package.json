@@ -10,7 +10,7 @@
     "start": "node src/index.js",
     "test": "node --test tests/*.test.js",
     "lint": "eslint src/ tests/ scripts/",
-    "dev": "node src/index.js | pino-pretty --messageFormat \"[{module}] {msg}\""
+    "dev": "chcp 65001 | node src/index.js | pino-pretty --messageFormat \"[{module}] {msg}\""
   },
   "dependencies": {
     "dotenv": "^16.4.7",

@@ -71,6 +71,12 @@ describe('logger - DEBUG', () => {
     assert.ok(!entries.some((entry) => entry.marker === 'web-trace'));
     assert.ok(entries.some((entry) => entry.marker === 'web-info' && entry.level === 30));
   });
+
+  for (const debugSetting of ['*,-db', '1,-db']) {
+    it(`исключает модуль db из глобального DEBUG (${debugSetting})`, () => {
+      assertDebugExclusion(debugSetting);
+    });
+  }
 });
 
 describe('logger - AsyncLocalStorage trace context', () => {
@@ -131,4 +137,29 @@ function parseBufferResult(output) {
   const markerLine = output.split(/\r?\n/).find((line) => line.startsWith('BUFFER:'));
   assert.ok(markerLine, 'дочерний процесс должен вывести BUFFER');
   return JSON.parse(markerLine.slice('BUFFER:'.length));
+}
+
+/**
+ * Проверяет приоритет исключённого модуля и уровень остальных модулей в глобальном DEBUG.
+ * @param {string} debugSetting Значение DEBUG дочернего процесса.
+ * @returns {void} Ничего не возвращает.
+ * @throws {AssertionError} Если процесс завершился с ошибкой или уровни записей отличаются от ожидаемых.
+ */
+function assertDebugExclusion(debugSetting) {
+  const source = `
+    import { createLogger, getRecentLogs } from './src/logger.js';
+    createLogger('db').debug({ marker: 'db-debug' }, 'db debug');
+    createLogger('db').info({ marker: 'db-info' }, 'db info');
+    createLogger('bot').debug({ marker: 'bot-debug' }, 'bot debug');
+    createLogger('bot').trace({ marker: 'bot-trace' }, 'bot trace');
+    process.stdout.write('BUFFER:' + JSON.stringify(getRecentLogs().filter((entry) => ['db-debug', 'db-info', 'bot-debug', 'bot-trace'].includes(entry.marker))));
+  `;
+  const result = runLoggerProcess(source, { DEBUG: debugSetting, LOG_LEVEL: 'info' });
+
+  assert.equal(result.status, 0, result.stderr);
+  const entries = parseBufferResult(result.stdout);
+  assert.ok(entries.some((entry) => entry.marker === 'db-info' && entry.level === 30));
+  assert.ok(!entries.some((entry) => entry.marker === 'db-debug'));
+  assert.ok(entries.some((entry) => entry.marker === 'bot-debug' && entry.level === 20));
+  assert.ok(!entries.some((entry) => entry.marker === 'bot-trace'));
 }
