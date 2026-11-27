@@ -72,6 +72,7 @@ function upsertUser(users, user) {
   }
   const key = user.name.toLowerCase();
   users.set(key, { name: key, rank: user.rank });
+  log.trace({ username: key, rank: user.rank }, 'Пользователь добавлен или обновлён в реестре');
 }
 
 function deleteUser(users, user) {

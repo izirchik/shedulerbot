@@ -15,29 +15,37 @@ function createBot(config) {
   const registry = createRegistry(config.cytubeUser);
   const pmListeners = [];
   const stateListeners = [];
-  let lastOnline = null;
-
-  const callbacks = {
-    onPm: (from, text) => {
-      log.trace({ from, raw: { from, text } }, 'PM передан подписчикам бота');
-      notifyAll(pmListeners, from, text);
-    },
-    onStateChange: () => {
-      const online = registry.isFresh();
-      if (online === lastOnline) return;
-      lastOnline = online;
-      log.info({ online }, 'Изменилось состояние реестра бота');
-      if (log.isLevelEnabled('trace')) {
-        log.trace({ online, raw: registry.directory.snapshot() }, 'Снимок реестра при изменении состояния');
-      }
-      notifyAll(stateListeners, online);
-    },
-  };
-
+  const callbacks = createBotCallbacks(registry, pmListeners, stateListeners);
   const client = createClient(config, registry, callbacks);
   const playlist = createPlaylist(client.getSocket, config.cytubeUser);
   const chat = createChat(client.getSocket);
 
+  return buildBotApi(config, registry, client, playlist, chat, pmListeners, stateListeners);
+}
+
+function createBotCallbacks(registry, pmListeners, stateListeners) {
+  let lastOnline = null;
+
+  function onPm(from, text) {
+    log.trace({ from, raw: { from, text } }, 'PM передан подписчикам бота');
+    notifyAll(pmListeners, from, text);
+  }
+
+  function onStateChange() {
+    const online = registry.isFresh();
+    if (online === lastOnline) return;
+    lastOnline = online;
+    log.info({ online }, 'Изменилось состояние реестра бота');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ online, raw: registry.directory.snapshot() }, 'Снимок реестра при изменении состояния');
+    }
+    notifyAll(stateListeners, online);
+  }
+
+  return { onPm, onStateChange };
+}
+
+function buildBotApi(config, registry, client, playlist, chat, pmListeners, stateListeners) {
   return {
     start: () => {
       log.info({ channel: config.cytubeChannel }, 'Запуск бота');
