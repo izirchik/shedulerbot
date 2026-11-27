@@ -67,7 +67,10 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
     if (!isMatchingQueueFail(data, media)) return;
     cleanup();
     const error = new Error(data?.msg || 'CyTube отклонил добавление видео');
-    log.warn({ err: error, media: short(media), raw: { media, queueFail: data } }, 'CyTube отклонил добавление в плейлист');
+    log.warn({ err: error, media: short(media) }, 'CyTube отклонил добавление в плейлист');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ raw: { media, queueFail: data } }, 'Payload отклонённого queue');
+    }
     reject(error);
   };
 
