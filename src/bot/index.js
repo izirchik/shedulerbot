@@ -26,7 +26,10 @@ function createBot(config) {
       const online = registry.isFresh();
       if (online === lastOnline) return;
       lastOnline = online;
-      log.info({ online, raw: registry.directory.snapshot() }, 'Изменилось состояние реестра бота');
+      log.info({ online }, 'Изменилось состояние реестра бота');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({ online, raw: registry.directory.snapshot() }, 'Снимок реестра при изменении состояния');
+      }
       notifyAll(stateListeners, online);
     },
   };
