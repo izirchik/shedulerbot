@@ -4,11 +4,13 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { logger } from './logger.js';
+import { createLogger, short } from './logger.js';
 
+const log = createLogger('web');
 const TEST_PAGE_DIR = fileURLToPath(new URL('../public/test', import.meta.url));
 
 function startWeb(config, db, bot = null, scheduler = null) {
+  log.info({ port: config.port }, 'Запуск HTTP-сервера');
   const app = buildApp(config, db, bot, scheduler);
   const server = listen(app, config.port);
   return { app, server };
@@ -17,21 +19,38 @@ function startWeb(config, db, bot = null, scheduler = null) {
 function buildApp(config, db, bot, scheduler) {
   const app = express();
   app.disable('x-powered-by');
+  app.use(logHttpRequests);
   app.use('/test', express.static(path.join(TEST_PAGE_DIR)));
   app.get('/health', (request, response) => handleHealth(request, response, config, db, bot, scheduler));
   return app;
 }
 
+function logHttpRequests(request, response, next) {
+  const startedAt = Date.now();
+  const rawRequest = { method: request.method, url: request.originalUrl, headers: request.headers, body: request.body };
+  log.trace({ method: request.method, url: request.originalUrl, raw: rawRequest }, 'Получен HTTP-запрос');
+
+  response.on('finish', () => {
+    log.trace({
+      method: request.method,
+      url: request.originalUrl,
+      statusCode: response.statusCode,
+      durationMs: Date.now() - startedAt,
+      raw: { request: rawRequest, responseHeaders: response.getHeaders() },
+    }, 'HTTP-ответ отправлен');
+  });
+  next();
+}
+
 function listen(app, port) {
   const server = app.listen(port, () => {
-    logger.info('web', `HTTP-сервер слушает порт ${port}`);
+    log.info({ port }, 'HTTP-сервер слушает порт');
   });
   return server;
 }
 
 async function handleHealth(_request, response, config, db, bot, scheduler) {
   const dbHealth = await db.ping();
-
   const body = {
     status: 'ok',
     timestamp: new Date().toISOString(),
@@ -43,7 +62,7 @@ async function handleHealth(_request, response, config, db, bot, scheduler) {
   };
 
   addRegistrySnapshot(body, config, dbHealth, bot);
-
+  log.trace({ services: body.services, raw: short(body) }, 'Сформирован ответ /health');
   response.status(200).json(body);
 }
 
@@ -57,6 +76,7 @@ function addRegistrySnapshot(body, config, dbHealth, bot) {
     synced: botState.online,
     playlistLocked: botState.playlistLocked,
   };
+  log.trace({ raw: body.registry }, 'Снимок реестра добавлен в /health');
 }
 
 function resolveBotStatus(bot) {
@@ -73,13 +93,14 @@ function resolveSchedulerStatus(scheduler) {
 
 function closeServer(server) {
   return new Promise((resolve, reject) => {
-    logger.info('web', 'Закрытие HTTP-сервера');
+    log.info({}, 'Закрытие HTTP-сервера');
     server.close((err) => {
       if (err) {
+        log.error({ err }, 'Ошибка закрытия HTTP-сервера');
         reject(err);
         return;
       }
-      logger.info('web', 'HTTP-сервер закрыт');
+      log.info({}, 'HTTP-сервер закрыт');
       resolve();
     });
   });
