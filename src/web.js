@@ -4,7 +4,7 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createLogger, short } from './logger.js';
+import { createLogger, runWithTraceId, short } from './logger.js';
 
 const log = createLogger('web');
 const TEST_PAGE_DIR = fileURLToPath(new URL('../public/test', import.meta.url));
@@ -26,20 +26,22 @@ function buildApp(config, db, bot, scheduler) {
 }
 
 function logHttpRequests(request, response, next) {
-  const startedAt = Date.now();
-  const rawRequest = { method: request.method, url: request.originalUrl, headers: request.headers, body: request.body };
-  log.trace({ method: request.method, url: request.originalUrl, raw: rawRequest }, 'Получен HTTP-запрос');
+  return runWithTraceId('http-request', () => {
+    const startedAt = Date.now();
+    const rawRequest = { method: request.method, url: request.originalUrl, headers: request.headers, body: request.body };
+    log.trace({ method: request.method, url: request.originalUrl, raw: rawRequest }, 'Получен HTTP-запрос');
 
-  response.on('finish', () => {
-    log.trace({
-      method: request.method,
-      url: request.originalUrl,
-      statusCode: response.statusCode,
-      durationMs: Date.now() - startedAt,
-      raw: { request: rawRequest, responseHeaders: response.getHeaders() },
-    }, 'HTTP-ответ отправлен');
+    response.on('finish', () => {
+      log.trace({
+        method: request.method,
+        url: request.originalUrl,
+        statusCode: response.statusCode,
+        durationMs: Date.now() - startedAt,
+        raw: { request: rawRequest, responseHeaders: response.getHeaders() },
+      }, 'HTTP-ответ отправлен');
+    });
+    next();
   });
-  next();
 }
 
 function listen(app, port) {
@@ -67,7 +69,7 @@ async function handleHealth(_request, response, config, db, bot, scheduler) {
 }
 
 function addRegistrySnapshot(body, config, dbHealth, bot) {
-  if (!config.debugRegistry || !bot) return;
+  if (!(config.debugRegistry || config.debug === '1') || !bot) return;
   const botState = bot.getState();
   body.registry = {
     ...bot.directory.snapshot(),
