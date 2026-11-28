@@ -130,12 +130,13 @@ describe('loadConfig - числовые настройки', () => {
   it('возвращает значения по умолчанию при заданных обязательных', () => {
     setValidRequiredEnv();
     delete process.env.PORT;
+    delete process.env.SCHEDULER_RETRY_DELAY_MS;
     delete process.env.SCHEDULER_TICK_MS;
     delete process.env.MISFIRE_GRACE_SEC;
 
     const config = loadConfig();
     assert.equal(config.port, 3000);
-    assert.equal(config.schedulerTickMs, 2000);
+    assert.equal(config.schedulerRetryDelayMs, 2000);
     assert.equal(config.misfireGraceSec, 300);
   });
 
@@ -143,5 +144,15 @@ describe('loadConfig - числовые настройки', () => {
     setValidRequiredEnv();
     process.env.PORT = '4000';
     assert.equal(loadConfig().port, 4000);
+  });
+
+  it('читает задержку безопасного повтора и сохраняет обратную совместимость', () => {
+    setValidRequiredEnv();
+    process.env.SCHEDULER_RETRY_DELAY_MS = '3500';
+    assert.equal(loadConfig().schedulerRetryDelayMs, 3500);
+
+    delete process.env.SCHEDULER_RETRY_DELAY_MS;
+    process.env.SCHEDULER_TICK_MS = '2500';
+    assert.equal(loadConfig().schedulerRetryDelayMs, 2500);
   });
 });

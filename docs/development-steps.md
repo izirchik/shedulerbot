@@ -66,10 +66,11 @@ git remote set-url origin https://github.com/nsected/shedulerbot.git
 *показ  состояния реестра бота в GET /health для отладки
 * Флаг окружения DEBUG_REGISTRY=1. По умолчанию выключен. Добавь в .env.example
    и config.js (необязательная переменная).
-   Если флаг включён, в тело /health добавляется поле "registry" со значением
-   bot.directory.snapshot(): fresh, users[{name, rank}], permissions, Статус БД (`db`), 
-  Статус подключения бота к CyTube (`botConnected`, `synced`, `playlistLocked`, `openqueue`).
-   playlistLocked, self. Если snapshot() ещё нет, сначала добавь его
+   Если флаг включён, в тело /health добавляется поле "registry" со снимком
+   bot.directory.snapshot() (включая fresh, users, permissions, openqueue и self),
+   `db: not_checked` и состоянием бота (`botConnected`, `synced`, `playlistLocked`).
+   Health endpoint не выполняет запросов к PostgreSQL. Если snapshot() ещё нет,
+   сначала добавь его.
 
 * `scheduler/media-link.js`: таблица правил для `yt`, `vi`, `dm`, `fi`, юнит-тесты;
 * `scheduler/engine.js`: тик, claim через `FOR UPDATE SKIP LOCKED`, misfire (`missed`), ретраи, зависшие `processing` → `failed`;

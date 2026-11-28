@@ -53,4 +53,29 @@ describe('bot/playlist', () => {
 
     await assert.rejects(result, /Видео недоступно/);
   });
+
+  it('очищает таймер при синхронном подтверждении queue', async () => {
+    const socket = createFakeSocket();
+    socket.emit = (eventName) => {
+      socket.deliver(eventName, {
+        item: { queueby: '_testbot', media: { type: 'yt', id: 'immediate' }, uid: 43 },
+      });
+    };
+    const playlist = createPlaylist(() => socket, '_testbot');
+
+    assert.equal(await playlist.queue({ type: 'yt', id: 'immediate' }), 43);
+  });
+
+  it('считает синхронное исключение emit неопределённым внешним исходом', async () => {
+    const socket = createFakeSocket();
+    socket.emit = () => {
+      throw new Error('socket emit failed');
+    };
+    const playlist = createPlaylist(() => socket, '_testbot');
+
+    await assert.rejects(
+      playlist.queue({ type: 'yt', id: 'emit-error' }),
+      (error) => error.externalEffectStarted === true && /socket emit failed/.test(error.message),
+    );
+  });
 });

@@ -1,86 +1,136 @@
-// tests/health.test.js — /health при рабочей и недоступной БД
+// Проверяет контракт health endpoint через локальный HTTP-сервер.
+// Использует web-модуль и не подключается к PostgreSQL.
+// Не проверяет внешние сервисы и сетевые ресурсы.
 
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { startWeb, closeServer } from '../src/web.js';
 
-function makeStubDb(isUp) {
-  return {
-    ping: () => Promise.resolve(
-      isUp ? { ok: true, status: 'up' } : { ok: false, status: 'down' },
-    ),
-    close: () => Promise.resolve(),
-  };
+/**
+ * Выполняет HTTP GET и разбирает ответ как JSON.
+ * @param {number} port Порт локального HTTP-сервера.
+ * @param {string} route Путь запроса на health endpoint.
+ * @returns {Promise<{status: number, body: object}>} HTTP-статус и разобранное JSON-тело ответа.
+ * @throws {Error} Отклоняет Promise при сетевой ошибке запроса.
+ */
+function httpGet(port, route) {
+  return new Promise(
+    /**
+     * Запускает GET-запрос и завершает Promise по результату HTTP-ответа.
+     * @param {(value: {status: number, body: object}) => void} resolve Завершает Promise с HTTP-результатом.
+     * @param {(reason: Error) => void} reject Отклоняет Promise при ошибке запроса.
+     * @returns {void} Регистрирует обработчики запроса.
+     */
+    (resolve, reject) => {
+      /**
+       * Разбирает успешный ответ GET-запроса.
+       * @param {object} response HTTP-ответ сервера.
+       * @returns {void} Регистрирует чтение тела ответа.
+       */
+      const request = http.get(`http://127.0.0.1:${port}${route}`, (response) => {
+        let data = '';
+        /**
+         * Добавляет очередную часть HTTP-тела к буферу JSON.
+         * @param {string} chunk Принятая часть HTTP-тела.
+         * @returns {void} Обновляет буфер ответа.
+         */
+        response.on('data', (chunk) => { data += chunk; });
+        /**
+         * Разбирает накопленное тело ответа после его получения.
+         * @returns {void} Завершает Promise с HTTP-статусом и JSON-телом.
+         */
+        response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(data) }));
+      });
+      request.on('error', reject);
+    },
+  );
 }
 
-function httpGet(port, path) {
-  return new Promise((resolve, reject) => {
-    const req = http.get(`http://127.0.0.1:${port}${path}`, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
-    });
-    req.on('error', reject);
-  });
-}
-
+/**
+ * Проверяет HTTP health-ответ без вызовов PostgreSQL.
+ * @returns {void} Регистрирует тесты и закрывает созданные серверы после завершения.
+ */
 describe('/health', () => {
   const servers = [];
 
+  /**
+   * Закрывает все HTTP-серверы, созданные тестами набора.
+   * @returns {Promise<void>} Завершается после закрытия каждого сервера.
+   */
   after(async () => {
     for (const server of servers) {
       await closeServer(server);
     }
   });
 
-  it('200 и db:up при рабочей БД', async () => {
-    const web = startWeb({ port: 0 }, makeStubDb(true));
+  /**
+   * Проверяет фиксированный статус БД и статусы не запущенных модулей.
+   * @returns {Promise<void>} Завершается после получения и проверки health-ответа.
+   */
+  it('возвращает db:not_checked без проверки PostgreSQL', async () => {
+    // Порт 0 просит ОС выбрать свободный локальный порт.
+    const web = startWeb({ port: 0 });
     servers.push(web.server);
     const port = web.server.address().port;
-    const r = await httpGet(port, '/health');
-    assert.equal(r.status, 200);
-    assert.equal(r.body.services.db, 'up');
-    assert.equal(r.body.services.bot, 'not_started');
-    assert.equal(r.body.services.scheduler, 'not_started');
-    assert.equal(r.body.registry, undefined);
+    const result = await httpGet(port, '/health');
+    assert.equal(result.status, 200);
+    assert.equal(result.body.services.db, 'not_checked');
+    assert.equal(result.body.services.bot, 'not_started');
+    assert.equal(result.body.services.scheduler, 'not_started');
+    assert.equal(result.body.registry, undefined);
   });
-
-  it('200 и db:down при недоступной БД', async () => {
-    const web = startWeb({ port: 0 }, makeStubDb(false));
-    servers.push(web.server);
-    const port = web.server.address().port;
-    const r = await httpGet(port, '/health');
-    assert.equal(r.status, 200);
-    assert.equal(r.body.services.db, 'down');
-  });
-
 });
 
+/**
+ * Проверяет поля debug-снимка реестра, добавляемого к health-ответу.
+ * @returns {void} Регистрирует тест и освобождает его HTTP-сервер.
+ */
 describe('/health - отладочный реестр', () => {
   const servers = [];
 
+  /**
+   * Закрывает HTTP-сервер после завершения теста снимка.
+   * @returns {Promise<void>} Завершается после закрытия сервера.
+   */
   after(async () => {
     for (const server of servers) {
       await closeServer(server);
     }
   });
 
-  it('добавляет отладочный снимок реестра только при DEBUG_REGISTRY=1', async () => {
+  /**
+   * Проверяет снимок реестра и фиксированный статус БД.
+   * @returns {Promise<void>} Завершается после получения и проверки health-ответа.
+   */
+  it('добавляет отладочный снимок и оставляет db:not_checked', async () => {
     const bot = {
+      /**
+       * Сообщает тестовому endpoint, что бот готов.
+       * @returns {boolean} Всегда возвращает true.
+       */
       isReady: () => true,
+      /**
+       * Возвращает текущее тестовое состояние CyTube-соединения.
+       * @returns {object} Состояние подключения бота.
+       */
       getState: () => ({ connected: true, online: true, kicked: false, playlistLocked: false }),
       directory: {
+        /**
+         * Создаёт тестовый снимок реестра.
+         * @returns {object} Данные реестра комнаты.
+         */
         snapshot: () => ({ fresh: true, users: [], permissions: {}, playlistLocked: false, openqueue: true, self: { name: 'bot', rank: 2 } }),
       },
     };
-    const web = startWeb({ port: 0, debugRegistry: true }, makeStubDb(true), bot);
+    const web = startWeb({ port: 0, debugRegistry: true }, bot);
     servers.push(web.server);
-    const r = await httpGet(web.server.address().port, '/health');
+    const result = await httpGet(web.server.address().port, '/health');
 
-    assert.equal(r.body.registry.db, 'up');
-    assert.equal(r.body.registry.botConnected, true);
-    assert.equal(r.body.registry.synced, true);
-    assert.equal(r.body.registry.openqueue, true);
+    assert.equal(result.body.services.db, 'not_checked');
+    assert.equal(result.body.registry.db, 'not_checked');
+    assert.equal(result.body.registry.botConnected, true);
+    assert.equal(result.body.registry.synced, true);
+    assert.equal(result.body.registry.openqueue, true);
   });
 });

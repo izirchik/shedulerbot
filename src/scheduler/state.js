@@ -1,0 +1,477 @@
+// src/scheduler/state.js — RAM-кеш расписания и записи только при изменениях состояния.
+// Загружает и сохраняет события через db.js; не выполняет запросов на каждом тике.
+// Внешнее выполнение защищается сохранённым processing до обращения к CyTube.
+
+import { createLogger, short } from '../logger.js';
+
+const log = createLogger('scheduler/state');
+// Хранит окно истории календаря: 30 дней в мс, как в API и startup-запросе БД.
+const CALENDAR_HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * @typedef {Object} ScheduledEvent
+ * @property {string} id Идентификатор события.
+ * @property {string} status Текущий статус расписания.
+ * @property {Date | string} start_at Время запуска в UTC.
+ * @property {number} [attempts] Число начатых попыток.
+ * @property {string} [created_by] Имя автора события.
+ */
+
+/**
+ * Возвращает текущее локальное время для операций календаря.
+ * @returns {Date} Текущая дата.
+ */
+function getCurrentTime() {
+  return new Date();
+}
+
+/**
+ * Создаёт RAM-хранилище расписания с write-through переходами в PostgreSQL.
+ * @param {{db: object, now?: () => Date}} options Зависимости хранилища и источник текущего времени.
+ * @returns {object} Функции загрузки, чтения и сохранения переходов событий.
+ */
+function createSchedulerState({ db, now = getCurrentTime }) {
+  const events = new Map();
+  const scheduledEvents = [];
+  let isInitialized = false;
+
+  /**
+   * Отмечает завершение начальной загрузки RAM-состояния.
+   * @returns {void} Ничего не возвращает.
+   */
+  function finishInitialization() {
+    isInitialized = true;
+  }
+
+  return {
+    /**
+     * Загружает начальное расписание и восстанавливает прерванные попытки.
+     * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
+     * @throws {Error} Передаёт ошибку загрузки или восстановления состояния.
+     */
+    initialize: () => {
+      if (isInitialized) return Promise.resolve();
+      return initializeState(db, events, scheduledEvents, finishInitialization);
+    },
+    /**
+     * Возвращает признак завершённой загрузки RAM-состояния.
+     * @returns {boolean} Признак завершённой загрузки.
+     */
+    isInitialized: () => isInitialized,
+    /**
+     * Возвращает календарные события из RAM в заданном окне истории.
+     * @returns {Promise<Array<ScheduledEvent>>} Календарные события.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    listCalendarEvents: () => {
+      assertInitialized(isInitialized);
+      return listCalendarEvents(events, now);
+    },
+    /**
+     * Подсчитывает будущие события указанного автора в RAM.
+     * @param {string} username Имя автора событий.
+     * @returns {Promise<number>} Число будущих событий со статусом scheduled.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    countUpcomingEvents: (username) => {
+      assertInitialized(isInitialized);
+      return countUpcomingEvents(events, username, now);
+    },
+    /**
+     * Возвращает ближайшее событие из очереди scheduled.
+     * @returns {ScheduledEvent | null} Ближайшее событие или null.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    getNextScheduledEvent: () => {
+      assertInitialized(isInitialized);
+      return scheduledEvents[0] || null;
+    },
+    /**
+     * Ищет событие в RAM без обращения к PostgreSQL.
+     * @param {string} id Идентификатор события.
+     * @returns {Promise<ScheduledEvent | null>} Найденное событие либо null.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    findEvent: (id) => {
+      assertInitialized(isInitialized);
+      return Promise.resolve(events.get(id) || null);
+    },
+    /**
+     * Сохраняет новое событие и добавляет подтверждённую запись в RAM.
+     * @param {object} event Проверенное событие для сохранения.
+     * @returns {Promise<ScheduledEvent>} Сохранённое событие.
+     * @throws {Error} Если RAM-состояние не инициализировано или INSERT завершился ошибкой.
+     */
+    insertEvent: (event) => {
+      assertInitialized(isInitialized);
+      return insertEvent(db, events, scheduledEvents, event);
+    },
+    /**
+     * Сохраняет изменение события и обновляет RAM после подтверждения БД.
+     * @param {object} event Изменение с id и version.
+     * @returns {Promise<ScheduledEvent | null>} Обновлённое событие либо null при конфликте.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    updateEvent: (event) => {
+      assertInitialized(isInitialized);
+      return updateEvent(db, events, scheduledEvents, event);
+    },
+    /**
+     * Сохраняет отмену события и обновляет RAM после подтверждения БД.
+     * @param {string} id Идентификатор события.
+     * @param {number} version Ожидаемая версия события.
+     * @returns {Promise<ScheduledEvent | null>} Отменённое событие либо null при конфликте.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    cancelEvent: (id, version) => {
+      assertInitialized(isInitialized);
+      return cancelEvent(db, events, scheduledEvents, id, version);
+    },
+    /**
+     * Отмечает наступившие события как пропущенные.
+     * @param {number} graceSec Допустимое опоздание в секундах.
+     * @returns {Promise<Array<ScheduledEvent>>} Сохранённые переходы в missed.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    markMissedEvents: (graceSec) => {
+      assertInitialized(isInitialized);
+      return markMissedEvents(db, events, scheduledEvents, now, graceSec);
+    },
+    /**
+     * Фиксирует processing для ближайшего due-события до внешнего вызова.
+     * @returns {Promise<ScheduledEvent | null>} Закреплённое событие либо null.
+     * @throws {Error} Если RAM-состояние не инициализировано или claim завершился ошибкой.
+     */
+    claimNextEvent: () => {
+      assertInitialized(isInitialized);
+      return claimNextEvent(db, events, scheduledEvents, now);
+    },
+    /**
+     * Сохраняет завершение события и обновляет RAM.
+     * @param {string} id Идентификатор события.
+     * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    markCompleted: (id) => {
+      assertInitialized(isInitialized);
+      return saveTransition(db.markCompleted(id), events, scheduledEvents);
+    },
+    /**
+     * Сохраняет неуспешный исход и обновляет RAM.
+     * @param {string} id Идентификатор события.
+     * @param {string} message Причина завершения со статусом failed.
+     * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    markFailed: (id, message) => {
+      assertInitialized(isInitialized);
+      return saveTransition(db.markFailed(id, message), events, scheduledEvents);
+    },
+    /**
+     * Возвращает событие в очередь после подтверждённо безопасной ошибки.
+     * @param {string} id Идентификатор события.
+     * @param {string} message Причина безопасного повтора.
+     * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    requeueEvent: (id, message) => {
+      assertInitialized(isInitialized);
+      return saveTransition(db.requeueEvent(id, message), events, scheduledEvents);
+    },
+  };
+}
+
+/**
+ * Запрещает работу с календарём до загрузки его начального снимка.
+ * @param {boolean} isInitialized Признак завершённой инициализации.
+ * @returns {void} Ничего не возвращает.
+ * @throws {Error} Бросает ошибку, если кеш ещё не загружен.
+ */
+function assertInitialized(isInitialized) {
+  if (!isInitialized) throw new Error('RAM-состояние планировщика ещё не инициализировано');
+}
+
+/**
+ * Загружает рабочий календарь один раз и закрывает незавершённые попытки без повтора.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {() => void} finishInitialization Функция фиксации готовности кеша.
+ * @returns {Promise<void>} Завершается после загрузки и восстановления всех событий.
+ * @throws {Error} Передаёт ошибку загрузки или записи статусов восстановления.
+ */
+async function initializeState(db, events, scheduledEvents, finishInitialization) {
+  const loadedEvents = await db.loadSchedulerEvents();
+  for (const event of loadedEvents) {
+    replaceEvent(events, scheduledEvents, event);
+  }
+
+  const interruptedIds = loadedEvents
+    .filter(
+      /**
+       * Отбирает события, прерванные в статусе processing.
+       * @param {ScheduledEvent} event Событие из начальной выборки.
+       * @returns {boolean} Признак незавершённого выполнения.
+       */
+      (event) => event.status === 'processing',
+    )
+    .map(
+      /**
+       * Возвращает идентификатор события для пакетного восстановления.
+       * @param {ScheduledEvent} event Событие из начальной выборки.
+       * @returns {string} Идентификатор события.
+       */
+      (event) => event.id,
+    );
+  if (interruptedIds.length > 0) {
+    const failedEvents = await db.failInterruptedEvents(interruptedIds);
+    for (const event of failedEvents) {
+      replaceEvent(events, scheduledEvents, event);
+    }
+    log.warn({
+      count: failedEvents.length,
+      eventIds: short(failedEvents.map(
+        /**
+         * Возвращает идентификатор события для диагностического сообщения.
+         * @param {ScheduledEvent} event Событие, закрытое при восстановлении.
+         * @returns {string} Идентификатор события.
+         */
+        (event) => event.id,
+      )),
+    }, 'Незавершённые выполнения закрыты без автоматического повтора');
+  }
+
+  finishInitialization();
+  log.info({ eventCount: events.size }, 'RAM-состояние расписания загружено');
+}
+
+/**
+ * Возвращает календарные события из RAM в том же временном окне, что и API.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {() => Date} now Источник текущего времени.
+ * @returns {Promise<Array<ScheduledEvent>>} События не старше 30 дней, кроме отменённых.
+ */
+function listCalendarEvents(events, now) {
+  const earliestTime = now().getTime() - CALENDAR_HISTORY_MS;
+  const result = Array.from(events.values())
+    .filter(
+      /**
+       * Оставляет события, попадающие в окно истории и не отменённые.
+       * @param {ScheduledEvent} event Кандидат на выдачу в календаре.
+       * @returns {boolean} Признак включения события в календарь.
+       */
+      (event) => event.status !== 'cancelled' && new Date(event.start_at).getTime() >= earliestTime,
+    )
+    .sort(compareEvents);
+  return Promise.resolve(result);
+}
+
+/**
+ * Подсчитывает будущие запланированные события автора в RAM.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {string} username Имя пользователя-создателя.
+ * @param {() => Date} now Источник текущего времени.
+ * @returns {Promise<number>} Количество будущих событий со статусом scheduled.
+ */
+function countUpcomingEvents(events, username, now) {
+  const currentTime = now().getTime();
+  let count = 0;
+  for (const event of events.values()) {
+    if (event.status === 'scheduled'
+      && event.created_by === username
+      && new Date(event.start_at).getTime() > currentTime) {
+      count += 1;
+    }
+  }
+  return Promise.resolve(count);
+}
+
+/**
+ * Сохраняет новое событие в БД и добавляет подтверждённую запись в RAM.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {object} event Проверенное событие для сохранения.
+ * @returns {Promise<ScheduledEvent>} Созданное событие из PostgreSQL.
+ */
+async function insertEvent(db, events, scheduledEvents, event) {
+  const saved = await db.insertEvent(event);
+  replaceEvent(events, scheduledEvents, saved);
+  return saved;
+}
+
+/**
+ * Сохраняет изменение по версии и обновляет RAM только после DB-подтверждения.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {object} event Проверенное изменение с id и version.
+ * @returns {Promise<ScheduledEvent | null>} Изменённое событие либо null при конфликте версии.
+ */
+async function updateEvent(db, events, scheduledEvents, event) {
+  const saved = await db.updateEvent(event);
+  if (saved) replaceEvent(events, scheduledEvents, saved);
+  return saved;
+}
+
+/**
+ * Сохраняет отмену и обновляет RAM только после DB-подтверждения.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {string} id Идентификатор события.
+ * @param {number} version Ожидаемая версия события.
+ * @returns {Promise<ScheduledEvent | null>} Отменённое событие либо null при конфликте версии.
+ */
+async function cancelEvent(db, events, scheduledEvents, id, version) {
+  const saved = await db.cancelEvent(id, version);
+  if (saved) replaceEvent(events, scheduledEvents, saved);
+  return saved;
+}
+
+/**
+ * Сохраняет как missed только наступившие события и обновляет соответствующие записи RAM.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {number} graceSec Допустимое опоздание в секундах.
+ * @returns {Promise<Array<ScheduledEvent>>} События, подтверждённо переведённые в missed.
+ */
+async function markMissedEvents(db, events, scheduledEvents, now, graceSec) {
+  const cutoffTime = now().getTime() - graceSec * 1000;
+  const overdueIds = [];
+  for (const event of scheduledEvents) {
+    if (new Date(event.start_at).getTime() >= cutoffTime) break;
+    overdueIds.push(event.id);
+  }
+  if (overdueIds.length === 0) return [];
+
+  const missedEvents = await db.markEventsMissed(overdueIds);
+  return saveTransitions(events, scheduledEvents, missedEvents);
+}
+
+/**
+ * Выбирает наступившее событие из RAM и фиксирует processing до любого CyTube-вызова.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {() => Date} now Источник текущего времени.
+ * @returns {Promise<ScheduledEvent | null>} Зафиксированное событие либо null при отсутствии кандидата.
+ */
+async function claimNextEvent(db, events, scheduledEvents, now) {
+  const currentTime = now().getTime();
+  const candidate = scheduledEvents[0];
+  if (!candidate || new Date(candidate.start_at).getTime() > currentTime) return null;
+
+  // Durable marker до CyTube нужен для at-most-once восстановления; crash до отправки
+  // может пропустить действие, но удаление marker могло бы повторить внешний эффект.
+  const claimed = await db.claimEvent(candidate.id);
+  if (claimed) {
+    replaceEvent(events, scheduledEvents, claimed);
+    return claimed;
+  }
+
+  deleteEventFromQueue(scheduledEvents, candidate.id);
+  log.error({ eventId: candidate.id }, 'БД отклонила claim; событие исключено из RAM-очереди до перезапуска');
+  return null;
+}
+
+/**
+ * Обновляет RAM-кеш только после успешной записи перехода в PostgreSQL.
+ * @param {Promise<object | null>} transition Запрос сохранения перехода.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
+ * @throws {Error} Передаёт ошибку сохранения перехода в PostgreSQL.
+ */
+async function saveTransition(transition, events, scheduledEvents) {
+  const saved = await transition;
+  if (saved) replaceEvent(events, scheduledEvents, saved);
+  return saved;
+}
+
+/**
+ * Применяет сохранённые события к RAM-кешу.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {Array<ScheduledEvent>} savedEvents Подтверждённые записи PostgreSQL.
+ * @returns {Array<ScheduledEvent>} Сохранённые события.
+ */
+function saveTransitions(events, scheduledEvents, savedEvents) {
+  for (const event of savedEvents) {
+    replaceEvent(events, scheduledEvents, event);
+  }
+  if (savedEvents.length > 0) {
+    log.trace({ count: savedEvents.length, events: short(savedEvents) }, 'Переходы расписания сохранены в RAM');
+  }
+  return savedEvents;
+}
+
+/**
+ * Заменяет событие в RAM-календаре и сохраняет порядок очереди scheduled-событий.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта всех событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {ScheduledEvent} event Подтверждённое событие из PostgreSQL.
+ * @returns {void} Ничего не возвращает.
+ */
+function replaceEvent(events, scheduledEvents, event) {
+  events.set(event.id, event);
+  const existingIndex = scheduledEvents.findIndex(
+    /**
+     * Находит текущую версию события в RAM-очереди.
+     * @param {ScheduledEvent} scheduledEvent Кандидат из очереди.
+     * @returns {boolean} Признак совпадения идентификатора.
+     */
+    (scheduledEvent) => scheduledEvent.id === event.id,
+  );
+  if (existingIndex !== -1) scheduledEvents.splice(existingIndex, 1);
+  if (event.status === 'scheduled') {
+    scheduledEvents.push(event);
+    scheduledEvents.sort(compareEvents);
+  }
+}
+
+/**
+ * Удаляет событие из RAM-календаря и очереди времени запуска.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта всех событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {string} id Идентификатор удаляемого события.
+ * @returns {void} Ничего не возвращает.
+ */
+function deleteEvent(events, scheduledEvents, id) {
+  events.delete(id);
+  deleteEventFromQueue(scheduledEvents, id);
+}
+
+/**
+ * Удаляет событие только из очереди due-событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {string} id Идентификатор удаляемого из очереди события.
+ * @returns {void} Ничего не возвращает.
+ */
+function deleteEventFromQueue(scheduledEvents, id) {
+  const existingIndex = scheduledEvents.findIndex(
+    /**
+     * Находит событие по идентификатору перед удалением из очереди.
+     * @param {ScheduledEvent} event Кандидат из очереди.
+     * @returns {boolean} Признак совпадения идентификатора.
+     */
+    (event) => event.id === id,
+  );
+  if (existingIndex !== -1) scheduledEvents.splice(existingIndex, 1);
+}
+
+/**
+ * Сортирует события по времени начала и идентификатору для стабильного выбора.
+ * @param {ScheduledEvent} left Первое событие.
+ * @param {ScheduledEvent} right Второе событие.
+ * @returns {number} Отрицательное, нулевое или положительное значение сортировки.
+ */
+function compareEvents(left, right) {
+  const timeDifference = new Date(left.start_at).getTime() - new Date(right.start_at).getTime();
+  if (timeDifference !== 0) return timeDifference;
+  return String(left.id).localeCompare(String(right.id));
+}
+
+export { createSchedulerState };

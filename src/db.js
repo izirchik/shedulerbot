@@ -1,4 +1,5 @@
-// src/db.js — Pool (pg), схема, leader-lock и все SQL-запросы
+// src/db.js — Pool (pg), схема, leader-lock и SQL-доступ к данным.
+// Передаёт результативные операции scheduler state; не содержит бизнес-логики очереди.
 //
 // SSL: rejectUnauthorized = false для Supabase Session pooler.
 // Почему: Supabase использует самоподписанные сертификаты на pooler-соединениях.
@@ -10,6 +11,7 @@ import { createLogger, short } from './logger.js';
 
 const log = createLogger('db');
 const { Pool } = pg;
+// Стабильный уникальный ключ приложения; единица — PostgreSQL advisory-lock key.
 const LEADER_LOCK_KEY = 748291034;
 
 const CREATE_TABLE_SQL = `
@@ -49,19 +51,12 @@ CREATE INDEX IF NOT EXISTS idx_events_status_start
   ON scheduled_events (status, start_at);
 `;
 
-const CLAIM_EVENT_SQL = `
-UPDATE scheduled_events
-SET status = 'processing', locked_at = now(), attempts = attempts + 1, updated_at = now()
-WHERE id = (
-  SELECT id FROM scheduled_events
-  WHERE status = 'scheduled' AND start_at <= now()
-  ORDER BY start_at, id
-  LIMIT 1
-  FOR UPDATE SKIP LOCKED
-)
-RETURNING *;
-`;
-
+/**
+ * Создаёт пул PostgreSQL, проверяет схему и возвращает интерфейс доступа к данным.
+ * @param {object} config Настройки подключения, включая databaseUrl.
+ * @returns {Promise<object>} Интерфейс запросов и операций scheduler после проверки схемы.
+ * @throws {Error} Передаёт ошибки создания пула и SQL-проверки схемы.
+ */
 async function createDb(config) {
   log.trace({ raw: config }, 'Создание подключения PostgreSQL');
   const pool = buildPool(config.databaseUrl);
@@ -72,14 +67,40 @@ async function createDb(config) {
 
   return {
     pool,
+    /**
+     * Проверяет доступность PostgreSQL.
+     * @returns {Promise<{ok: boolean, status: string}>} Результат проверки.
+     */
     ping: () => ping(pool),
+    /**
+     * Освобождает leader-lock и закрывает пул.
+     * @returns {Promise<void>} Завершается после закрытия пула.
+     * @throws {Error} Передаёт ошибку освобождения lock или закрытия пула.
+     */
     close: () => closePool(pool, state),
+    /**
+     * Выполняет SQL-запрос через общий трейсинг БД.
+     * @param {string} text SQL-запрос.
+     * @param {Array<*>} params Параметры запроса.
+     * @returns {Promise<object>} Результат запроса PostgreSQL.
+     * @throws {Error} Передаёт ошибку SQL-запроса.
+     */
     query: (text, params) => queryWithTrace(pool, text, params, 'query'),
+    /**
+     * Получает leader-lock на соединении пула.
+     * @returns {Promise<boolean>} Завершается после получения блокировки.
+     * @throws {Error} Если lock занят или подключение/запрос завершились ошибкой.
+     */
     acquireLeaderLock: () => acquireLeaderLock(pool, state),
     ...buildSchedulerQueries(pool),
   };
 }
 
+/**
+ * Создаёт ограниченный пул соединений PostgreSQL.
+ * @param {string} databaseUrl Строка подключения к базе.
+ * @returns {Pool} Настроенный пул PostgreSQL.
+ */
 function buildPool(databaseUrl) {
   log.trace({ raw: { databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000 } }, 'Параметры пула PostgreSQL');
   return new Pool({
@@ -121,17 +142,33 @@ async function queryWithTrace(client, sql, params = [], operation = 'query') {
       operation,
       err,
       code: err.code,
-      detail: err.detail,
-      constraint: err.constraint,
+      detail: short(err.detail),
+      constraint: short(err.constraint),
       durationMs: Date.now() - startedAt,
     }, 'Ошибка SQL-запроса');
     if (log.isLevelEnabled('trace')) {
-      log.trace({ operation, raw: { sql, params } }, 'SQL и параметры неудачного запроса');
+      log.trace({
+        operation,
+        raw: {
+          sql,
+          params,
+          code: err.code,
+          detail: err.detail,
+          constraint: err.constraint,
+        },
+      }, 'SQL и параметры неудачного запроса');
     }
     throw err;
   }
 }
 
+/**
+ * Получает advisory lock на выделенном соединении и удерживает его до закрытия пула.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {{leaderClient: object | null}} state Состояние выделенного соединения leader-lock.
+ * @returns {Promise<boolean>} Завершается после получения блокировки.
+ * @throws {Error} Если другой экземпляр удерживает lock или соединение/запрос завершились ошибкой.
+ */
 async function acquireLeaderLock(pool, state) {
   log.trace({ lockKey: LEADER_LOCK_KEY }, 'Запрос leader-lock');
   const client = await pool.connect();
@@ -146,44 +183,124 @@ async function acquireLeaderLock(pool, state) {
   return true;
 }
 
+/**
+ * Создаёт SQL-операции scheduler, разделяя startup load и event-driven записи.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {object} Методы загрузки календаря и сохранения переходов.
+ */
 function buildSchedulerQueries(pool) {
   return {
-    markMissedEvents: async (graceSec) => {
+    /**
+     * Загружает активное и недавнее расписание для начального RAM-состояния.
+     * @returns {Promise<Array<object>>} События календаря, упорядоченные по времени и id.
+     * @throws {Error} Если запрос загрузки не выполнен.
+     */
+    loadSchedulerEvents: async () => {
+      const sql = `SELECT * FROM scheduled_events
+        WHERE start_at >= now() - interval '30 days' OR status IN ('scheduled', 'processing')
+        ORDER BY start_at, id;`;
+      return (await queryWithTrace(pool, sql, [], 'load scheduler state')).rows;
+    },
+    /**
+     * Переводит указанные события в missed только если они ещё scheduled.
+     * @param {Array<string>} ids Идентификаторы просроченных событий.
+     * @returns {Promise<Array<object>>} События, переведённые в missed.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
+    markEventsMissed: async (ids) => {
       const sql = `UPDATE scheduled_events SET status = 'missed', updated_at = now()
-        WHERE status = 'scheduled' AND start_at < now() - ($1 * interval '1 second') RETURNING *;`;
-      return (await queryWithTrace(pool, sql, [graceSec], 'mark missed events')).rows;
+        WHERE id = ANY($1::uuid[]) AND status = 'scheduled' RETURNING *;`;
+      return (await queryWithTrace(pool, sql, [ids], 'mark missed events')).rows;
     },
-    failStuckProcessing: async (stuckSec) => {
+    /**
+     * Закрывает прерванные попытки как failed без повторной отправки в CyTube.
+     * @param {Array<string>} ids Идентификаторы событий со статусом processing.
+     * @returns {Promise<Array<object>>} События, закрытые как failed.
+     * @throws {Error} Если запрос восстановления не выполнен.
+     */
+    failInterruptedEvents: async (ids) => {
       const sql = `UPDATE scheduled_events SET status = 'failed',
-        error_message = 'прервано перезапуском, проверьте плейлист', updated_at = now()
-        WHERE status = 'processing' AND locked_at < now() - ($1 * interval '1 second') RETURNING *;`;
-      return (await queryWithTrace(pool, sql, [stuckSec], 'fail stuck processing')).rows;
+        error_message = 'Выполнение прервано перезапуском; результат CyTube неопределён, автоматический повтор запрещён',
+        updated_at = now()
+        WHERE id = ANY($1::uuid[]) AND status = 'processing' RETURNING *;`;
+      return (await queryWithTrace(pool, sql, [ids], 'fail interrupted events')).rows;
     },
-    claimNextEvent: async () => (await queryWithTrace(pool, CLAIM_EVENT_SQL, [], 'claim next event')).rows[0] || null,
+    /**
+     * Сохраняет durable marker processing до внешнего действия.
+     * @param {string} id Идентификатор кандидата из RAM-очереди.
+     * @returns {Promise<object | null>} Закреплённое событие либо null при конфликте статуса.
+     * @throws {Error} Если запрос claim не выполнен.
+     */
+    claimEvent: async (id) => {
+      const sql = `UPDATE scheduled_events
+        SET status = 'processing', locked_at = now(), attempts = attempts + 1, updated_at = now()
+        WHERE id = $1 AND status = 'scheduled' RETURNING *;`;
+      return (await queryWithTrace(pool, sql, [id], 'claim event before execution')).rows[0] || null;
+    },
+    /**
+     * Сохраняет подтверждённое завершение внешнего действия.
+     * @param {string} id Идентификатор события.
+     * @returns {Promise<object | null>} Обновлённое событие либо null, если запись отсутствует.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
     markCompleted: async (id) => {
       const sql = `UPDATE scheduled_events SET status = 'completed', executed_at = now(), updated_at = now() WHERE id = $1 RETURNING *;`;
       return (await queryWithTrace(pool, sql, [id], 'mark event completed')).rows[0] || null;
     },
+    /**
+     * Сохраняет окончательную ошибку выполнения события.
+     * @param {string} id Идентификатор события.
+     * @param {string} errorMessage Причина завершения со статусом failed.
+     * @returns {Promise<object | null>} Обновлённое событие либо null, если запись отсутствует.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
     markFailed: async (id, errorMessage) => {
       const sql = `UPDATE scheduled_events SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
       return (await queryWithTrace(pool, sql, [id, errorMessage], 'mark event failed')).rows[0] || null;
     },
+    /**
+     * Возвращает событие в scheduled только после ошибки до внешнего эффекта.
+     * @param {string} id Идентификатор события.
+     * @param {string} errorMessage Причина безопасного повтора.
+     * @returns {Promise<object | null>} Обновлённое событие либо null, если запись отсутствует.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
     requeueEvent: async (id, errorMessage) => {
       const sql = `UPDATE scheduled_events SET status = 'scheduled', locked_at = NULL, error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
       return (await queryWithTrace(pool, sql, [id, errorMessage], 'requeue event')).rows[0] || null;
     },
-    listCalendarEvents: async () => (await queryWithTrace(pool, `SELECT * FROM scheduled_events
-      WHERE start_at >= now() - interval '30 days' AND status != 'cancelled'
-      ORDER BY start_at, id;`, [], 'list calendar events')).rows,
-    countUpcomingEvents: async (username) => (await queryWithTrace(pool, `SELECT count(*)::int AS count
-      FROM scheduled_events WHERE created_by = $1 AND status = 'scheduled' AND start_at > now();`, [username], 'count upcoming events')).rows[0].count,
-    findEvent: async (id) => (await queryWithTrace(pool, 'SELECT * FROM scheduled_events WHERE id = $1;', [id], 'find event')).rows[0] || null,
+    /**
+     * Вставляет событие календаря.
+     * @param {object} event Проверенное событие для сохранения.
+     * @returns {Promise<object>} Созданная запись PostgreSQL.
+     * @throws {Error} Если запрос вставки не выполнен.
+     */
     insertEvent: (event) => insertEvent(pool, event),
+    /**
+     * Сохраняет изменение события при совпадении версии и статуса.
+     * @param {object} event Проверенное изменение с id и version.
+     * @returns {Promise<object | null>} Обновлённая запись либо null при конфликте.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
     updateEvent: (event) => updateEvent(pool, event),
+    /**
+     * Отменяет событие при совпадении версии и статуса.
+     * @param {string} id Идентификатор события.
+     * @param {number} version Ожидаемая версия события.
+     * @returns {Promise<object | null>} Отменённая запись либо null при конфликте.
+     * @throws {Error} Если запрос отмены не выполнен.
+     */
     cancelEvent: (id, version) => cancelEvent(pool, id, version),
   };
 }
 
+/**
+ * Вставляет медиа-событие календаря в PostgreSQL.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {object} event Проверенное событие для сохранения.
+ * @returns {Promise<object>} Созданная запись.
+ * @throws {Error} Если запрос вставки не выполнен.
+ */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
     (kind, media_url, media_type, media_id, title, start_at, end_at, skip_current, created_by)
@@ -192,6 +309,13 @@ async function insertEvent(pool, event) {
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }
 
+/**
+ * Обновляет событие только при совпадении версии и scheduled-статуса.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {object} event Проверенное изменение с id и version.
+ * @returns {Promise<object | null>} Обновлённая запись либо null при конфликте.
+ * @throws {Error} Если запрос обновления не выполнен.
+ */
 async function updateEvent(pool, event) {
   const sql = `UPDATE scheduled_events SET media_url = $3, media_type = $4, media_id = $5,
     title = $6, start_at = $7, end_at = $8, skip_current = $9, version = version + 1, updated_at = now()
@@ -200,15 +324,28 @@ async function updateEvent(pool, event) {
   return (await queryWithTrace(pool, sql, values, 'update event')).rows[0] || null;
 }
 
+/**
+ * Отменяет событие только при совпадении версии и scheduled-статуса.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} id Идентификатор события.
+ * @param {number} version Ожидаемая версия события.
+ * @returns {Promise<object | null>} Отменённая запись либо null при конфликте.
+ * @throws {Error} Если запрос отмены не выполнен.
+ */
 async function cancelEvent(pool, id, version) {
   const sql = `UPDATE scheduled_events SET status = 'cancelled', version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
   return (await queryWithTrace(pool, sql, [id, version], 'cancel event')).rows[0] || null;
 }
 
+/**
+ * Проверяет доступность PostgreSQL отдельным запросом SELECT 1.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {Promise<{ok: boolean, status: string}>} Результат проверки соединения.
+ */
 async function ping(pool) {
   try {
-    await queryWithTrace(pool, 'SELECT 1', [], 'health ping');
+    await queryWithTrace(pool, 'SELECT 1', [], 'database ping');
     log.trace({}, 'Проверка PostgreSQL прошла успешно');
     return { ok: true, status: 'up' };
   } catch (err) {
@@ -217,6 +354,13 @@ async function ping(pool) {
   }
 }
 
+/**
+ * Освобождает leader-lock и закрывает все соединения пула.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {{leaderClient: object | null}} state Состояние выделенного соединения leader-lock.
+ * @returns {Promise<void>} Завершается после закрытия пула.
+ * @throws {Error} Передаёт ошибку закрытия пула.
+ */
 async function closePool(pool, state) {
   if (state.leaderClient) {
     log.trace({}, 'Освобождение соединения leader-lock');
