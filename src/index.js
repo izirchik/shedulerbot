@@ -1,5 +1,6 @@
 // src/index.js — сборка, запуск, graceful shutdown
-// Вход → loadConfig → createDb → startWeb → acquireLeaderLock → createBot/Scheduler → start
+// Вход → конфигурация/БД → HTTP → leader-lock → загрузка RAM-состояния → connector/bot/scheduler
+// Не содержит бизнес-логики модулей, только связывает их жизненные циклы.
 
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
@@ -11,8 +12,14 @@ import { startWeb, closeServer } from './web.js';
 import { createLogger, stopDebugWarning } from './logger.js';
 
 const log = createLogger('index');
+// Отсечка graceful shutdown — 10 секунд, чтобы дождаться активной scheduler-операции.
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
+/**
+ * Собирает приложение и запускает компоненты в порядке их зависимостей.
+ * @returns {Promise<void>} Завершается после запуска HTTP, бота и планировщика.
+ * @throws {Error} Отклоняет Promise при ошибке создания компонентов или старта.
+ */
 async function main() {
   const config = loadConfig();
   log.trace({ raw: config }, 'Запуск приложения с конфигурацией');
@@ -23,33 +30,65 @@ async function main() {
   const bot = createBot(config);
   const auth = createAuth({ directory: bot.directory });
   const scheduler = createScheduler({ db, bot, can: auth.can, config });
-  const web = startWeb(config, db, bot, scheduler);
-  const connector = createConnector({ httpServer: web.server, auth, scheduler, bot, config });
+  const web = startWeb(config, bot, scheduler);
   log.trace({ port: config.port }, 'Основные модули созданы');
 
-  registerShutdown(web.server, db, bot, scheduler, connector);
   registerErrorHandlers();
 
-  bot.onPm((from, text) => {
-    log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
-    const result = auth.handleProof(text, from);
-    connector.notifyProof(result);
-  });
-
   await db.acquireLeaderLock();
-  bot.onState((online) => {
-    log.info({ online }, 'Изменилось состояние бота');
-    connector.broadcastBotState(online);
-  });
+  await scheduler.initialize();
+  const connector = createConnector({ httpServer: web.server, auth, scheduler, bot, config });
+  registerShutdown(web.server, db, bot, scheduler, connector);
+
+  bot.onPm(
+    /**
+     * Передаёт PM бота в проверку challenge авторизации.
+     * @param {string} from Имя отправителя PM.
+     * @param {string} text Текст PM.
+     * @returns {void} Ничего не возвращает.
+     */
+    (from, text) => {
+      log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
+      const result = auth.handleProof(text, from);
+      connector.notifyProof(result);
+    },
+  );
+
+  bot.onState(
+    /**
+     * Перепланирует таймер и рассылает новое состояние доступности бота.
+     * @param {boolean} online Признак готовности бота к выполнению.
+     * @returns {void} Ничего не возвращает.
+     */
+    (online) => {
+      log.info({ online }, 'Изменилось состояние бота');
+      scheduler.notifyAvailabilityChanged();
+      connector.broadcastBotState(online);
+    },
+  );
   scheduler.onChange(connector.broadcastChange);
   await bot.start();
   scheduler.start();
   log.info({ port: config.port }, 'Приложение запущено');
 }
 
+/**
+ * Регистрирует обработчики завершения и закрывает компоненты в безопасном порядке.
+ * @param {object} server HTTP-сервер приложения.
+ * @param {object} db Интерфейс базы данных и leader-lock.
+ * @param {object} bot Интерфейс управления CyTube-ботом.
+ * @param {object} scheduler Интерфейс управления планировщиком.
+ * @param {object} connector Интерфейс Socket.IO connector.
+ * @returns {void} Ничего не возвращает.
+ */
 function registerShutdown(server, db, bot, scheduler, connector) {
   let isShuttingDown = false;
 
+  /**
+   * Останавливает компоненты и освобождает leader-lock после активной операции.
+   * @param {string} signal Имя системного сигнала завершения.
+   * @returns {Promise<void>} Завершается после закрытия компонентов или выхода с ошибкой.
+   */
   const shutdown = async (signal) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
@@ -59,7 +98,7 @@ function registerShutdown(server, db, bot, scheduler, connector) {
     const forceTimer = startForceTimer();
 
     try {
-      scheduler.stop();
+      await scheduler.stop();
       bot.stop();
       await connector.close();
       await closeServer(server);
@@ -74,33 +113,77 @@ function registerShutdown(server, db, bot, scheduler, connector) {
     }
   };
 
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on(
+    'SIGTERM',
+    /**
+     * Завершает приложение после получения SIGTERM.
+     * @returns {Promise<void>} Завершается после процедуры graceful shutdown.
+     */
+    () => shutdown('SIGTERM'),
+  );
+  process.on(
+    'SIGINT',
+    /**
+     * Завершает приложение после получения SIGINT.
+     * @returns {Promise<void>} Завершается после процедуры graceful shutdown.
+     */
+    () => shutdown('SIGINT'),
+  );
 }
 
+/**
+ * Завершает процесс, если graceful shutdown не укладывается в заданный срок.
+ * @returns {NodeJS.Timeout} Таймер принудительного завершения процесса.
+ */
 function startForceTimer() {
-  const timer = setTimeout(() => {
-    log.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, 'Принудительное завершение по таймауту');
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS);
+  const timer = setTimeout(
+    /**
+     * Прерывает процесс, если graceful shutdown не завершился вовремя.
+     * @returns {never} Завершает процесс с кодом 1.
+     */
+    () => {
+      log.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, 'Принудительное завершение по таймауту');
+      process.exit(1);
+    },
+    SHUTDOWN_TIMEOUT_MS,
+  );
   timer.unref();
   return timer;
 }
 
 
+/**
+ * Регистрирует обработчик необработанных отклонений Promise.
+ * @returns {void} Ничего не возвращает.
+ */
 function registerErrorHandlers() {
-  process.on('unhandledRejection', (reason) => {
-    log.error({ reason: reason?.message || String(reason) }, 'Необработанное отклонение Promise');
-    if (log.isLevelEnabled('trace')) {
-      log.trace({ raw: reason }, 'Полные данные необработанного отклонения Promise');
-    }
-  });
+  process.on(
+    'unhandledRejection',
+    /**
+     * Записывает причину необработанного отклонения Promise.
+     * @param {*} reason Причина, переданная в reject.
+     * @returns {void} Ничего не возвращает.
+     */
+    (reason) => {
+      log.error({ err: reason }, 'Необработанное отклонение Promise');
+      if (log.isLevelEnabled('trace')) {
+        log.trace({ raw: reason }, 'Полные данные необработанного отклонения Promise');
+      }
+    },
+  );
 }
 
-main().catch((err) => {
-  log.fatal({ err }, 'Не удалось запустить приложение');
-  if (log.isLevelEnabled('trace')) {
-    log.trace({ raw: err }, 'Полные данные ошибки запуска');
-  }
-  process.exit(1);
-});
+main().catch(
+  /**
+   * Логирует ошибку сборки или запуска приложения и завершает процесс.
+   * @param {Error} err Ошибка запуска приложения.
+   * @returns {never} Завершает процесс с кодом 1.
+   */
+  (err) => {
+    log.fatal({ err }, 'Не удалось запустить приложение');
+    if (log.isLevelEnabled('trace')) {
+      log.trace({ raw: err }, 'Полные данные ошибки запуска');
+    }
+    process.exit(1);
+  },
+);

@@ -1,5 +1,6 @@
 // src/config.js — чтение env, проверка обязательных переменных и режима логирования.
 // Вход: process.env (через dotenv). Выход: замороженный объект конфига.
+// Не запускает приложение и не открывает соединения с БД или внешними сервисами.
 
 import 'dotenv/config';
 import { createLogger } from './logger.js';
@@ -7,7 +8,10 @@ import { createLogger } from './logger.js';
 const log = createLogger('config');
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 
-/** Загружает конфигурацию из env, проверяет обязательные, возвращает объект. */
+/**
+ * Читает, проверяет и замораживает конфигурацию приложения.
+ * @returns {object} Проверенная конфигурация приложения.
+ */
 function loadConfig() {
   const raw = readEnv();
   validateLoggingOptions(raw);
@@ -21,6 +25,10 @@ function loadConfig() {
   return freezeConfig(raw);
 }
 
+/**
+ * Считывает переменные окружения и применяет значения по умолчанию.
+ * @returns {object} Нормализованные значения конфигурации.
+ */
 function readEnv() {
   return {
     port:                  parseInt(process.env.PORT, 10) || 3000,
@@ -37,7 +45,11 @@ function readEnv() {
 
     adminToken:            process.env.ADMIN_TOKEN || '',
 
-    schedulerTickMs:       parseInt(process.env.SCHEDULER_TICK_MS, 10) || 2000,
+    // Задержка безопасного повтора в мс; 2000 мс сохраняют прежний интервал между попытками.
+    schedulerRetryDelayMs: parseInt(
+      process.env.SCHEDULER_RETRY_DELAY_MS || process.env.SCHEDULER_TICK_MS,
+      10,
+    ) || 2000,
     misfireGraceSec:       parseInt(process.env.MISFIRE_GRACE_SEC, 10) || 300,
     maxUpcomingPerUser:    parseInt(process.env.MAX_UPCOMING_PER_USER, 10) || 10,
     maxFutureDays:         parseInt(process.env.MAX_FUTURE_DAYS, 10) || 90,
@@ -48,6 +60,11 @@ function readEnv() {
   };
 }
 
+/**
+ * Останавливает запуск при недопустимом уровне логирования или production DEBUG=1.
+ * @param {object} raw Сырые настройки окружения.
+ * @returns {void} Ничего не возвращает.
+ */
 function validateLoggingOptions(raw) {
   if (!LOG_LEVELS.includes(raw.logLevel.toLowerCase())) {
     log.error({ logLevel: raw.logLevel, allowedLevels: LOG_LEVELS }, 'Некорректный LOG_LEVEL');
@@ -60,6 +77,11 @@ function validateLoggingOptions(raw) {
   }
 }
 
+/**
+ * Находит обязательные параметры, которые не заданы.
+ * @param {object} raw Нормализованные значения конфигурации.
+ * @returns {Array<string>} Имена отсутствующих переменных окружения.
+ */
 function findMissing(raw) {
   const required = [
     ['PUBLIC_BASE_URL', raw.publicBaseUrl],
@@ -70,16 +92,44 @@ function findMissing(raw) {
     ['CYTUBE_PASSWORD', raw.cytubePassword],
   ];
   return required
-    .filter(([_name, value]) => !value)
-    .map(([name]) => name);
+    .filter(isMissingVariable)
+    .map(getMissingVariableName);
 }
 
+/**
+ * Проверяет, задано ли значение конфигурационной переменной.
+ * @param {[string, string]} requiredVariable Пара имени переменной и её значения.
+ * @returns {boolean} Признак отсутствующего значения.
+ */
+function isMissingVariable([_name, value]) {
+  return !value;
+}
+
+/**
+ * Возвращает имя отсутствующей переменной из её пары.
+ * @param {[string, string]} requiredVariable Пара имени переменной и её значения.
+ * @returns {string} Имя переменной окружения.
+ */
+function getMissingVariableName([name]) {
+  return name;
+}
+
+/**
+ * Завершает запуск с сообщением о недостающих обязательных настройках.
+ * @param {Array<string>} missing Список имён отсутствующих переменных.
+ * @returns {never} Не возвращает управление вызывающему коду.
+ */
 function exitWithMissing(missing) {
   log.error({ missing }, 'Не заданы обязательные переменные');
   log.error({}, 'Скопируйте .env.example в .env и заполните значения');
   process.exit(1);
 }
 
+/**
+ * Запрещает изменение конфигурации после её проверки.
+ * @param {object} raw Проверенные значения конфигурации.
+ * @returns {Readonly<object>} Замороженная конфигурация.
+ */
 function freezeConfig(raw) {
   return Object.freeze(raw);
 }

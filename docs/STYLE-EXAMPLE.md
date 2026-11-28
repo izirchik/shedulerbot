@@ -5,7 +5,12 @@
 // connector/handlers.js — ВХОД: сообщение 'event:create' от браузера
 
 
-
+/**
+ * Обрабатывает запрос на создание события и преобразует ошибки в ответ протокола.
+ * @param {object} socket Подключение клиента, от имени которого выполняется запрос.
+ * @param {object} payload Полученные от клиента данные события.
+ * @returns {Promise<object>} Результат создания события или нормализованная ошибка после завершения операции.
+ */
 async function handleEventCreate(socket, payload) {
 
   try {
@@ -31,7 +36,13 @@ async function handleEventCreate(socket, payload) {
 // scheduler/events.js — продолжение конвейера, шаги читаются сверху вниз
 
 
-
+/**
+ * Проверяет права, подготавливает и сохраняет событие, затем уведомляет клиентов.
+ * @param {object} actor Подтверждённый пользователь, создающий событие.
+ * @param {object} input Проверенные данные нового события.
+ * @returns {Promise<object>} Сохранённое событие после завершения записи и уведомления.
+ * @throws {Error} Ошибка fail() с кодом и сообщением проверки прав, если создание запрещено.
+ */
 async function createEvent(actor, input) {
 
   checkCreateRights(actor, input);                  // шаг 3: права
@@ -50,6 +61,13 @@ async function createEvent(actor, input) {
 
 
 
+/**
+ * Проверяет разрешение пользователя на создание события.
+ * @param {object} actor Подтверждённый пользователь, для которого проверяются права.
+ * @param {object} input Данные события, учитываемые при проверке прав.
+ * @returns {void} Ничего не возвращает при наличии права.
+ * @throws {Error} Ошибка fail() с кодом и сообщением verdict, если право отсутствует.
+ */
 function checkCreateRights(actor, input) {
 
   const verdict = can(actor, 'create', input);

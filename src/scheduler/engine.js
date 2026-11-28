@@ -1,104 +1,255 @@
-// src/scheduler/engine.js — тик планировщика, misfire, claim, ретраи, восстановление зависших
-// Порядок шагов в тике: пропуск просроченных → зависшие processing → проверка бота → claim → выполнение → исход.
+// src/scheduler/engine.js — таймер ближайшего RAM-события, выполнение и безопасные ретраи.
+// Путь: планирование ближайшего срока → durable marker → CyTube → сохранение результата → перепланирование.
+// Не опрашивает PostgreSQL; очередь читается из RAM, SQL вызывается только при переходе статуса.
 
 import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('scheduler/engine');
+// Три попытки — действующая политика планировщика; каждая считается после durable claim.
 const MAX_ATTEMPTS = 3;
-const STUCK_PROCESSING_SEC = 60;
+// Максимум таймера Node.js; большие интервалы разбиваются безопасным повторным расчётом.
+const MAX_TIMER_DELAY_MS = 2_147_000_000;
 
-/** Создаёт движок планировщика. */
-function createEngine({ db, bot, config, onChange, now = () => new Date() }) {
-  const state = { timer: null, isTicking: false, lastIdleSummaryAt: 0 };
+/**
+ * Возвращает текущее локальное время для расчёта ближайшего запуска.
+ * @returns {Date} Текущая дата.
+ */
+function getCurrentTime() {
+  return new Date();
+}
 
+/**
+ * Создаёт движок, который выполняет только RAM-проверки между статусными записями.
+ * @param {object} options RAM-хранилище, бот, конфигурация и callback изменений.
+ * @returns {object} Методы запуска, остановки, состояния и ручного тика.
+ */
+function createEngine({
+  store,
+  bot,
+  config,
+  onChange,
+  now = getCurrentTime,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
+  const runtime = {
+    timer: null,
+    isStarted: false,
+    isTicking: false,
+    activeTick: null,
+    retryEventId: null,
+    retryNotBeforeAt: 0,
+  };
+
+  /**
+   * Запускает таймер ближайшего scheduled-события.
+   * @returns {void} Ничего не возвращает.
+   */
   function start() {
-    if (state.timer) {
+    if (runtime.isStarted) {
       log.trace({}, 'Планировщик уже запущен');
       return;
     }
-    state.timer = setInterval(() => runSafeTick(state, db, bot, config, onChange, now), config.schedulerTickMs);
-    log.info({ tickMs: config.schedulerTickMs }, 'Планировщик запущен');
+    runtime.isStarted = true;
+    scheduleNext(runtime, store, bot, config, onChange, now, setTimer, clearTimer);
+    log.info({}, 'Планировщик запущен');
   }
 
-  function stop() {
-    if (!state.timer) {
-      log.trace({}, 'Планировщик уже остановлен');
-      return;
+  /**
+   * Пересчитывает одноразовый таймер после изменения расписания или доступности бота.
+   * @returns {void} Ничего не возвращает.
+   */
+  function reschedule() {
+    if (!runtime.isStarted || runtime.isTicking) return;
+    scheduleNext(runtime, store, bot, config, onChange, now, setTimer, clearTimer);
+  }
+
+  /**
+   * Останавливает ожидающий таймер и дожидается активного события.
+   * @returns {Promise<void>} Завершается после активного тика.
+   */
+  async function stop() {
+    if (runtime.timer !== null) {
+      clearTimer(runtime.timer);
+      runtime.timer = null;
     }
-    clearInterval(state.timer);
-    state.timer = null;
+    runtime.isStarted = false;
+    if (runtime.activeTick) {
+      await runtime.activeTick;
+    }
     log.info({}, 'Планировщик остановлен');
   }
 
   return {
     start,
     stop,
-    isRunning: () => Boolean(state.timer),
-    tick: () => runSafeTick(state, db, bot, config, onChange, now),
+    reschedule,
+    notifyAvailabilityChanged: reschedule,
+    /**
+     * Возвращает состояние движка.
+     * @returns {boolean} Признак работающего планировщика.
+     */
+    isRunning: () => runtime.isStarted,
+    /**
+     * Обрабатывает due-событие немедленно, сохраняя защиту от параллельных тиков.
+     * @returns {Promise<void>} Завершается после обработки тика.
+     */
+    tick: () => runSafeTick(runtime, store, bot, config, onChange, now, setTimer, clearTimer),
   };
 }
 
-async function runSafeTick(state, db, bot, config, onChange, now) {
-  if (state.isTicking) {
+/**
+ * Устанавливает одноразовый таймер ближайшего события без периодического опроса.
+ * @param {object} runtime Состояние таймера и безопасного повтора.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {object} bot Интерфейс состояния и операций бота.
+ * @param {object} config Настройки окна опоздания и задержки безопасного повтора.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {Function} setTimer Устанавливает одноразовый таймер.
+ * @param {Function} clearTimer Отменяет ранее установленный таймер.
+ * @returns {void} Ничего не возвращает.
+ */
+function scheduleNext(runtime, store, bot, config, onChange, now, setTimer, clearTimer) {
+  if (runtime.timer !== null) {
+    clearTimer(runtime.timer);
+    runtime.timer = null;
+  }
+  if (!runtime.isStarted) return;
+
+  const event = store.getNextScheduledEvent();
+  if (!event) return;
+
+  const currentTime = now().getTime();
+  const startTime = new Date(event.start_at).getTime();
+  let wakeTime = startTime;
+  if (!bot.isReady()) {
+    // Состояние бота перепланирует timer раньше; без него просыпаемся только на границе grace.
+    wakeTime = startTime + config.misfireGraceSec * 1000;
+  }
+  if (runtime.retryEventId === event.id && startTime <= currentTime) {
+    wakeTime = Math.max(wakeTime, runtime.retryNotBeforeAt);
+  }
+
+  const delayMs = Math.max(0, Math.min(wakeTime - currentTime, MAX_TIMER_DELAY_MS));
+  runtime.timer = setTimer(
+    /**
+     * Запускает обработку события после срабатывания одноразового таймера.
+     * @returns {void} Ничего не возвращает.
+     */
+    () => {
+      runtime.timer = null;
+      void runSafeTick(runtime, store, bot, config, onChange, now, setTimer, clearTimer);
+    },
+    delayMs,
+  );
+  log.trace({ eventId: event.id, delayMs, startAt: event.start_at }, 'Запланирован таймер ближайшего события');
+}
+
+/**
+ * Выполняет наступившую задачу и перехватывает ошибку верхнего уровня.
+ * @param {object} runtime Состояние таймера и текущего тика.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {object} bot Интерфейс состояния и операций бота.
+ * @param {object} config Настройки интервала и допустимого опоздания.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {Function} setTimer Устанавливает одноразовый таймер.
+ * @param {Function} clearTimer Отменяет ранее установленный таймер.
+ * @returns {Promise<void>} Завершается после обработки тика.
+ */
+async function runSafeTick(runtime, store, bot, config, onChange, now, setTimer, clearTimer) {
+  if (runtime.isTicking) {
     log.warn({}, 'Тик пропущен: предыдущий тик ещё выполняется');
     return;
   }
-  state.isTicking = true;
+  runtime.isTicking = true;
+  runtime.activeTick = runWithTraceId(
+    'scheduler-tick',
+    /**
+     * Выполняет шаги тика внутри его trace-контекста.
+     * @returns {Promise<void>} Завершается после исполнения due-события.
+     */
+    () => executeTick(runtime, store, bot, config, onChange, now),
+  );
   try {
-    await runWithTraceId('scheduler-tick', () => executeTick(state, db, bot, config, onChange, now));
+    await runtime.activeTick;
   } catch (err) {
     log.error({ err }, 'Ошибка тика планировщика');
+    const nextEvent = store.getNextScheduledEvent();
+    if (nextEvent) {
+      runtime.retryEventId = nextEvent.id;
+      runtime.retryNotBeforeAt = now().getTime() + config.schedulerRetryDelayMs;
+    }
   } finally {
-    state.isTicking = false;
+    runtime.isTicking = false;
+    runtime.activeTick = null;
+    if (runtime.isStarted) scheduleNext(runtime, store, bot, config, onChange, now, setTimer, clearTimer);
   }
 }
 
-async function executeTick(state, db, bot, config, onChange, now) {
-  const missed = await db.markMissedEvents(config.misfireGraceSec);
+/**
+ * Обрабатывает просрочки и одно due-событие из RAM.
+ * @param {object} runtime Состояние таймера и текущего тика.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {object} bot Интерфейс состояния и операций бота.
+ * @param {object} config Настройки планировщика.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {() => Date} now Источник текущего времени.
+ * @returns {Promise<void>} Завершается после выполнения выбранного события.
+ */
+async function executeTick(runtime, store, bot, config, onChange, now) {
+  const missed = await store.markMissedEvents(config.misfireGraceSec);
   if (missed.length > 0) {
-    log.warn({ count: missed.length, eventIds: missed.map((event) => event.id) }, 'Найдены пропущенные события');
+    log.warn({
+      count: missed.length,
+      eventIds: short(missed.map(
+        /**
+         * Возвращает идентификатор события для компактной записи в лог.
+         * @param {object} event Пропущенное событие.
+         * @returns {string} Идентификатор события.
+         */
+        (event) => event.id,
+      )),
+    }, 'Найдены пропущенные события');
     if (log.isLevelEnabled('trace')) {
       log.trace({ events: short(missed), raw: missed }, 'Подробности пропущенных событий');
     }
   }
   notifyBatch(onChange, missed);
 
-  const stuck = await db.failStuckProcessing(STUCK_PROCESSING_SEC);
-  if (stuck.length > 0) {
-    log.error({ count: stuck.length, eventIds: stuck.map((event) => event.id) }, 'Найдены зависшие события processing');
-    if (log.isLevelEnabled('trace')) {
-      log.trace({ events: short(stuck), raw: stuck }, 'Подробности зависших событий processing');
-    }
-  }
-  notifyBatch(onChange, stuck);
-
   if (!bot.isReady()) {
-    logIdleSummary(state, 'bot_offline', missed.length, stuck.length);
     return;
   }
 
-  const event = await db.claimNextEvent();
-  if (!event) {
-    logIdleSummary(state, 'no_scheduled_event', missed.length, stuck.length);
-    return;
-  }
+  const event = await store.claimNextEvent();
+  if (!event) return;
 
+  if (runtime.retryEventId === event.id) {
+    runtime.retryEventId = null;
+    runtime.retryNotBeforeAt = 0;
+  }
   log.trace({ eventId: event.id, attempts: event.attempts, raw: event }, 'Событие получено через claim');
-  await processEvent(db, bot, config, onChange, now, event);
+  await processEvent(runtime, store, bot, config, onChange, now, event);
 }
 
-function logIdleSummary(state, reason, missedCount, stuckCount) {
-  const currentTime = Date.now();
-  if (currentTime - state.lastIdleSummaryAt < 60_000) return;
-  state.lastIdleSummaryAt = currentTime;
-  log.info({ reason, missedCount, stuckCount }, 'Планировщик проверил очередь: активных событий нет');
-}
-
-async function processEvent(db, bot, config, onChange, now, event) {
+/**
+ * Выполняет закреплённое событие и сохраняет подтверждённый или ошибочный исход.
+ * @param {object} runtime Состояние безопасного повтора и активного тика.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} config Настройки повторов.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {object} event Закреплённое событие со статусом processing.
+ * @returns {Promise<void>} Завершается после сохранения результата.
+ * @throws {Error} Передаёт ошибку сохранения completed, failed или scheduled.
+ */
+async function processEvent(runtime, store, bot, config, onChange, now, event) {
   log.info({ eventId: event.id, kind: event.kind, attempts: event.attempts, startAt: event.start_at }, 'Начато выполнение события');
   try {
     await dispatchEvent(bot, event);
-    const completed = await db.markCompleted(event.id);
+    const completed = await store.markCompleted(event.id);
     notifyOne(onChange, completed);
     log.info({ eventId: event.id, status: completed?.status }, 'Событие выполнено');
   } catch (err) {
@@ -106,10 +257,17 @@ async function processEvent(db, bot, config, onChange, now, event) {
     if (log.isLevelEnabled('trace')) {
       log.trace({ raw: { event, error: err } }, 'Контекст ошибки выполнения события');
     }
-    await handleExecutionError(db, config, onChange, now, event, err);
+    await handleExecutionError(runtime, store, config, onChange, now, event, err);
   }
 }
 
+/**
+ * Выбирает обработчик по виду события.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} event Событие со статусом processing.
+ * @returns {Promise<void>} Завершается после внешнего действия.
+ * @throws {Error} Бросает ошибку для неподдерживаемого типа события.
+ */
 async function dispatchEvent(bot, event) {
   log.trace({ eventId: event.id, kind: event.kind, raw: event }, 'Выбор обработчика события');
   if (event.kind === 'media') {
@@ -119,6 +277,12 @@ async function dispatchEvent(bot, event) {
   throw new Error(`Неподдерживаемый тип события: ${event.kind}`);
 }
 
+/**
+ * Добавляет медиа в очередь и при необходимости переключает воспроизведение.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} event Медиа-событие со статусом processing.
+ * @returns {Promise<void>} Завершается после подтверждения нужных операций.
+ */
 async function runMedia(bot, event) {
   const media = { type: event.media_type, id: event.media_id };
   if (log.isLevelEnabled('trace')) {
@@ -134,8 +298,21 @@ async function runMedia(bot, event) {
   log.trace({ eventId: event.id, uid }, 'Медиа добавлено в конец очереди');
 }
 
-async function handleExecutionError(db, config, onChange, now, event, err) {
-  const canRetry = isTemporaryError(err)
+/**
+ * Повторяет только подтверждённо безопасные ошибки до отправки внешнего действия.
+ * @param {object} runtime Состояние безопасного повтора и активного тика.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {object} config Настройки допустимого опоздания.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {object} event Закреплённое событие со статусом processing.
+ * @param {Error} err Ошибка операции с признаком безопасного повтора.
+ * @returns {Promise<void>} Завершается после сохранения failed или requeue.
+ * @throws {Error} Передаёт ошибку сохранения перехода статуса.
+ */
+async function handleExecutionError(runtime, store, config, onChange, now, event, err) {
+  const canRetry = err?.safeToRetry === true
+    && isTemporaryError(err)
     && event.attempts < MAX_ATTEMPTS
     && isWithinGraceWindow(event, now(), config.misfireGraceSec);
 
@@ -148,28 +325,60 @@ async function handleExecutionError(db, config, onChange, now, event, err) {
   }, 'Определён исход ошибки выполнения');
 
   if (canRetry) {
-    const requeued = await db.requeueEvent(event.id, err.message);
+    const requeued = await store.requeueEvent(event.id, err.message);
     notifyOne(onChange, requeued);
-    log.warn({ eventId: event.id, attempts: event.attempts, error: err.message }, 'Событие возвращено в очередь');
+    runtime.retryEventId = event.id;
+    runtime.retryNotBeforeAt = now().getTime() + config.schedulerRetryDelayMs;
+    log.warn({
+      eventId: event.id,
+      attempts: event.attempts,
+      error: short(err.message),
+    }, 'Событие возвращено в очередь');
     return;
   }
 
-  const failed = await db.markFailed(event.id, err.message);
+  const errorMessage = err?.externalEffectStarted && !err?.effectRejected
+    ? `Результат действия в CyTube неизвестен; автоматический повтор запрещён: ${err.message}`
+    : err.message;
+  const failed = await store.markFailed(event.id, errorMessage);
   notifyOne(onChange, failed);
-  log.error({ eventId: event.id, attempts: event.attempts, error: err.message }, 'Событие помечено как failed');
+  log.error({
+    eventId: event.id,
+    attempts: event.attempts,
+    error: short(errorMessage),
+  }, 'Событие помечено как failed');
 }
 
+/**
+ * Определяет временную ошибку, не считая её автоматически безопасной для повтора.
+ * @param {Error} err Ошибка внешней операции.
+ * @returns {boolean} Признак временного характера ошибки.
+ */
 function isTemporaryError(err) {
+  if (err?.safeToRetry === true) return true;
   if (err?.temporary) return true;
   const message = String(err?.message || '');
   return message.includes('Таймаут') || message.includes('не подключён');
 }
 
+/**
+ * Проверяет, не вышло ли событие за окно опоздания.
+ * @param {object} event Событие со временем start_at.
+ * @param {Date} currentTime Текущее время.
+ * @param {number} graceSec Допустимое опоздание в секундах.
+ * @returns {boolean} Признак, что повтор ещё допустим по времени.
+ */
 function isWithinGraceWindow(event, currentTime, graceSec) {
   const deadlineMs = new Date(event.start_at).getTime() + graceSec * 1000;
   return currentTime.getTime() <= deadlineMs;
 }
 
+/**
+ * Передаёт подписчику каждое сохранённое изменение.
+ * @param {Function} onChange Callback рассылки либо undefined.
+ * @param {Array<object>} events Список изменённых событий.
+ * @returns {void} Ничего не возвращает.
+ */
 function notifyBatch(onChange, events) {
   if (!Array.isArray(events)) return;
   if (events.length > 0 && log.isLevelEnabled('trace')) {
@@ -180,6 +389,12 @@ function notifyBatch(onChange, events) {
   }
 }
 
+/**
+ * Передаёт одно изменение подписчику, не прерывая выполнение тика при его ошибке.
+ * @param {Function} onChange Callback рассылки либо undefined.
+ * @param {object} event Сохранённое событие.
+ * @returns {void} Ничего не возвращает.
+ */
 function notifyOne(onChange, event) {
   if (!event || !onChange) return;
   try {
