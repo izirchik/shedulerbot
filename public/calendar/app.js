@@ -67,7 +67,6 @@ async function initializeCalendarPage() {
  * @returns {void} Подключает обработчики кнопок и полей.
  */
 function registerCalendarControls() {
-  document.querySelector('#create-event').addEventListener('click', () => openEventForm(null));
   document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
@@ -81,7 +80,7 @@ function registerCalendarControls() {
 }
 
 /**
- * Создаёт FullCalendar в официальной палитре Vibey с прежней сеткой и четырьмя представлениями.
+ * Создаёт FullCalendar с портом Vibey, русской локалью и сеткой демо.
  * @returns {void} Создаёт и отображает календарь.
  */
 function createCalendar() {
@@ -101,21 +100,29 @@ function createCalendar() {
     initialView: 'timeGridWeek',
     slotLabelFormat: {
       hour: '2-digit',
-      minute: '2-digit',
       hour12: false,
     },
+    slotLabelInterval: '01:00:00',
     eventTimeFormat: {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
     },
     headerToolbar: {
-      left: 'prev,next today',
-      center: 'title',
-      right: 'timeGridWeek,timeGridDay,dayGridMonth,listWeek',
+      left: 'title',
+      center: 'prev,today,next',
+      right: 'dayGridMonth,timeGridWeek,timeGridDay createEvent',
     },
-    slotDuration: '00:15:00',
+    customButtons: {
+      createEvent: {
+        text: 'Добавить событие',
+        click: () => openEventForm(null),
+      },
+    },
+    slotDuration: '00:30:00',
     snapDuration: '00:15:00',
+    scrollTime: '07:00:00',
+    allDaySlot: false,
     nowIndicator: true,
     height: '100%',
     stickyHeaderDates: true,
@@ -142,8 +149,46 @@ function createCalendar() {
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
+    datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
+}
+
+/**
+ * Показывает дату активного представления в компактном Vibey date badge.
+ * @param {import('@fullcalendar/core').DatesSetArg} dateInfo Данные текущего диапазона FullCalendar.
+ * @returns {void} Обновляет месяц и число в заголовке календаря.
+ */
+function updateVibeyDateBadge(dateInfo) {
+  const toolbarChunk = document.querySelector('#calendar .fc-toolbar-chunk');
+  const title = toolbarChunk?.querySelector('.fc-toolbar-title');
+
+  if (!toolbarChunk || !title) {
+    return;
+  }
+
+  let dateBadge = toolbarChunk.querySelector('.vibey-date-badge');
+  if (!dateBadge) {
+    dateBadge = document.createElement('span');
+    dateBadge.className = 'vibey-date-badge';
+    dateBadge.setAttribute('aria-hidden', 'true');
+
+    const monthLabel = document.createElement('span');
+    monthLabel.className = 'vibey-date-badge-month';
+    const dayLabel = document.createElement('span');
+    dayLabel.className = 'vibey-date-badge-day';
+    dateBadge.append(monthLabel, dayLabel);
+    toolbarChunk.prepend(dateBadge);
+  }
+
+  const currentDate = dateInfo.view.calendar.getDate();
+  const monthLabel = dateBadge.querySelector('.vibey-date-badge-month');
+  const dayLabel = dateBadge.querySelector('.vibey-date-badge-day');
+  monthLabel.textContent = new Intl.DateTimeFormat('ru-RU', { month: 'short' })
+    .format(currentDate)
+    .replace('.', '')
+    .toLocaleUpperCase('ru-RU');
+  dayLabel.textContent = String(currentDate.getDate());
 }
 
 /**
@@ -846,7 +891,10 @@ function getServerNow() {
  */
 function updateCalendarEditingState() {
   const canEdit = canEditCalendar();
-  document.querySelector('#create-event').disabled = !canEdit;
+  const createEventButton = document.querySelector('#calendar .fc-createEvent-button');
+  if (createEventButton) {
+    createEventButton.disabled = !canEdit;
+  }
   state.calendar?.setOption('editable', canEdit);
   state.calendar?.setOption('selectable', canEdit);
 }

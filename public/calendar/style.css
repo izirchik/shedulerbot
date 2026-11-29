@@ -91,26 +91,13 @@ button:disabled {
 }
 
 #calendar {
-  min-height: 500px;
+  height: 65vh;
+  min-height: 520px;
+  max-height: 720px;
   padding: 12px;
   border: 1px solid #d0d7de;
   border-radius: 8px;
-  background: white;
-}
-
-.fc .fc-button-primary {
-  border-color: #0969da;
-  background-color: #0969da;
-}
-
-.fc .fc-button-primary:hover {
-  border-color: #0550ae;
-  background-color: #0550ae;
-}
-
-.fc-event {
-  border-width: 0;
-  cursor: pointer;
+  background: transparent;
 }
 
 dialog {
@@ -197,6 +184,8 @@ dialog::backdrop {
 
 @media (max-width: 700px) {
   main {
+    width: 100%;
+    max-width: 100%;
     padding: 10px;
   }
 
@@ -209,13 +198,4 @@ dialog::backdrop {
     flex-wrap: wrap;
   }
 
-  #calendar {
-    min-height: 380px;
-    padding: 6px;
-  }
-
-  .fc .fc-toolbar {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
 }

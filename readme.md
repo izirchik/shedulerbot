@@ -113,9 +113,9 @@
 - dotenv;
 - FullCalendar 6 для пользовательского интерфейса и редактируемого админ-календаря.
 - Плагины глобальных FullCalendar bundle подключаются через `.default`; CSP календаря разрешает data URI только для font-src, необходимого иконкам FullCalendar.
-- Календарь использует локальный FullCalendar Russian locale bundle и 24-часовой формат времени; даты в админке форматируются через `ru-RU`. FullCalendar theme: официальный preset Vibey из FullCalendar Custom Themes, адаптированный локально через стандартные `themeSystem='standard'` CSS variables.
+- Календарь использует локальный FullCalendar Russian locale bundle и 24-часовой формат времени; даты в админке форматируются через `ru-RU`. Дизайн Vibey из Custom Themes перенесён локально на FullCalendar 6: палитра, панель управления и сетка используют общие ресурсы room/admin календаря.
 - Admin-панель использует встроенную в проектную CSS тёмную graphite-тему для поверхностей, grid, toolbar, list/table и dialog.
-- Room/admin календарь имеет responsive demo-style week view: стандартная toolbar, видимая all-day row, 15-минутная сетка с внутренним/страничным скроллом и точной правкой начала/окончания в форме.
+- Room/admin календарь использует responsive Vibey-style month/week/day toolbar и тёмную сетку: all-day row скрыта, слоты по 30 минут с шагом выбора 15 минут, начальная прокрутка с 07:00; точное время можно поправить в форме.
 
 Проект намеренно не использует TypeScript, React, ORM, сборщики, Docker, микросервисы, отдельную очередь задач или отдельный внутренний сервер для realtime. HTTP и Socket.IO работают в одном процессе и на одном порту.
 
