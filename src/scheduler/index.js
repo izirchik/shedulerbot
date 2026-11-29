@@ -8,6 +8,8 @@ import { createSchedulerState } from './state.js';
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler');
+// Админский повтор назначает выполнение на 15 секунд вперёд, как задано ТЗ.
+const ADMIN_RETRY_DELAY_MS = 15_000;
 
 /**
  * Создаёт планировщик расписания.
@@ -42,6 +44,7 @@ function createScheduler({
 
   const engine = createEngine({ store: state, bot, config, onChange: notifyChange, now, setTimer, clearTimer });
   const events = createEvents({ db: state, can, config, now });
+  const adminApi = createAdminApi(state, engine, notifyChange, now);
   log.info({ safeRetryDelayMs: config.schedulerRetryDelayMs }, 'Фасад планировщика создан');
 
   /**
@@ -125,6 +128,7 @@ function createScheduler({
     create,
     update,
     cancel,
+    ...adminApi,
     /**
      * Возвращает текущий календарь.
      * @returns {Promise<Array<object>>} События календаря из RAM.
@@ -137,6 +141,67 @@ function createScheduler({
      */
     onChange: (listener) => changeListeners.push(listener),
   };
+}
+
+/**
+ * Создаёт методы администрирования расписания вне публичного пользовательского CRUD.
+ * @param {object} state RAM-состояние расписания.
+ * @param {object} engine Движок планировщика для пересчёта таймера.
+ * @param {Function} notifyChange Рассылает подтверждённые изменения календаря.
+ * @param {(() => Date) | undefined} now Источник времени либо системное время.
+ * @returns {{retryFailed: Function, listAdmin: Function}} Ограниченные admin-операции расписания.
+ */
+function createAdminApi(state, engine, notifyChange, now) {
+  /**
+   * Перезапускает только failed-медиа от имени защищённого административного маршрута.
+   * @param {object} actor Внутренний администратор, выданный защищённым HTTP-маршрутом.
+   * @param {{id: string, version: number}} input Идентификатор и версия failed-события.
+   * @returns {Promise<object>} Переведённое в scheduled событие.
+   * @throws {Error} С кодом forbidden, invalid, not_found, locked или conflict при отказе операции.
+   */
+  async function retryFailed(actor, input) {
+    if (!actor?.isAdmin) throw schedulerFailure('forbidden', 'Повтор доступен только администратору');
+    if (!input?.id || !Number.isInteger(input.version)) {
+      throw schedulerFailure('invalid', 'Нужны id и целочисленная version события');
+    }
+
+    const existing = await state.findEvent(input.id);
+    if (!existing) throw schedulerFailure('not_found', 'Событие не найдено');
+    if (existing.status !== 'failed' || existing.kind !== 'media') {
+      throw schedulerFailure('locked', 'Повтор доступен только для failed-медиа');
+    }
+
+    const durationMs = new Date(existing.end_at).getTime() - new Date(existing.start_at).getTime();
+    const currentTime = now ? now() : new Date();
+    const startAt = new Date(currentTime.getTime() + ADMIN_RETRY_DELAY_MS);
+    const endAt = new Date(startAt.getTime() + durationMs);
+    const event = await state.retryFailedEvent(input.id, input.version, startAt, endAt);
+    if (!event) throw schedulerFailure('conflict', 'Событие было изменено другим пользователем');
+    engine.reschedule();
+    return notifySavedEvent(notifyChange, event);
+  }
+
+  /**
+   * Возвращает все загруженные в RAM события для административной таблицы.
+   * @returns {Array<object>} События известных статусов.
+   */
+  function listAdmin() {
+    return state.listAdminEvents();
+  }
+
+  return { retryFailed, listAdmin };
+}
+
+/**
+ * Создаёт ошибку административного CRUD с машинным кодом.
+ * @param {string} code Код отказа.
+ * @param {string} message Безопасное сообщение для администратора.
+ * @returns {Error} Ошибка для ответа HTTP API.
+ */
+function schedulerFailure(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
 }
 
 /**

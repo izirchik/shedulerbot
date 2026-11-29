@@ -13,6 +13,7 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     update: (actor, input) => updateEvent(db, can, config, now, actor, input),
     cancel: (actor, input) => cancelEvent(db, can, actor, input),
     list: () => db.listCalendarEvents(),
+    listAdmin: () => db.listAdminEvents(),
   };
 }
 
@@ -61,6 +62,14 @@ async function findEditableEvent(db, input) {
   return event;
 }
 
+/**
+ * Валидирует поля медиа-события и преобразует ссылку в CyTube type/id.
+ * @param {object} input Входные поля события.
+ * @param {object} config Настройки горизонта планирования.
+ * @param {Date} currentTime Текущее время для проверок расписания.
+ * @returns {object} Проверенные поля для базы данных.
+ * @throws {Error} Бросает fail('invalid', ...) при неверном виде, названии, URL или времени.
+ */
 function validateMediaEvent(input, config, currentTime) {
   if (log.isLevelEnabled('trace')) {
     log.trace({ input: short(input), raw: input }, 'Проверка полей медиа-события');
@@ -83,9 +92,21 @@ function validateTitle(title) {
   return normalized;
 }
 
+/**
+ * Проверяет безопасный HTTP(S) URL и получает CyTube type/id.
+ * @param {*} rawUrl URL из формы или API.
+ * @returns {{type: string, id: string, url: string}} Ссылка для хранения и очередь CyTube.
+ * @throws {Error} Бросает fail('invalid', ...) для относительных, опасных или длиннее 2000 символов URL.
+ */
 function validateMediaUrl(rawUrl) {
   const media = parseMediaLink(rawUrl);
-  if (!media) throw fail('invalid', 'Ссылка должна быть поддерживаемым http/https медиа', { field: 'media_url', received: rawUrl, rule: 'поддерживаемая ссылка http/https: yt, vi, dm или fi' });
+  if (!media) {
+    throw fail('invalid', 'Укажите абсолютную ссылку HTTP или HTTPS длиной не более 2000 символов', {
+      field: 'media_url',
+      received: rawUrl,
+      rule: 'абсолютный URL со схемой http: или https:, до 2000 символов',
+    });
+  }
   return { ...media, url: rawUrl.trim() };
 }
 

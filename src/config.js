@@ -15,7 +15,13 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 function loadConfig() {
   const raw = readEnv();
   validateLoggingOptions(raw);
-  log.trace({ raw }, 'Конфигурация прочитана из окружения');
+  validateAdminPathSecret(raw);
+  log.trace({
+    port: raw.port,
+    publicBaseUrl: raw.publicBaseUrl,
+    nodeEnv: raw.nodeEnv,
+    debugRegistry: raw.debugRegistry,
+  }, 'Конфигурация прочитана из окружения');
 
   const missing = findMissing(raw);
   if (missing.length > 0) {
@@ -43,7 +49,7 @@ function readEnv() {
     cytubeOrigin:          process.env.CYTUBE_ORIGIN || process.env.CYTUBE_HOST || '',
     cytubeSocketUrl:       process.env.CYTUBE_SOCKET_URL || '',
 
-    adminToken:            process.env.ADMIN_TOKEN || '',
+    adminPathSecret:       (process.env.ADMIN_PATH_SECRET || '').trim(),
 
     // Задержка безопасного повтора в мс; 2000 мс сохраняют прежний интервал между попытками.
     schedulerRetryDelayMs: parseInt(
@@ -58,6 +64,18 @@ function readEnv() {
     debug:                 (process.env.DEBUG || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
+}
+
+/**
+ * Проверяет URL-safe формат секрета админки без ограничения длины.
+ * @param {object} raw Нормализованные значения конфигурации.
+ * @returns {void} Ничего не возвращает при допустимом или пустом секрете.
+ */
+function validateAdminPathSecret(raw) {
+  if (!raw.adminPathSecret) return;
+  if (/^[A-Za-z0-9_-]+$/.test(raw.adminPathSecret)) return;
+  log.error({ variable: 'ADMIN_PATH_SECRET' }, 'ADMIN_PATH_SECRET должен содержать только URL-safe символы [A-Za-z0-9_-]');
+  process.exit(1);
 }
 
 /**

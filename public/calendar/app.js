@@ -1,0 +1,720 @@
+// public/calendar/app.js — календарь, Socket.IO CRUD и авторизация через CyTube PM.
+// Общается с connector либо защищённым admin API; не исполняет HTML из событий.
+
+const AUTH_WAIT_MS = 55_000;
+const WRITE_ACK_TIMEOUT_MS = 12_000;
+// Повторная синхронизация часов выполняется раз в 60 секунд; значение задано в миллисекундах.
+const CLOCK_SYNC_INTERVAL_MS = 60_000;
+// Та же минута используется серверной проверкой допустимого начала события.
+const MINIMUM_EVENT_LEAD_MS = 60_000;
+const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
+const CALENDAR_SLOT_MS = 15 * 60 * 1000;
+const isAdminCalendar = /^\/admin\/[^/]+\/calendar\/?$/.test(window.location.pathname);
+const adminApiBase = isAdminCalendar
+  ? `${window.location.pathname.replace(/\/calendar\/?$/, '')}/api`
+  : '';
+const state = {
+  socket: null,
+  calendar: null,
+  actor: null,
+  events: new Map(),
+  botOnline: false,
+  pendingAuthorization: null,
+  selectedEvent: null,
+  isSaving: false,
+  adminApiBase,
+  serverClockOffsetMs: 0,
+  isClockSynchronized: false,
+};
+
+const statusElement = document.querySelector('#calendar-status');
+const botStatusElement = document.querySelector('#bot-status');
+const calendarDialog = document.querySelector('#event-dialog');
+const eventForm = document.querySelector('#event-form');
+const eventError = document.querySelector('#event-error');
+
+/**
+ * Настраивает календарь, подключение, форму и подпись локального часового пояса.
+ * @returns {Promise<void>} Завершается после настройки календаря и подключения.
+ * @throws {Error} Может отклонить Promise, если создание календаря или подключение выбрасывает ошибку.
+ */
+async function initializeCalendarPage() {
+  document.querySelector('#timezone-label').textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
+  setCalendarStatus(isAdminCalendar ? 'Загрузка календаря администратора…' : 'Подключение к серверу…');
+  registerCalendarControls();
+  try {
+    await synchronizeServerClock();
+  } catch (error) {
+    setCalendarStatus(`Не удалось синхронизировать часы с сервером; календарь доступен только для чтения: ${error.message}`);
+  }
+  createCalendar();
+  updateCalendarEditingState();
+  window.setInterval(() => {
+    void synchronizeServerClock().catch((error) => {
+      setCalendarStatus(`Не удалось обновить время сервера; используется последнее измерение: ${error.message}`);
+    });
+  }, CLOCK_SYNC_INTERVAL_MS);
+  if (isAdminCalendar) {
+    void loadAdminCalendar();
+    return;
+  }
+  connectCalendarSocket();
+}
+
+/**
+ * Регистрирует действия панели и формы события.
+ * @returns {void} Подключает обработчики кнопок и полей.
+ */
+function registerCalendarControls() {
+  document.querySelector('#create-event').addEventListener('click', () => openEventForm(null));
+  document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
+  document.querySelector('#cancel-event').addEventListener('click', () => void cancelSelectedEvent());
+  document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
+  document.querySelector('#event-kind').addEventListener('change', updateEventKindFields);
+  document.querySelector('#mine-only').addEventListener('change', applyMineFilter);
+  eventForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void saveFormEvent();
+  });
+}
+
+/**
+ * Создаёт FullCalendar с четырьмя представлениями и 15-минутной сеткой.
+ * @returns {void} Создаёт и отображает календарь.
+ */
+function createCalendar() {
+  const plugins = [
+    FullCalendar.Interaction.default,
+    FullCalendar.DayGrid.default,
+    FullCalendar.TimeGrid.default,
+    FullCalendar.List.default,
+  ];
+  state.calendar = new FullCalendar.Calendar(document.querySelector('#calendar'), {
+    plugins,
+    initialView: 'timeGridWeek',
+    headerToolbar: {
+      left: 'prev,next today',
+      center: 'title',
+      right: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek',
+    },
+    slotDuration: '00:15:00',
+    snapDuration: '00:15:00',
+    selectable: true,
+    editable: true,
+    eventDurationEditable: true,
+    nowIndicator: true,
+    now: getServerNow,
+    timeZone: 'local',
+    selectAllow: (selection) => state.isClockSynchronized
+      && selection.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
+    /**
+     * Запрещает перенос и resize, пока бот или синхронизация времени не готовы.
+     * @param {object} dropInfo Данные перемещения события от FullCalendar.
+     * @returns {boolean} Признак допустимости переноса по состоянию бота и времени.
+     */
+    eventAllow: (dropInfo) => state.botOnline
+      && state.isClockSynchronized
+      && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
+    select: (selection) => openEventForm(null, selection.start, selection.end),
+    eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source),
+    eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
+    eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
+    eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
+  });
+  state.calendar.render();
+}
+
+/**
+ * Подключает пользовательский realtime-сокет и подписывается на состояние календаря.
+ * @returns {void} Устанавливает Socket.IO-обработчики.
+ */
+function connectCalendarSocket() {
+  state.socket = window.io();
+  state.socket.on('connect', () => setCalendarStatus('Календарь подключён; просмотр доступен без авторизации.'));
+  state.socket.on('connect_error', (error) => setCalendarStatus(`Ошибка подключения: ${error.message}`));
+  state.socket.on('events:list', (events) => replaceCalendarEvents(events));
+  state.socket.on('events:changed', (change) => applyCalendarChange(change));
+  state.socket.on('bot:state', (botState) => updateBotStatus(botState?.online));
+  state.socket.on('config', (config) => populateCommandOptions(config?.commands || []));
+  state.socket.on('edit:challenge', (challenge) => forwardChallengeToRoom(challenge?.code));
+  state.socket.on('edit:granted', (grant) => {
+    state.actor = grant?.actor || null;
+    setCalendarStatus(`Редактирование подтверждено${state.actor?.username ? `: ${state.actor.username}` : ''}.`);
+    resolvePendingAuthorization(null, state.actor);
+    applyMineFilter();
+  });
+  state.socket.on('edit:denied', (denial) => {
+    const message = denial?.message || 'Личность не подтверждена';
+    setCalendarStatus(message);
+    resolvePendingAuthorization(new Error(message));
+  });
+}
+
+/**
+ * Загружает состояние календаря через административный API.
+ * @returns {Promise<void>} Завершается после первой загрузки событий и состояния бота.
+ */
+async function loadAdminCalendar() {
+  try {
+    const [eventResult, status] = await Promise.all([
+      fetchAdminApi('/events'),
+      fetchAdminApi('/status'),
+    ]);
+    replaceCalendarEvents(eventResult.events || []);
+    updateBotStatus(status.bot?.online);
+    state.actor = { username: 'admin', isAdmin: true };
+    setCalendarStatus('Администраторский календарь готов к редактированию.');
+  } catch (error) {
+    setCalendarStatus(`Не удалось загрузить календарь: ${error.message}`);
+  }
+}
+
+/**
+ * Получает JSON из секретного admin API и проверяет код ответа.
+ * @param {string} resource Путь ресурса относительно административного API.
+ * @param {RequestInit} [options={}] Параметры запроса Fetch.
+ * @returns {Promise<object>} Ответ API после проверки статуса.
+ * @throws {Error} Если сервер вернул ошибку HTTP или JSON не удалось разобрать.
+ */
+async function fetchAdminApi(resource, options = {}) {
+  const response = await fetch(`${state.adminApiBase}${resource}`, {
+    ...options,
+    credentials: 'same-origin',
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json', 'X-Admin-Action': '1' } : {}),
+      ...options.headers,
+    },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message || `HTTP ${response.status}`);
+  return result;
+}
+
+/**
+ * Заменяет календарные записи списком с сервера.
+ * @param {Array<object>} events События календаря.
+ * @returns {void} Обновляет FullCalendar и индекс событий.
+ */
+function replaceCalendarEvents(events) {
+  state.events.clear();
+  state.calendar.removeAllEvents();
+  for (const event of events) {
+    state.events.set(event.id, event);
+    state.calendar.addEvent(toCalendarEvent(event));
+  }
+  applyMineFilter();
+}
+
+/**
+ * Применяет одиночное realtime-изменение к календарю.
+ * @param {{type: string, event: object}} change Изменение от connector.
+ * @returns {void} Добавляет, обновляет или удаляет событие.
+ */
+function applyCalendarChange(change) {
+  if (!change?.event?.id) return;
+  const event = change.event;
+  state.events.set(event.id, event);
+  const existing = state.calendar.getEventById(event.id);
+  if (change.type === 'remove' || event.status === 'cancelled') {
+    existing?.remove();
+    return;
+  }
+  if (existing) existing.remove();
+  state.calendar.addEvent(toCalendarEvent(event));
+  applyMineFilter();
+}
+
+/**
+ * Преобразует сохранённое событие в безопасную модель FullCalendar.
+ * @param {object} event Событие из Socket.IO или admin API.
+ * @returns {object} Данные FullCalendar с исходной записью в extendedProps.
+ */
+function toCalendarEvent(event) {
+  return {
+    id: event.id,
+    title: event.title,
+    start: event.start_at,
+    end: event.end_at,
+    backgroundColor: eventColor(event.status),
+    borderColor: eventColor(event.status),
+    extendedProps: { status: event.status, source: event, created_by: event.created_by },
+  };
+}
+
+/**
+ * Возвращает цвет по текущему статусу события.
+ * @param {string} status Статус планировщика.
+ * @returns {string} CSS-цвет события.
+ */
+function eventColor(status) {
+  const colors = {
+    scheduled: '#0969da',
+    processing: '#bf8700',
+    completed: '#1a7f37',
+    failed: '#cf222e',
+    missed: '#8250df',
+  };
+  return colors[status] || '#57606a';
+}
+
+/**
+ * Применяет цвет статуса к узлу события после создания DOM FullCalendar.
+ * @param {HTMLElement} element Узел события FullCalendar.
+ * @param {string} status Статус сохранённого события.
+ * @returns {void} Устанавливает CSS-цвет.
+ */
+function setEventColor(element, status) {
+  element.style.backgroundColor = eventColor(status);
+  element.style.borderColor = eventColor(status);
+}
+
+/**
+ * Открывает форму создания или редактирования выбранного события.
+ * @param {object | null} event Сохранённое событие либо null для создания.
+ * @param {Date | null} [selectedStart=null] Начало диапазона выбранного слота.
+ * @param {Date | null} [selectedEnd=null] Конец диапазона выбранного слота.
+ * @param {boolean} [readOnly=false] Открывает событие только для просмотра.
+ * @returns {void} Заполняет и показывает форму.
+ */
+function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly = false) {
+  const isReadOnly = readOnly
+    || !state.botOnline
+    || !state.isClockSynchronized
+    || (event && event.status !== 'scheduled');
+  const isEditing = Boolean(event);
+  state.selectedEvent = event;
+  eventForm.reset();
+  eventError.hidden = true;
+  document.querySelector('#event-form-title').textContent = isEditing
+    ? `${event.title} — ${event.status}`
+    : 'Новое событие';
+  document.querySelector('#event-title').value = event?.title || '';
+  document.querySelector('#event-media-url').value = event?.media_url || '';
+  document.querySelector('#event-skip-current').checked = Boolean(event?.skip_current);
+  const start = event ? new Date(event.start_at) : selectedStart || getSuggestedStart();
+  const end = event ? new Date(event.end_at) : selectedEnd || new Date(start.getTime() + DEFAULT_EVENT_DURATION_MS);
+  document.querySelector('#event-start').value = toLocalInputValue(start);
+  document.querySelector('#event-end').value = toLocalInputValue(end);
+  document.querySelector('#event-kind').value = event?.kind || 'media';
+  document.querySelector('#event-kind').disabled = isEditing || isReadOnly;
+  document.querySelector('#event-title').disabled = isReadOnly;
+  document.querySelector('#event-media-url').disabled = isReadOnly;
+  document.querySelector('#event-skip-current').disabled = isReadOnly;
+  document.querySelector('#event-start').disabled = isReadOnly;
+  document.querySelector('#event-end').disabled = isReadOnly;
+  document.querySelector('#save-event').hidden = isReadOnly;
+  document.querySelector('#cancel-event').hidden = isReadOnly || !isEditing || event.status !== 'scheduled';
+  updateSkipWarning();
+  updateEventKindFields();
+  if (calendarDialog.open) calendarDialog.close();
+  calendarDialog.showModal();
+}
+
+/**
+ * Возвращает серверное время, округлённое вверх до 15-минутного слота.
+ * @returns {Date} Время на ближайшем будущем четвертьчасовом слоте по оценке часов сервера.
+ */
+function getSuggestedStart() {
+  const nowMs = getServerNow().getTime();
+  const nextSlotMs = Math.ceil((nowMs + CALENDAR_SLOT_MS) / CALENDAR_SLOT_MS) * CALENDAR_SLOT_MS;
+  return new Date(nextSlotMs);
+}
+
+/**
+ * Форматирует локальную дату для input datetime-local без смещения UTC.
+ * @param {Date} date Дата в часовом поясе браузера.
+ * @returns {string} Значение формата YYYY-MM-DDTHH:mm.
+ */
+function toLocalInputValue(date) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * Сохраняет новое событие или изменение формы с одной повторной авторизацией.
+ * @returns {Promise<void>} Завершается после ответа сервера и обновления календаря.
+ */
+async function saveFormEvent() {
+  if (state.isSaving) return;
+  const input = readEventForm();
+  if (!input) return;
+  state.isSaving = true;
+  setSaveButtonDisabled(true);
+  try {
+    const saved = state.selectedEvent
+      ? await updateEvent(state.selectedEvent, input)
+      : await createEvent(input);
+    applyCalendarChange({ type: 'upsert', event: saved });
+    calendarDialog.close();
+    setCalendarStatus(`Событие сохранено: ${saved.title}`);
+  } catch (error) {
+    showEventError(error.message);
+  } finally {
+    state.isSaving = false;
+    setSaveButtonDisabled(false);
+  }
+}
+
+/**
+ * Читает и проверяет значения формы относительно серверного времени.
+ * @returns {object | null} Поля события либо null при некорректной форме или несинхронизированных часах.
+ */
+function readEventForm() {
+  const startAt = new Date(document.querySelector('#event-start').value);
+  const endAt = new Date(document.querySelector('#event-end').value);
+  const kind = document.querySelector('#event-kind').value;
+  if (kind === 'command') {
+    showEventError('Выполнение команд будет добавлено на этапе 7.');
+    return null;
+  }
+  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
+    showEventError('Укажите корректные начало и окончание.');
+    return null;
+  }
+  if (!state.isClockSynchronized || startAt.getTime() < getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS) {
+    showEventError('Начало должно быть минимум через минуту по времени сервера.');
+    return null;
+  }
+  return {
+    kind: 'media',
+    title: document.querySelector('#event-title').value,
+    media_url: document.querySelector('#event-media-url').value,
+    start_at: startAt.toISOString(),
+    end_at: endAt.toISOString(),
+    skip_current: document.querySelector('#event-skip-current').checked,
+  };
+}
+
+/**
+ * Создаёт событие через пользовательский socket или защищённый admin API.
+ * @param {object} input Проверенные поля формы.
+ * @returns {Promise<object>} Сохранённая запись события.
+ */
+async function createEvent(input) {
+  if (isAdminCalendar) return (await fetchAdminApi('/events', jsonRequest('POST', input))).event;
+  return writeWithAuthorization('event:create', input);
+}
+
+/**
+ * Изменяет время и поля события с использованием версии из сервера.
+ * @param {object} existing Сохранённая версия события.
+ * @param {object} input Новые поля формы.
+ * @returns {Promise<object>} Сохранённая запись события.
+ */
+async function updateEvent(existing, input) {
+  const payload = { ...input, id: existing.id, version: existing.version };
+  if (isAdminCalendar) {
+    return (await fetchAdminApi(`/events/${encodeURIComponent(existing.id)}`, jsonRequest('PUT', payload))).event;
+  }
+  return writeWithAuthorization('event:update', payload);
+}
+
+/**
+ * Создаёт параметры JSON-запроса admin API.
+ * @param {string} method HTTP-метод.
+ * @param {object} body Тело JSON-запроса.
+ * @returns {RequestInit} Параметры запроса.
+ */
+function jsonRequest(method, body) {
+  return { method, body: JSON.stringify(body) };
+}
+
+/**
+ * Отправляет Socket.IO-запись и проходит auth-flow ровно один раз после not_authorized.
+ * @param {string} eventName Имя операции записи connector.
+ * @param {object} payload Данные операции.
+ * @returns {Promise<object>} Сохранённое событие из ack.
+ * @throws {Error} Если сервер отклонил запрос либо challenge не был подтверждён.
+ */
+async function writeWithAuthorization(eventName, payload) {
+  let result = await emitWrite(eventName, payload);
+  if (!result.ok && result.code === 'not_authorized') {
+    await requestAuthorization();
+    result = await emitWrite(eventName, payload);
+  }
+  if (!result.ok) throw new Error(result.message || 'Операцию выполнить не удалось');
+  return result.event;
+}
+
+/**
+ * Ожидает ack Socket.IO с ограничением времени.
+ * @param {string} eventName Имя события connector.
+ * @param {object} payload Данные операции.
+ * @returns {Promise<object>} Результат ack.
+ * @throws {Error} Если сокет отключён или не ответил вовремя.
+ */
+function emitWrite(eventName, payload) {
+  return new Promise((resolve, reject) => {
+    if (!state.socket?.connected) {
+      reject(new Error('Нет подключения к серверу календаря'));
+      return;
+    }
+    const timeout = window.setTimeout(
+      /**
+       * Отказывает, когда сервер не прислал ack вовремя.
+       * @returns {void} Отклоняет ожидание операции.
+       */
+      () => reject(new Error('Сервер не подтвердил операцию вовремя')),
+      WRITE_ACK_TIMEOUT_MS,
+    );
+    state.socket.emit(eventName, payload, (result) => {
+      window.clearTimeout(timeout);
+      resolve(result || { ok: false, code: 'invalid', message: 'Пустой ответ сервера' });
+    });
+  });
+}
+
+/**
+ * Запрашивает новый grant и передаёт challenge loader-мосту.
+ * @returns {Promise<object>} Подтверждённый actor.
+ * @throws {Error} Если сокет отключён, сервер отказал или grant не получен за TTL.
+ */
+function requestAuthorization() {
+  if (state.pendingAuthorization) return state.pendingAuthorization;
+  if (!state.socket?.connected) return Promise.reject(new Error('Нет подключения к серверу календаря'));
+
+  state.pendingAuthorization = new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(
+      /**
+       * Завершает ожидание, если пользователь не подтвердил challenge.
+       * @returns {void} Отклоняет ожидание grant.
+       */
+      () => resolvePendingAuthorization(new Error('Подтверждение не получено; откройте календарь из комнаты CyTube')),
+      AUTH_WAIT_MS,
+    );
+    state.pendingAuthorizationCleanup = () => window.clearTimeout(timeout);
+    state.pendingAuthorizationResolve = resolve;
+    state.pendingAuthorizationReject = reject;
+    state.socket.emit('edit:request', (result) => {
+      if (!result?.ok) resolvePendingAuthorization(new Error(result?.message || 'Не удалось запросить подтверждение'));
+      else setCalendarStatus('Отправьте боту подтверждение в CyTube PM…');
+    });
+  });
+  return state.pendingAuthorization;
+}
+
+/**
+ * Завершает текущий auth-flow и очищает его ссылки.
+ * @param {Error | null} error Причина отказа или null при получении grant.
+ * @param {object} [actor=null] Подтверждённый пользователь.
+ * @returns {void} Разрешает либо отклоняет ожидающий Promise.
+ */
+function resolvePendingAuthorization(error, actor = null) {
+  if (!state.pendingAuthorization) return;
+  state.pendingAuthorizationCleanup?.();
+  const resolve = state.pendingAuthorizationResolve;
+  const reject = state.pendingAuthorizationReject;
+  state.pendingAuthorization = null;
+  state.pendingAuthorizationCleanup = null;
+  state.pendingAuthorizationResolve = null;
+  state.pendingAuthorizationReject = null;
+  if (error) reject(error);
+  else resolve(actor);
+}
+
+/**
+ * Передаёт только challenge ожидаемого формата родительской странице CyTube.
+ * @param {string} challenge Код challenge от серверного auth-модуля.
+ * @returns {void} Отправляет типизированное сообщение или показывает отсутствие моста.
+ */
+function forwardChallengeToRoom(challenge) {
+  if (!/^[0-9a-f]{32}$/.test(challenge || '')) return;
+  if (window.parent === window) {
+    setCalendarStatus('Чтобы редактировать, откройте календарь кнопкой в комнате CyTube.');
+    return;
+  }
+  let parentOrigin;
+  try {
+    parentOrigin = new URL(document.referrer).origin;
+  } catch {
+    setCalendarStatus('Не удалось определить комнату CyTube для подтверждения.');
+    return;
+  }
+  window.parent.postMessage({ type: 'send-proof', challenge }, parentOrigin);
+}
+
+/**
+ * Сохраняет перенос или изменение длительности, откатывая календарь при отказе сервера.
+ * @param {import('@fullcalendar/core').EventApi} event Изменённое событие.
+ * @param {() => void} revert Возвращает событие к прежнему времени.
+ * @returns {Promise<void>} Завершается после ответа сервера.
+ */
+async function saveChangedTime(event, revert) {
+  const existing = state.events.get(event.id);
+  if (!existing) {
+    revert();
+    return;
+  }
+  try {
+    const changed = await updateEvent(existing, {
+      kind: existing.kind,
+      title: existing.title,
+      media_url: existing.media_url,
+      start_at: event.start.toISOString(),
+      end_at: event.end?.toISOString() || new Date(event.start.getTime() + DEFAULT_EVENT_DURATION_MS).toISOString(),
+      skip_current: existing.skip_current,
+    });
+    applyCalendarChange({ type: 'upsert', event: changed });
+  } catch (error) {
+    revert();
+    showEventError(error.message);
+  }
+}
+
+/**
+ * Отменяет выбранное событие через нужный транспорт.
+ * @returns {Promise<void>} Завершается после ответа сервера и обновления календаря.
+ */
+async function cancelSelectedEvent() {
+  const event = state.selectedEvent;
+  if (!event || !window.confirm(`Отменить событие «${event.title}»?`)) return;
+  try {
+    let cancelled;
+    if (isAdminCalendar) {
+      cancelled = (await fetchAdminApi(
+        `/events/${encodeURIComponent(event.id)}/cancel`,
+        jsonRequest('POST', { version: event.version }),
+      )).event;
+    } else {
+      cancelled = await writeWithAuthorization('event:cancel', { id: event.id, version: event.version });
+    }
+    applyCalendarChange({ type: 'remove', event: cancelled });
+    calendarDialog.close();
+    setCalendarStatus('Событие отменено.');
+  } catch (error) {
+    showEventError(error.message);
+  }
+}
+
+/**
+ * Показывает предупреждение о прерывании текущего элемента.
+ * @returns {void} Синхронизирует текст с checkbox skip_current.
+ */
+function updateSkipWarning() {
+  document.querySelector('#skip-warning').hidden = !document.querySelector('#event-skip-current').checked;
+}
+
+/**
+ * Переключает поля медиа и команды без разрешения произвольного чат-текста.
+ * @returns {void} Показывает только раздел выбранного типа.
+ */
+function updateEventKindFields() {
+  const isCommand = document.querySelector('#event-kind').value === 'command';
+  document.querySelector('#media-fields').hidden = isCommand;
+  document.querySelector('#command-fields').hidden = !isCommand;
+}
+
+/**
+ * Заполняет выбор команд только серверным белым списком.
+ * @param {Array<object>} commands Настроенные сервером команды.
+ * @returns {void} Оставляет выбор отключённым при пустом списке.
+ */
+function populateCommandOptions(commands) {
+  const select = document.querySelector('#event-command');
+  select.replaceChildren();
+  if (!Array.isArray(commands) || commands.length === 0) {
+    select.add(new Option('Команды пока не настроены', ''));
+    return;
+  }
+  for (const command of commands) {
+    select.add(new Option(command.description || command.id, command.id));
+  }
+  select.disabled = isAdminCalendar;
+}
+
+/**
+ * Фильтрует видимые записи по подтверждённому автору.
+ * @returns {void} Скрывает события других авторов при включённом фильтре.
+ */
+function applyMineFilter() {
+  const onlyMine = document.querySelector('#mine-only').checked;
+  for (const event of state.calendar.getEvents()) {
+    const isMine = String(event.extendedProps.created_by || '').toLowerCase()
+      === String(state.actor?.username || '').toLowerCase();
+    event.setProp('display', onlyMine && !isMine ? 'none' : 'auto');
+  }
+}
+
+/**
+ * Отображает состояние CyTube-бота и доступность редактирования.
+ * @param {boolean} online Признак готовности бота.
+ * @returns {void} Обновляет индикатор состояния.
+ */
+function updateBotStatus(online) {
+  state.botOnline = Boolean(online);
+  botStatusElement.textContent = state.botOnline
+    ? 'Бот в комнате и готов'
+    : 'Бот недоступен: календарь доступен только для чтения';
+  botStatusElement.classList.toggle('online', state.botOnline);
+  botStatusElement.classList.toggle('offline', !state.botOnline);
+  updateCalendarEditingState();
+}
+
+/**
+ * Синхронизирует часы браузера с сервером, который проверяет время события.
+ * @returns {Promise<void>} Completes after `/health` provides a valid server timestamp.
+ * @throws {Error} If the health endpoint fails or returns an invalid timestamp.
+ */
+async function synchronizeServerClock() {
+  const requestStartedAt = Date.now();
+  const performanceStartedAt = performance.now();
+  const response = await fetch('/health', { cache: 'no-store' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const health = await response.json();
+  const serverTimeMs = Date.parse(health.timestamp);
+  if (!Number.isFinite(serverTimeMs)) throw new Error('В ответе сервера отсутствует корректное время');
+  const requestDurationMs = performance.now() - performanceStartedAt;
+  const clientMidpointMs = requestStartedAt + requestDurationMs / 2;
+  state.serverClockOffsetMs = serverTimeMs - clientMidpointMs;
+  state.isClockSynchronized = true;
+  updateCalendarEditingState();
+}
+
+/**
+ * Возвращает оценку текущего времени сервера.
+ * @returns {Date} Current time adjusted by the measured server/browser clock offset.
+ */
+function getServerNow() {
+  return new Date(Date.now() + state.serverClockOffsetMs);
+}
+
+/**
+ * Включает редактирование календаря при готовности бота и синхронизированных часах.
+ * @returns {void} Updates the create control and drag/selection availability.
+ */
+function updateCalendarEditingState() {
+  const canEdit = state.botOnline && state.isClockSynchronized;
+  document.querySelector('#create-event').disabled = !canEdit;
+  state.calendar?.setOption('editable', canEdit);
+  state.calendar?.setOption('selectable', canEdit);
+}
+
+/**
+ * Блокирует кнопку сохранения на время сетевого изменения.
+ * @param {boolean} disabled Признак блокировки.
+ * @returns {void} Обновляет состояние кнопки.
+ */
+function setSaveButtonDisabled(disabled) {
+  document.querySelector('#save-event').disabled = disabled;
+}
+
+/**
+ * Показывает ошибку в диалоге без вставки HTML.
+ * @param {string} message Текст отказа или конфликта.
+ * @returns {void} Обновляет доступное для чтения сообщение.
+ */
+function showEventError(message) {
+  eventError.textContent = message;
+  eventError.hidden = false;
+}
+
+/**
+ * Обновляет краткий статус календаря.
+ * @param {string} message Текст состояния.
+ * @returns {void} Обновляет область role=status.
+ */
+function setCalendarStatus(message) {
+  statusElement.textContent = message;
+}
+
+void initializeCalendarPage();

@@ -61,17 +61,14 @@ async function createDb(config) {
   log.trace({ raw: config }, 'Создание подключения PostgreSQL');
   const pool = buildPool(config.databaseUrl);
   const state = { leaderClient: null };
-  await queryWithTrace(pool, CREATE_TABLE_SQL, [], 'create table');
-  await queryWithTrace(pool, CREATE_INDEX_SQL, [], 'create index');
+  const telemetry = createDatabaseTelemetry();
+  pool.databaseTelemetry = telemetry;
+  await queryWithTrace(pool, CREATE_TABLE_SQL, [], 'create table', telemetry);
+  await queryWithTrace(pool, CREATE_INDEX_SQL, [], 'create index', telemetry);
   log.info({}, 'Подключение установлено, схема проверена');
 
   return {
     pool,
-    /**
-     * Проверяет доступность PostgreSQL.
-     * @returns {Promise<{ok: boolean, status: string}>} Результат проверки.
-     */
-    ping: () => ping(pool),
     /**
      * Освобождает leader-lock и закрывает пул.
      * @returns {Promise<void>} Завершается после закрытия пула.
@@ -85,14 +82,16 @@ async function createDb(config) {
      * @returns {Promise<object>} Результат запроса PostgreSQL.
      * @throws {Error} Передаёт ошибку SQL-запроса.
      */
-    query: (text, params) => queryWithTrace(pool, text, params, 'query'),
+    query: (text, params) => queryWithTrace(pool, text, params, 'query', telemetry),
     /**
      * Получает leader-lock на соединении пула.
      * @returns {Promise<boolean>} Завершается после получения блокировки.
      * @throws {Error} Если lock занят или подключение/запрос завершились ошибкой.
      */
-    acquireLeaderLock: () => acquireLeaderLock(pool, state),
-    ...buildSchedulerQueries(pool),
+    acquireLeaderLock: () => acquireLeaderLock(pool, state, telemetry),
+    getDatabaseStatus: () => getDatabaseStatus(telemetry),
+    ...buildSchedulerQueries(pool, telemetry),
+    ...buildAdminQueries(pool, telemetry),
   };
 }
 
@@ -113,70 +112,174 @@ function buildPool(databaseUrl) {
 }
 
 /**
+ * Создаёт кэшируемое состояние реальных обращений PostgreSQL.
+ * @returns {{sequence: number, status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null}} Начальная телеметрия БД.
+ */
+function createDatabaseTelemetry() {
+  return {
+    sequence: 0,
+    status: 'not_checked',
+    lastAccessAt: null,
+    lastReason: null,
+    errorSummary: null,
+  };
+}
+
+/**
+ * Помечает начало реального SQL-запроса и возвращает номер обращения.
+ * @param {{sequence: number, status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null}} telemetry Кэшированное состояние БД.
+ * @param {string} reason Понятная причина конкретного SQL-запроса.
+ * @returns {number} Последовательный номер обращения для защиты от устаревшего завершения.
+ */
+function beginDatabaseAccess(telemetry, reason) {
+  telemetry.sequence += 1;
+  telemetry.status = 'checking';
+  telemetry.lastAccessAt = new Date().toISOString();
+  telemetry.lastReason = reason;
+  telemetry.errorSummary = null;
+  return telemetry.sequence;
+}
+
+/**
+ * Помечает успешное или ошибочное завершение реального SQL-запроса.
+ * @param {{sequence: number, status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null}} telemetry Кэшированное состояние БД.
+ * @param {number} sequence Номер обращения, которое завершилось.
+ * @param {string} reason Понятная причина конкретного SQL-запроса.
+ * @param {Error | null} error Ошибка запроса либо null при успехе.
+ * @returns {void} Обновляет только самое новое обращение.
+ */
+function completeDatabaseAccess(telemetry, sequence, reason, error) {
+  if (sequence !== telemetry.sequence) return;
+  telemetry.status = error ? 'error' : 'ready';
+  telemetry.lastAccessAt = new Date().toISOString();
+  telemetry.lastReason = reason;
+  telemetry.errorSummary = error ? summarizeDatabaseError(error) : null;
+}
+
+/**
+ * Формирует безопасную краткую сводку ошибки PostgreSQL без параметров и сырого объекта.
+ * @param {Error & {code?: string, detail?: string, constraint?: string}} error Ошибка драйрвера PostgreSQL.
+ * @returns {string} Краткое описание ошибки.
+ */
+function summarizeDatabaseError(error) {
+  const code = typeof error.code === 'string' ? `${error.code}: ` : '';
+  const detail = typeof error.detail === 'string' ? error.detail
+    : typeof error.message === 'string' ? error.message : 'Ошибка PostgreSQL';
+  return `${code}${detail}`.slice(0, 300);
+}
+
+/**
+ * Возвращает снимок текущей телеметрии PostgreSQL без запросов к базе.
+ * @param {{sequence: number, status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null}} telemetry Кэшированное состояние БД.
+ * @returns {{status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null}} Копия состояния для административного API.
+ */
+function getDatabaseStatus(telemetry) {
+  return {
+    status: telemetry.status,
+    lastAccessAt: telemetry.lastAccessAt,
+    lastReason: telemetry.lastReason,
+    errorSummary: telemetry.errorSummary,
+  };
+}
+
+/**
  * Выполняет SQL-запрос и записывает параметры, результат и длительность.
  * @param {object} client Пул PostgreSQL или выделенное соединение.
  * @param {string} sql SQL-запрос.
  * @param {Array<*>} params Параметры SQL-запроса.
  * @param {string} operation Название операции для трассировки.
+ * @param {{sequence: number, status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null} | null} [telemetry=null] Кэшированное состояние БД.
  * @returns {Promise<object>} Результат запроса PostgreSQL.
  * @throws {Error} Исходная ошибка драйвера pg.
  */
-async function queryWithTrace(client, sql, params = [], operation = 'query') {
+async function queryWithTrace(client, sql, params = [], operation = 'query', telemetry = null) {
   const startedAt = Date.now();
+  const activeTelemetry = telemetry || client.databaseTelemetry || null;
+  const accessSequence = activeTelemetry ? beginDatabaseAccess(activeTelemetry, operation) : null;
   log.trace({ operation, raw: { sql, params } }, 'SQL запрос отправлен');
 
   try {
     const result = await client.query(sql, params);
-    if (log.isLevelEnabled('trace')) {
-      log.trace({
-        operation,
-        durationMs: Date.now() - startedAt,
-        rowCount: result.rowCount,
-        rows: short(result.rows),
-        raw: { sql, params, rows: result.rows },
-      }, 'SQL запрос выполнен');
-    }
+    if (activeTelemetry) completeDatabaseAccess(activeTelemetry, accessSequence, operation, null);
+    logDatabaseSuccess(operation, startedAt, sql, params, result);
     return result;
   } catch (err) {
-    log.error({
-      operation,
-      err,
-      code: err.code,
-      detail: short(err.detail),
-      constraint: short(err.constraint),
-      durationMs: Date.now() - startedAt,
-    }, 'Ошибка SQL-запроса');
-    if (log.isLevelEnabled('trace')) {
-      log.trace({
-        operation,
-        raw: {
-          sql,
-          params,
-          code: err.code,
-          detail: err.detail,
-          constraint: err.constraint,
-        },
-      }, 'SQL и параметры неудачного запроса');
-    }
+    if (activeTelemetry) completeDatabaseAccess(activeTelemetry, accessSequence, operation, err);
+    logDatabaseError(operation, startedAt, sql, params, err);
     throw err;
   }
+}
+
+/**
+ * Записывает успешный SQL-запрос с длительностью и строками результата.
+ * @param {string} operation Название SQL-операции.
+ * @param {number} startedAt Время начала запроса в epoch-миллисекундах.
+ * @param {string} sql Текст SQL-запроса.
+ * @param {Array<*>} params Параметры запроса.
+ * @param {object} result Результат запроса PostgreSQL.
+ * @returns {void} Записывает trace-телеметрии при включённом уровне.
+ */
+function logDatabaseSuccess(operation, startedAt, sql, params, result) {
+  if (!log.isLevelEnabled('trace')) return;
+  log.trace({
+    operation,
+    durationMs: Date.now() - startedAt,
+    rowCount: result.rowCount,
+    rows: short(result.rows),
+    raw: { sql, params, rows: result.rows },
+  }, 'SQL запрос выполнен');
+}
+
+/**
+ * Записывает ошибочный SQL-запрос с кодом и безопасной сводкой.
+ * @param {string} operation Название SQL-операции.
+ * @param {number} startedAt Время начала запроса в epoch-миллисекундах.
+ * @param {string} sql Текст SQL-запроса.
+ * @param {Array<*>} params Параметры запроса.
+ * @param {Error & {code?: string, detail?: string, constraint?: string}} error Ошибка PostgreSQL.
+ * @returns {void} Записывает ошибку и trace-поля при включённом уровне.
+ */
+function logDatabaseError(operation, startedAt, sql, params, error) {
+  log.error({
+    operation,
+    err: error,
+    code: error.code,
+    detail: short(error.detail),
+    constraint: short(error.constraint),
+    durationMs: Date.now() - startedAt,
+  }, 'Ошибка SQL-запроса');
+  if (!log.isLevelEnabled('trace')) return;
+  log.trace({
+    operation,
+    raw: { sql, params, code: error.code, detail: error.detail, constraint: error.constraint },
+  }, 'SQL и параметры неудачного запроса');
 }
 
 /**
  * Получает advisory lock на выделенном соединении и удерживает его до закрытия пула.
  * @param {Pool} pool Пул соединений PostgreSQL.
  * @param {{leaderClient: object | null}} state Состояние выделенного соединения leader-lock.
+ * @param {{sequence: number, status: string, lastAccessAt: string | null, lastReason: string | null, errorSummary: string | null}} telemetry Кэшированное состояние БД.
  * @returns {Promise<boolean>} Завершается после получения блокировки.
  * @throws {Error} Если другой экземпляр удерживает lock или соединение/запрос завершились ошибкой.
  */
-async function acquireLeaderLock(pool, state) {
+async function acquireLeaderLock(pool, state, telemetry) {
   log.trace({ lockKey: LEADER_LOCK_KEY }, 'Запрос leader-lock');
-  const client = await pool.connect();
-  const result = await queryWithTrace(client, 'SELECT pg_try_advisory_lock($1) AS locked', [LEADER_LOCK_KEY], 'acquire leader lock');
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (error) {
+    const sequence = beginDatabaseAccess(telemetry, 'acquire leader lock');
+    completeDatabaseAccess(telemetry, sequence, 'acquire leader lock', error);
+    throw error;
+  }
+  const result = await queryWithTrace(client, 'SELECT pg_try_advisory_lock($1) AS locked', [LEADER_LOCK_KEY], 'acquire leader lock', telemetry);
   if (!result.rows[0]?.locked) {
     log.warn({ lockKey: LEADER_LOCK_KEY }, 'Leader-lock уже удерживается другим экземпляром');
     client.release();
-    throw new Error('Другой экземпляр уже удерживает leader lock');
+    const lockError = new Error('Другой экземпляр уже удерживает leader lock');
+    completeDatabaseAccess(telemetry, telemetry.sequence, 'acquire leader lock', lockError);
+    throw lockError;
   }
   state.leaderClient = client;
   log.info({ lockKey: LEADER_LOCK_KEY }, 'Leader lock получен');
@@ -295,6 +398,44 @@ function buildSchedulerQueries(pool) {
 }
 
 /**
+ * Создаёт SQL-операции, доступные только административному интерфейсу.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {object} Методы административной работы с событиями.
+ */
+function buildAdminQueries(pool) {
+  return {
+    /**
+     * Возвращает failed-медиа в очередь с новым временем и прежней длительностью.
+     * @param {string} id Идентификатор события.
+     * @param {number} version Ожидаемая версия записи.
+     * @param {Date} startAt Новое время запуска.
+     * @param {Date} endAt Новое время окончания.
+     * @returns {Promise<object | null>} Обновлённое событие или null при конфликте.
+     * @throws {Error} Если SQL-операция повтора не выполнена.
+     */
+    retryFailedEvent: (id, version, startAt, endAt) => retryFailedEvent(pool, id, version, startAt, endAt),
+  };
+}
+
+/**
+ * Безопасно переводит только failed-медиа в scheduled с условием версии.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} id Идентификатор события.
+ * @param {number} version Ожидаемая версия записи.
+ * @param {Date} startAt Новое время запуска.
+ * @param {Date} endAt Новое время окончания.
+ * @returns {Promise<object | null>} Обновлённая запись или null при конфликте.
+ * @throws {Error} Если SQL-операция повтора не выполнена.
+ */
+async function retryFailedEvent(pool, id, version, startAt, endAt) {
+  const sql = `UPDATE scheduled_events SET status = 'scheduled', start_at = $3, end_at = $4,
+    attempts = 0, locked_at = NULL, executed_at = NULL, error_message = NULL,
+    version = version + 1, updated_at = now()
+    WHERE id = $1 AND version = $2 AND status = 'failed' AND kind = 'media' RETURNING *;`;
+  return (await queryWithTrace(pool, sql, [id, version, startAt, endAt], 'admin retry failed event')).rows[0] || null;
+}
+
+/**
  * Вставляет медиа-событие календаря в PostgreSQL.
  * @param {Pool} pool Пул соединений PostgreSQL.
  * @param {object} event Проверенное событие для сохранения.
@@ -339,22 +480,6 @@ async function cancelEvent(pool, id, version) {
 }
 
 /**
- * Проверяет доступность PostgreSQL отдельным запросом SELECT 1.
- * @param {Pool} pool Пул соединений PostgreSQL.
- * @returns {Promise<{ok: boolean, status: string}>} Результат проверки соединения.
- */
-async function ping(pool) {
-  try {
-    await queryWithTrace(pool, 'SELECT 1', [], 'database ping');
-    log.trace({}, 'Проверка PostgreSQL прошла успешно');
-    return { ok: true, status: 'up' };
-  } catch (err) {
-    log.error({ err }, 'Проверка PostgreSQL завершилась ошибкой');
-    return { ok: false, status: 'down' };
-  }
-}
-
-/**
  * Освобождает leader-lock и закрывает все соединения пула.
  * @param {Pool} pool Пул соединений PostgreSQL.
  * @param {{leaderClient: object | null}} state Состояние выделенного соединения leader-lock.
@@ -372,4 +497,9 @@ async function closePool(pool, state) {
   log.info({}, 'Пул соединений закрыт');
 }
 
-export { createDb };
+export {
+  createDatabaseTelemetry,
+  createDb,
+  getDatabaseStatus,
+  queryWithTrace,
+};
