@@ -51,7 +51,7 @@ describe('bot/registry', () => {
 });
 
 describe('bot/registry snapshot', () => {
-  it('отдаёт снимок реестра для отладочного health', () => {
+  it('отдаёт снимок реестра для отладочного endpoint состояния', () => {
     const registry = createRegistry('_testbot');
     registry.setLoggedIn(true);
     registry.applyUserlist([{ name: '_TestBot', rank: 2 }, { name: 'Alice', rank: 1 }]);

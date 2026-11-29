@@ -33,7 +33,7 @@ npm start
 ### 3. Проверка состояния
 Открой в браузере или через `curl`:
 ```text
-http://localhost:3000/health
+http://localhost:3000/state
 ```
 В ответ вернётся JSON со статусами `db`, `bot` и `scheduler`.
 

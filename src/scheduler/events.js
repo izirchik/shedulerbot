@@ -117,13 +117,13 @@ function validateTime(input, config, currentTime) {
   if (startAt.getTime() < currentTime.getTime() + 60_000) throw fail('invalid', 'Начало должно быть минимум через минуту', { field: 'start_at', received: input?.start_at, minimum: new Date(currentTime.getTime() + 60_000).toISOString(), rule: 'начало минимум на 60 секунд позже текущего времени' });
   if (startAt.getTime() > currentTime.getTime() + config.maxFutureDays * 86_400_000) throw fail('invalid', 'Событие слишком далеко в будущем', { field: 'start_at', received: input?.start_at, maximum: new Date(currentTime.getTime() + config.maxFutureDays * 86_400_000).toISOString(), maxFutureDays: config.maxFutureDays, rule: 'событие должно быть в пределах MAX_FUTURE_DAYS' });
   if (endAt <= startAt || endAt.getTime() - startAt.getTime() > 86_400_000) throw fail('invalid', 'Длительность должна быть от 1 мс до 24 часов', { fields: { start_at: input?.start_at, end_at: input?.end_at }, durationMs: endAt.getTime() - startAt.getTime(), rule: 'end_at позже start_at, длительность не более 24 часов' });
-  log.trace({ startAt, endAt, durationMs: endAt.getTime() - startAt.getTime() }, 'Временные поля события прошли проверку');
+  log.debug({ startAt, endAt, durationMs: endAt.getTime() - startAt.getTime() }, 'Временные поля события прошли проверку');
   return { startAt, endAt };
 }
 
 async function checkUpcomingLimit(db, config, username) {
   const count = await db.countUpcomingEvents(username);
-  log.trace({ username, count, limit: config.maxUpcomingPerUser }, 'Проверка лимита будущих событий');
+  log.debug({ username, count, limit: config.maxUpcomingPerUser }, 'Проверка лимита будущих событий');
   if (count >= config.maxUpcomingPerUser) throw fail('limit_exceeded', 'Достигнут лимит будущих событий', { username, count, limit: config.maxUpcomingPerUser, rule: 'количество будущих событий меньше MAX_UPCOMING_PER_USER' });
 }
 

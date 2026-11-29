@@ -62,6 +62,7 @@ function readEnv() {
     debugRegistry:         process.env.DEBUG_REGISTRY === '1',
     logLevel:              (process.env.LOG_LEVEL || 'info').trim(),
     debug:                 (process.env.DEBUG || '').trim(),
+    trace:                 (process.env.TRACE || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
 }
@@ -79,7 +80,7 @@ function validateAdminPathSecret(raw) {
 }
 
 /**
- * Останавливает запуск при недопустимом уровне логирования или production DEBUG=1.
+ * Останавливает запуск при недопустимом уровне или DEBUG=1/TRACE=1 в production.
  * @param {object} raw Сырые настройки окружения.
  * @returns {void} Ничего не возвращает.
  */
@@ -89,8 +90,8 @@ function validateLoggingOptions(raw) {
     process.exit(1);
   }
 
-  if (raw.nodeEnv === 'production' && raw.debug.trim() === '1') {
-    log.error({ nodeEnv: raw.nodeEnv, debug: raw.debug }, 'DEBUG=1 запрещён в production');
+  if (raw.nodeEnv === 'production' && (raw.debug === '1' || raw.trace === '1')) {
+    log.error({ nodeEnv: raw.nodeEnv, debug: raw.debug, trace: raw.trace }, 'DEBUG=1 и TRACE=1 запрещены в production');
     process.exit(1);
   }
 }

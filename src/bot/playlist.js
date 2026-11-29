@@ -43,6 +43,7 @@ function createPlaylist(getSocket, botUsername) {
    * @throws {Error} Отклоняет Promise при ошибке отправки, отказе CyTube или таймауте подтверждения.
    */
   function queue(media, options = {}) {
+    log.debug({ mediaType: media.type, next: Boolean(options.next) }, 'Операция queue поставлена в последовательную очередь');
     if (log.isLevelEnabled('trace')) {
       log.trace({ media: short(media), options, raw: { media, options } }, 'Операция queue поставлена в последовательную очередь');
     }

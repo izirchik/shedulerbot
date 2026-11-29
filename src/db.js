@@ -217,13 +217,15 @@ async function queryWithTrace(client, sql, params = [], operation = 'query', tel
  * @param {string} sql Текст SQL-запроса.
  * @param {Array<*>} params Параметры запроса.
  * @param {object} result Результат запроса PostgreSQL.
- * @returns {void} Записывает trace-телеметрии при включённом уровне.
+ * @returns {void} Записывает сводку debug и, при включённом trace, полные SQL-данные.
  */
 function logDatabaseSuccess(operation, startedAt, sql, params, result) {
+  const durationMs = Date.now() - startedAt;
+  log.debug({ operation, durationMs, rowCount: result.rowCount }, 'SQL запрос выполнен');
   if (!log.isLevelEnabled('trace')) return;
   log.trace({
     operation,
-    durationMs: Date.now() - startedAt,
+    durationMs,
     rowCount: result.rowCount,
     rows: short(result.rows),
     raw: { sql, params, rows: result.rows },

@@ -1,4 +1,4 @@
-// Проверяет контракт health endpoint через локальный HTTP-сервер.
+// Проверяет контракт endpoint состояния через локальный HTTP-сервер.
 // Использует web-модуль и не подключается к PostgreSQL.
 // Не проверяет внешние сервисы и сетевые ресурсы.
 
@@ -10,7 +10,7 @@ import { startWeb, closeServer } from '../src/web.js';
 /**
  * Выполняет HTTP GET и разбирает ответ как JSON.
  * @param {number} port Порт локального HTTP-сервера.
- * @param {string} route Путь запроса на health endpoint.
+ * @param {string} route Путь HTTP-запроса.
  * @returns {Promise<{status: number, body: object}>} HTTP-статус и разобранное JSON-тело ответа.
  * @throws {Error} Отклоняет Promise при сетевой ошибке запроса.
  */
@@ -48,10 +48,10 @@ function httpGet(port, route) {
 }
 
 /**
- * Проверяет HTTP health-ответ без вызовов PostgreSQL.
+ * Проверяет HTTP-ответ состояния без вызовов PostgreSQL.
  * @returns {void} Регистрирует тесты и закрывает созданные серверы после завершения.
  */
-describe('/health', () => {
+describe('/state', () => {
   const servers = [];
 
   /**
@@ -66,14 +66,14 @@ describe('/health', () => {
 
   /**
    * Проверяет фиксированный статус БД и статусы не запущенных модулей.
-   * @returns {Promise<void>} Завершается после получения и проверки health-ответа.
+   * @returns {Promise<void>} Завершается после получения и проверки ответа состояния.
    */
   it('возвращает db:not_checked без проверки PostgreSQL', async () => {
     // Порт 0 просит ОС выбрать свободный локальный порт.
     const web = startWeb({ port: 0 });
     servers.push(web.server);
     const port = web.server.address().port;
-    const result = await httpGet(port, '/health');
+    const result = await httpGet(port, '/state');
     assert.equal(result.status, 200);
     assert.equal(result.body.services.db, 'not_checked');
     assert.equal(result.body.services.bot, 'not_started');
@@ -83,15 +83,15 @@ describe('/health', () => {
 });
 
 /**
- * Проверяет поля debug-снимка реестра, добавляемого к health-ответу.
+ * Проверяет поля debug-снимка реестра, добавляемого к ответу состояния.
  * @returns {void} Регистрирует тест и освобождает его HTTP-сервер.
  */
-describe('/health - отладочный реестр', () => {
+describe('/state - отладочный реестр', () => {
   const servers = [];
 
   /**
    * Закрывает HTTP-сервер после завершения теста снимка.
-   * @returns {Promise<void>} Завершается после закрытия сервера.
+   * @returns {Promise<void>} Завершается после закрытия каждого сервера.
    */
   after(async () => {
     for (const server of servers) {
@@ -101,7 +101,7 @@ describe('/health - отладочный реестр', () => {
 
   /**
    * Проверяет снимок реестра и фиксированный статус БД.
-   * @returns {Promise<void>} Завершается после получения и проверки health-ответа.
+   * @returns {Promise<void>} Завершается после получения и проверки ответа состояния.
    */
   it('добавляет отладочный снимок и оставляет db:not_checked', async () => {
     const bot = {
@@ -125,7 +125,7 @@ describe('/health - отладочный реестр', () => {
     };
     const web = startWeb({ port: 0, debugRegistry: true }, bot);
     servers.push(web.server);
-    const result = await httpGet(web.server.address().port, '/health');
+    const result = await httpGet(web.server.address().port, '/state');
 
     assert.equal(result.body.services.db, 'not_checked');
     assert.equal(result.body.registry.db, 'not_checked');

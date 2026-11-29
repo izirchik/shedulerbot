@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
+    "start:trace": "node scripts/start-trace.js",
     "test": "node -e \"console.error('npm test временно отключен'); process.exit(1)\"",
     "lint": "eslint src/ tests/ scripts/",
     "dev": "chcp 65001 | node src/index.js | pino-pretty --messageFormat \"[{module}] {msg}\""

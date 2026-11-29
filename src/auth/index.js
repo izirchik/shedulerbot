@@ -81,7 +81,7 @@ function getActor(grants, directory, socketId) {
     return null;
   }
 
-  log.trace({ socketId, username: user.name, rank: user.rank }, 'Получен actor для сокета');
+  log.debug({ socketId, username: user.name, rank: user.rank }, 'Получен actor для сокета');
   return { username: user.name, rank: user.rank };
 }
 

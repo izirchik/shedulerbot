@@ -1,5 +1,5 @@
-// Запускает HTTP-сервер и обслуживает статические страницы и health endpoint.
-// Health не обращается к БД; защищённый admin API использует bot/scheduler.
+// Запускает HTTP-сервер и обслуживает статические страницы и endpoint состояния.
+// Endpoint не обращается к БД; защищённый admin API использует bot/scheduler.
 // Не владеет состоянием бизнес-модулей и не исполняет их бизнес-логику.
 
 import express from 'express';
@@ -116,15 +116,15 @@ function buildApp(config, bot, scheduler, db) {
 
   /**
    * Формирует ответ состояния без запроса к БД.
-   * @param {object} request HTTP-запрос health endpoint.
-   * @param {object} response HTTP-ответ health endpoint.
+   * @param {object} request HTTP-запрос.
+   * @param {object} response HTTP-ответ.
    * @returns {void} Отправляет JSON-ответ со статусом HTTP 200.
    */
-  function respondToHealth(request, response) {
-    handleHealth(request, response, config, bot, scheduler);
+  function respondToState(request, response) {
+    handleState(request, response, config, bot, scheduler);
   }
 
-  app.get('/health', respondToHealth);
+  app.get('/state', respondToState);
   if (config.adminPathSecret && bot && scheduler && db) {
     mountAdminRoutes(app, config, bot, scheduler, db);
   }
@@ -410,14 +410,14 @@ function listen(app, port) {
 
 /**
  * Возвращает состояние сервисов без обращения к PostgreSQL.
- * @param {object} _request HTTP-запрос health endpoint.
- * @param {object} response HTTP-ответ health endpoint.
- * @param {object} config Настройки health endpoint.
+ * @param {object} _request HTTP-запрос.
+ * @param {object} response HTTP-ответ.
+ * @param {object} config Настройки endpoint состояния.
  * @param {object | null} bot Фасад CyTube-бота или null до его запуска.
  * @param {object | null} scheduler Фасад планировщика или null до его запуска.
  * @returns {void} Отправляет JSON-ответ с HTTP 200.
  */
-function handleHealth(_request, response, config, bot, scheduler) {
+function handleState(_request, response, config, bot, scheduler) {
   const body = {
     status: 'ok',
     timestamp: new Date().toISOString(),
@@ -429,13 +429,13 @@ function handleHealth(_request, response, config, bot, scheduler) {
   };
 
   addRegistrySnapshot(body, config, bot);
-  log.trace({ services: body.services, raw: body }, 'Сформирован ответ /health');
+  log.trace({ services: body.services, raw: body }, 'Сформирован ответ /state');
   response.status(200).json(body);
 }
 
 /**
  * Добавляет отладочный снимок состояния бота и оставляет статус БД непроверенным.
- * @param {object} body Формируемый ответ health endpoint.
+ * @param {object} body Формируемый ответ состояния.
  * @param {object} config Настройки включения снимка реестра.
  * @param {object | null} bot Фасад CyTube-бота или null до его запуска.
  * @returns {void} Изменяет ответ только при включённой отладке и доступном боте.
@@ -450,7 +450,7 @@ function addRegistrySnapshot(body, config, bot) {
     synced: botState.online,
     playlistLocked: botState.playlistLocked,
   };
-  log.trace({ raw: body.registry }, 'Снимок реестра добавлен в /health');
+  log.trace({ raw: body.registry }, 'Снимок реестра добавлен в /state');
 }
 
 /**

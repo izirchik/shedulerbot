@@ -10,7 +10,7 @@
 
 |Этап|Срок|Результат|
 |-|-|-|
-|Каркас|0,5–1 день|Один процесс, один порт, БД, `/health`|
+|Каркас|0,5–1 день|Один процесс, один порт, БД, `/state`|
 |Бот|2 дня|Вход в комнату, реестр пользователей и прав, `queue`, `play` и `send`|
 |Планировщик|2 дня|События из SQL ставятся в плейлист вовремя, ровно один раз|
 |События-команды|1–1,5 дня|Команда другому боту в режимах `self` и `link`|
@@ -28,12 +28,12 @@
 * `package.json`, `.env.example`, `.eslintrc.json`, `config.js` с проверкой обязательных переменных;
 * `logger.js` с кольцевым буфером;
 * `db.js`: Pool, создание таблицы `scheduled_events` (с полями `kind`, `command_id`, `command_query` сразу), подключение через Session pooler;
-* `web.js`: Express, `/health` (всегда 200, состояние в теле);
+* `web.js`: Express, `/state` (всегда 200, состояние в теле);
 * `index.js` с graceful shutdown.
 
 **Готово, когда:**
 
-* `node src/index.js` стартует, схема создаётся в Supabase, `/health` отвечает;
+* `node src/index.js` стартует, схема создаётся в Supabase, `/state` отвечает;
 * без обязательной переменной процесс не стартует и пишет понятную причину;
 * `SIGTERM` корректно закрывает HTTP и пул.
 
@@ -63,13 +63,13 @@ git remote set-url origin https://github.com/nsected/shedulerbot.git
 ## Этап 3. Планировщик (ядро продукта)
 
 **Делаем:**
-*показ  состояния реестра бота в GET /health для отладки
+*показ  состояния реестра бота в GET /state для отладки
 * Флаг окружения DEBUG_REGISTRY=1. По умолчанию выключен. Добавь в .env.example
    и config.js (необязательная переменная).
-   Если флаг включён, в тело /health добавляется поле "registry" со снимком
+   Если флаг включён, в тело /state добавляется поле "registry" со снимком
    bot.directory.snapshot() (включая fresh, users, permissions, openqueue и self),
    `db: not_checked` и состоянием бота (`botConnected`, `synced`, `playlistLocked`).
-   Health endpoint не выполняет запросов к PostgreSQL. Если snapshot() ещё нет,
+   Endpoint состояния не выполняет запросов к PostgreSQL. Если snapshot() ещё нет,
    сначала добавь его.
 
 * `scheduler/media-link.js`: распознавание `yt`, `vi`, `dm` и передача остальных абсолютных HTTP(S) ссылок как `fi`;
@@ -115,14 +115,14 @@ git remote set-url origin https://github.com/nsected/shedulerbot.git
 
 **Делаем:**
 
-* `public/calendar/`: FullCalendar (неделя, день, месяц, список), сетка 15 минут, `select`, `eventClick`, `eventDrop`, `eventResize`; индикатор времени синхронизирован с серверным `/health`, минимальный интервал до старта события — 60 секунд по часам сервера;
+* `public/calendar/`: FullCalendar (неделя, день, месяц, список), сетка 15 минут, `select`, `eventClick`, `eventDrop`, `eventResize`; индикатор времени синхронизирован с серверным `/state`, минимальный интервал до старта события — 60 секунд по часам сервера;
 * форма с переключателем «Ссылка / Команда боту», подсказками про `skip_current` и задержку ответа другого бота. До этапа 7 поле команды остаётся недоступным: выполнять произвольный текст нельзя;
 * `auth-flow`: `edit:request` → `postMessage` → ожидание `granted`, одноразовый автоповтор после `not_authorized`;
 * `loader.js` (динамически из `web.js`): кнопка, модальное окно с iframe, мост с проверкой `origin` и шаблона challenge;
 * `frame-ancestors`, цвета по статусам, «мои события», индикатор состояния бота и подпись часового пояса.
 * `public/admin/`: вкладки «Статус», «Комната», «События», «Логи», редактируемый календарь, отмена/повтор failed-медиа и переподключение бота;
 * административный `/status` не пингует PostgreSQL и читает cached telemetry со статусами `not_checked/checking/ready/error`, временем и причиной реального обращения; SQL выполняется только при startup/schema, leader lock, реальном CRUD расписания и переходах scheduler;
-* admin-маршруты доступны только по `/admin/<ADMIN_PATH_SECRET>`. Формат остаётся URL-safe: `[A-Za-z0-9_-]+`, нижняя и верхняя границы длины сняты. Переменная не задана или пуста — маршруты не монтируются. HTTP-логгер скрывает сегмент `/admin/<...>` и активный секрет также при `DEBUG`; изменяющие admin-запросы требуют same-origin и специальный заголовок.
+* admin-маршруты доступны только по `/admin/<ADMIN_PATH_SECRET>`. Формат остаётся URL-safe: `[A-Za-z0-9_-]+`, нижняя и верхняя границы длины сняты. Переменная не задана или пуста — маршруты не монтируются. HTTP-логгер скрывает сегмент `/admin/<...>` и активный секрет также при `DEBUG` и `TRACE`; изменяющие admin-запросы требуют same-origin и специальный заголовок.
 * CSS/JS админки отдаются с `/admin-assets/admin.css` и `/admin-assets/admin.js`; iframe календаря использует секретный путь `/admin/<ADMIN_PATH_SECRET>/calendar`.
 * `readme.md`: настройка Supabase Session pooler, аккаунта и прав бота, Channel JS, локального запуска/Render и известных ограничений.
 

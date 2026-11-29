@@ -143,7 +143,7 @@ function scheduleNext(runtime, store, bot, config, onChange, now, setTimer, clea
     },
     delayMs,
   );
-  log.trace({ eventId: event.id, delayMs, startAt: event.start_at }, 'Запланирован таймер ближайшего события');
+  log.debug({ eventId: event.id, delayMs, startAt: event.start_at }, 'Запланирован таймер ближайшего события');
 }
 
 /**
@@ -229,7 +229,10 @@ async function executeTick(runtime, store, bot, config, onChange, now) {
     runtime.retryEventId = null;
     runtime.retryNotBeforeAt = 0;
   }
-  log.trace({ eventId: event.id, attempts: event.attempts, raw: event }, 'Событие получено через claim');
+  log.debug({ eventId: event.id, attempts: event.attempts }, 'Событие получено через claim');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: event }, 'Полные данные события, полученного через claim');
+  }
   await processEvent(runtime, store, bot, config, onChange, now, event);
 }
 

@@ -37,7 +37,7 @@ async function main() {
   const auth = createAuth({ directory: bot.directory });
   const scheduler = createScheduler({ db, bot, can: auth.can, config });
   const web = startWeb(config, bot, scheduler, db);
-  log.trace({ port: config.port }, 'Основные модули созданы');
+  log.debug({ port: config.port }, 'Основные модули созданы');
 
   registerErrorHandlers();
 

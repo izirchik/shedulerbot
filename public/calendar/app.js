@@ -652,16 +652,16 @@ function updateBotStatus(online) {
 
 /**
  * Синхронизирует часы браузера с сервером, который проверяет время события.
- * @returns {Promise<void>} Completes after `/health` provides a valid server timestamp.
- * @throws {Error} If the health endpoint fails or returns an invalid timestamp.
+ * @returns {Promise<void>} Завершается после получения корректной серверной метки времени из `/state`.
+ * @throws {Error} Если endpoint состояния недоступен или возвращает некорректное время.
  */
 async function synchronizeServerClock() {
   const requestStartedAt = Date.now();
   const performanceStartedAt = performance.now();
-  const response = await fetch('/health', { cache: 'no-store' });
+  const response = await fetch('/state', { cache: 'no-store' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const health = await response.json();
-  const serverTimeMs = Date.parse(health.timestamp);
+  const serverState = await response.json();
+  const serverTimeMs = Date.parse(serverState.timestamp);
   if (!Number.isFinite(serverTimeMs)) throw new Error('В ответе сервера отсутствует корректное время');
   const requestDurationMs = performance.now() - performanceStartedAt;
   const clientMidpointMs = requestStartedAt + requestDurationMs / 2;

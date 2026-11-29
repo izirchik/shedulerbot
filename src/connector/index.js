@@ -145,7 +145,7 @@ async function sendInitialState(socket, scheduler, bot) {
 function attachEditRequest(socket, auth) {
   const limit = createRateLimit(5, 60_000);
   onAppEvent(socket, 'edit:request', (acknowledge = () => {}) => {
-    log.trace({ socketId: socket.id }, 'Получен edit:request');
+    log.debug({ socketId: socket.id }, 'Получен edit:request');
     if (!limit()) {
       log.warn({ socketId: socket.id }, 'Превышен лимит запросов подтверждения');
       return sendAcknowledgement(socket, 'edit:request', acknowledge, errorResult('rate_limited', 'Слишком много запросов подтверждения'));
