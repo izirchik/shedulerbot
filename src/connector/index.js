@@ -107,7 +107,7 @@ async function handleConnection(io, socket, auth, scheduler, bot) {
   });
   onAppEvent(socket, 'error', (error) => log.error({ socketId: socket.id, err: error }, 'Ошибка сокета браузера'));
   socket.onAny((eventName, ...args) => {
-    if (['disconnect', 'error', 'edit:request', 'event:create', 'event:update', 'event:cancel'].includes(eventName)) return;
+    if (['disconnect', 'error', 'edit:request', 'event:create', 'event:update', 'event:cancel', 'event:deletePast'].includes(eventName)) return;
     runWithTraceId(`app-socket:${eventName}`, () => {
       if (log.isLevelEnabled('trace')) {
         log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(args), raw: args }, 'Получено дополнительное событие приложения');
@@ -157,6 +157,14 @@ function attachEditRequest(socket, auth) {
   });
 }
 
+/**
+ * Регистрирует пользовательские CRUD-обработчики, включая защищённое удаление незапланированных событий.
+ * @param {import('socket.io').Socket} socket Подключённый календарный клиент.
+ * @param {object} auth Фасад challenge и подтверждённых actor.
+ * @param {object} scheduler Фасад проверок и изменений расписания.
+ * @param {object} bot Фасад состояния CyTube-бота.
+ * @returns {void} Регистрирует обработчики Socket.IO.
+ */
 function attachEventHandlers(socket, auth, scheduler, bot) {
   const limit = createRateLimit(30, 60_000);
   onAppEvent(socket, 'event:create', (input, acknowledge = () => {}) => {
@@ -171,12 +179,28 @@ function attachEventHandlers(socket, auth, scheduler, bot) {
     log.trace({ socketId: socket.id, action: 'cancel', raw: input }, 'Получен event:cancel');
     return runWrite(socket, auth, scheduler, bot, limit, 'cancel', input, acknowledge);
   });
+  onAppEvent(socket, 'event:deletePast', (input, acknowledge = () => {}) => {
+    log.trace({ socketId: socket.id, action: 'deletePast', eventId: input?.id }, 'Получен запрос удаления события вне scheduled');
+    return runWrite(socket, auth, scheduler, bot, limit, 'deletePast', input, acknowledge);
+  });
 }
 
+/**
+ * Выполняет запись после серверной авторизации и проверяет доступность бота для playlist actions.
+ * @param {import('socket.io').Socket} socket Клиент для подтверждения результата.
+ * @param {object} auth Фасад получения подтверждённого actor.
+ * @param {object} scheduler Scheduler-операция с серверной проверкой прав.
+ * @param {object} bot Фасад состояния бота; для hard delete готовность не требуется.
+ * @param {Function} limit Ограничитель частоты операций.
+ * @param {string} action Имя метода scheduler.
+ * @param {object} input Данные операции клиента.
+ * @param {Function} acknowledge Callback Socket.IO ack.
+ * @returns {Promise<void>} Завершается после отправки ack-результата.
+ */
 async function runWrite(socket, auth, scheduler, bot, limit, action, input, acknowledge) {
   try {
     checkWriteLimit(limit);
-    checkBotReady(bot);
+    if (action !== 'deletePast') checkBotReady(bot);
     const actor = getActor(auth, socket.id);
     log.trace({ socketId: socket.id, action, actor, raw: { input, actor } }, 'Начата операция записи');
     const event = await scheduler[action](actor, input);

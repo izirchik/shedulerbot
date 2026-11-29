@@ -229,6 +229,7 @@ async function executeTick(runtime, store, bot, config, onChange, now) {
     runtime.retryEventId = null;
     runtime.retryNotBeforeAt = 0;
   }
+  notifyOne(onChange, event);
   log.debug({ eventId: event.id, attempts: event.attempts }, 'Событие получено через claim');
   if (log.isLevelEnabled('trace')) {
     log.trace({ raw: event }, 'Полные данные события, полученного через claim');
@@ -253,6 +254,10 @@ async function processEvent(runtime, store, bot, config, onChange, now, event) {
   try {
     await dispatchEvent(bot, event);
     const completed = await store.markCompleted(event.id);
+    if (!completed) {
+      log.warn({ eventId: event.id }, 'Внешнее действие завершилось после удаления или изменения события; результат не сохранён');
+      return;
+    }
     notifyOne(onChange, completed);
     log.info({ eventId: event.id, status: completed?.status }, 'Событие выполнено');
   } catch (err) {
@@ -328,22 +333,59 @@ async function handleExecutionError(runtime, store, config, onChange, now, event
   }, 'Определён исход ошибки выполнения');
 
   if (canRetry) {
-    const requeued = await store.requeueEvent(event.id, err.message);
-    notifyOne(onChange, requeued);
-    runtime.retryEventId = event.id;
-    runtime.retryNotBeforeAt = now().getTime() + config.schedulerRetryDelayMs;
-    log.warn({
-      eventId: event.id,
-      attempts: event.attempts,
-      error: short(err.message),
-    }, 'Событие возвращено в очередь');
+    await requeueAfterSafeError(runtime, store, onChange, now, config, event, err);
     return;
   }
 
+  await saveExecutionFailure(store, onChange, event, err);
+}
+
+/**
+ * Возвращает событие в очередь только если его удаление не произошло во время внешнего вызова.
+ * @param {object} runtime Состояние безопасного повтора.
+ * @param {object} store RAM-хранилище и переходы статусов.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {object} config Настройки задержки безопасного повтора.
+ * @param {object} event Выполнявшееся событие.
+ * @param {Error} err Подтверждённо безопасная ошибка внешнего вызова.
+ * @returns {Promise<void>} Завершается после обновления очереди или предупреждения об удалённой записи.
+ * @throws {Error} Передаёт ошибку записи безопасного повтора.
+ */
+async function requeueAfterSafeError(runtime, store, onChange, now, config, event, err) {
+  const requeued = await store.requeueEvent(event.id, err.message);
+  if (!requeued) {
+    log.warn({ eventId: event.id }, 'Ошибка выполнения получена после удаления или изменения события; повтор не запланирован');
+    return;
+  }
+  notifyOne(onChange, requeued);
+  runtime.retryEventId = event.id;
+  runtime.retryNotBeforeAt = now().getTime() + config.schedulerRetryDelayMs;
+  log.warn({
+    eventId: event.id,
+    attempts: event.attempts,
+    error: short(err.message),
+  }, 'Событие возвращено в очередь');
+}
+
+/**
+ * Сохраняет ошибочный исход и отмечает внешнюю неопределённость только для существующей записи.
+ * @param {object} store RAM-хранилище и переходы статусов.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {object} event Выполнявшееся событие.
+ * @param {Error} err Ошибка выполнения внешнего действия.
+ * @returns {Promise<void>} Завершается после сохранения failed или предупреждения об удалённой записи.
+ * @throws {Error} Передаёт ошибку сохранения неуспешного перехода.
+ */
+async function saveExecutionFailure(store, onChange, event, err) {
   const errorMessage = err?.externalEffectStarted && !err?.effectRejected
     ? `Результат действия в CyTube неизвестен; автоматический повтор запрещён: ${err.message}`
     : err.message;
   const failed = await store.markFailed(event.id, errorMessage);
+  if (!failed) {
+    log.warn({ eventId: event.id }, 'Ошибка выполнения не сохранена: событие уже удалено или изменено');
+    return;
+  }
   notifyOne(onChange, failed);
   log.error({
     eventId: event.id,

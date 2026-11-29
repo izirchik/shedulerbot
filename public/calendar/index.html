@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Календарь расписания</title>
   <link rel="stylesheet" href="/calendar/style.css">
+  <link rel="stylesheet" href="/calendar/vibey.css">
 </head>
 <body>
   <main>
@@ -16,6 +17,7 @@
       <div class="toolbar-actions">
         <span id="timezone-label"></span>
         <label class="mine-filter"><input id="mine-only" type="checkbox"> Мои события</label>
+        <button id="authorize-calendar" type="button">Подтвердить права</button>
         <button id="create-event" type="button">Добавить событие</button>
       </div>
     </header>
@@ -60,15 +62,15 @@
       </section>
       <div class="time-fields">
         <label>Начало
-          <input id="event-start" name="start_at" type="datetime-local" step="900" required>
+          <input id="event-start" name="start_at" type="datetime-local" step="60" required>
         </label>
         <label>Окончание
-          <input id="event-end" name="end_at" type="datetime-local" step="900" required>
+          <input id="event-end" name="end_at" type="datetime-local" step="60" required>
         </label>
       </div>
       <p id="event-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button id="cancel-event" class="danger-button" type="button" hidden>Отменить событие</button>
+        <button id="event-action" class="danger-button" type="button" hidden></button>
         <span class="action-spacer"></span>
         <button id="close-dialog" type="button" class="secondary-button">Закрыть</button>
         <button id="save-event" type="submit">Сохранить</button>
@@ -82,6 +84,7 @@
   <script src="/vendor/fullcalendar/daygrid/index.global.min.js"></script>
   <script src="/vendor/fullcalendar/timegrid/index.global.min.js"></script>
   <script src="/vendor/fullcalendar/list/index.global.min.js"></script>
+  <script src="/vendor/fullcalendar/core/locales-all.global.min.js"></script>
   <script src="/calendar/app.js"></script>
 </body>
 </html>

@@ -15,7 +15,7 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 function loadConfig() {
   const raw = readEnv();
   validateLoggingOptions(raw);
-  validateAdminPathSecret(raw);
+  validateAdminCredentials(raw);
   log.trace({
     port: raw.port,
     publicBaseUrl: raw.publicBaseUrl,
@@ -49,7 +49,8 @@ function readEnv() {
     cytubeOrigin:          process.env.CYTUBE_ORIGIN || process.env.CYTUBE_HOST || '',
     cytubeSocketUrl:       process.env.CYTUBE_SOCKET_URL || '',
 
-    adminPathSecret:       (process.env.ADMIN_PATH_SECRET || '').trim(),
+    adminUser:             process.env.ADMIN_USER || '',
+    adminPassword:         process.env.ADMIN_PASSWORD || '',
 
     // Задержка безопасного повтора в мс; 2000 мс сохраняют прежний интервал между попытками.
     schedulerRetryDelayMs: parseInt(
@@ -68,15 +69,27 @@ function readEnv() {
 }
 
 /**
- * Проверяет URL-safe формат секрета админки без ограничения длины.
+ * Проверяет парную конфигурацию HTTP Basic и исключает небезопасные значения.
  * @param {object} raw Нормализованные значения конфигурации.
- * @returns {void} Ничего не возвращает при допустимом или пустом секрете.
+ * @returns {void} Ничего не возвращает при отключённой или допустимой Basic auth.
  */
-function validateAdminPathSecret(raw) {
-  if (!raw.adminPathSecret) return;
-  if (/^[A-Za-z0-9_-]+$/.test(raw.adminPathSecret)) return;
-  log.error({ variable: 'ADMIN_PATH_SECRET' }, 'ADMIN_PATH_SECRET должен содержать только URL-safe символы [A-Za-z0-9_-]');
-  process.exit(1);
+function validateAdminCredentials(raw) {
+  const hasAdminUser = raw.adminUser.length > 0;
+  const hasAdminPassword = raw.adminPassword.length > 0;
+  if (!hasAdminUser && !hasAdminPassword) return;
+
+  const hasInvalidUsername = !raw.adminUser.trim() || /[:\u0000-\u001f\u007f]/.test(raw.adminUser);
+  const hasInvalidPassword = !raw.adminPassword.trim()
+    || /[\u0000-\u001f\u007f]/.test(raw.adminPassword);
+  if (!hasAdminUser || !hasAdminPassword || hasInvalidUsername || hasInvalidPassword) {
+    log.error({ variables: ['ADMIN_USER', 'ADMIN_PASSWORD'] }, 'Для Basic auth нужны непустые допустимые ADMIN_USER и ADMIN_PASSWORD');
+    process.exit(1);
+  }
+
+  if (raw.nodeEnv === 'production' && !/^https:\/\//i.test(raw.publicBaseUrl)) {
+    log.error({ variable: 'PUBLIC_BASE_URL' }, 'HTTP Basic в production требует HTTPS в PUBLIC_BASE_URL');
+    process.exit(1);
+  }
 }
 
 /**

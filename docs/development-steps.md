@@ -122,8 +122,10 @@ git remote set-url origin https://github.com/nsected/shedulerbot.git
 * `frame-ancestors`, цвета по статусам, «мои события», индикатор состояния бота и подпись часового пояса.
 * `public/admin/`: вкладки «Статус», «Комната», «События», «Логи», редактируемый календарь, отмена/повтор failed-медиа и переподключение бота;
 * административный `/status` не пингует PostgreSQL и читает cached telemetry со статусами `not_checked/checking/ready/error`, временем и причиной реального обращения; SQL выполняется только при startup/schema, leader lock, реальном CRUD расписания и переходах scheduler;
-* admin-маршруты доступны только по `/admin/<ADMIN_PATH_SECRET>`. Формат остаётся URL-safe: `[A-Za-z0-9_-]+`, нижняя и верхняя границы длины сняты. Переменная не задана или пуста — маршруты не монтируются. HTTP-логгер скрывает сегмент `/admin/<...>` и активный секрет также при `DEBUG` и `TRACE`; изменяющие admin-запросы требуют same-origin и специальный заголовок.
-* CSS/JS админки отдаются с `/admin-assets/admin.css` и `/admin-assets/admin.js`; iframe календаря использует секретный путь `/admin/<ADMIN_PATH_SECRET>/calendar`.
+* Admin-маршруты доступны по `/admin`, `/admin/calendar` и `/admin/api/...` при наличии `ADMIN_USER` и `ADMIN_PASSWORD`. Basic auth защищает dashboard, calendar iframe, CSS/JS и API; в production обязателен HTTPS. HTTP-логгер маскирует `Authorization` даже при `DEBUG`/`TRACE`.
+* Basic actor имеет полный admin-доступ без CyTube PM/rank/`playlistdelete`; обычный room calendar продолжает использовать прежние PM-права. Изменяющие admin API-запросы требуют same-origin, JSON и `X-Admin-Action: 1`.
+* CSS/JS админки доступны по `/admin-assets/admin.css` и `/admin-assets/admin.js`; iframe календаря использует `/admin/calendar`.
+* Браузер обычно кэширует HTTP Basic credentials для сайта и realm; отдельного logout нет. После смены пароля может потребоваться private session или перезапуск браузера.
 * `readme.md`: настройка Supabase Session pooler, аккаунта и прав бота, Channel JS, локального запуска/Render и известных ограничений.
 
 **Готово, когда:**
@@ -132,8 +134,8 @@ git remote set-url origin https://github.com/nsected/shedulerbot.git
 * создание, правка, перенос, resize и отмена работают для медиа-событий; форма показывает переключатель команды, но выбор недоступен до реализации этапа 7;
 * XSS в названии, запросе и ссылке не исполняется;
 * мост не отправляет ничего, кроме `AUTH:<32 hex>` боту, и игнорирует чужие `origin`.
-* админский календарь редактирует события; разделы состояния, комнаты, событий и логов доступны по секретной ссылке;
-* без `ADMIN_PATH_SECRET` `/admin` и admin API недоступны; изменение секрета меняет URL, секрет не попадает в диагностические логи.
+* админский календарь редактирует события; разделы состояния, комнаты, событий и логов доступны после HTTP Basic авторизации;
+* без `ADMIN_USER` и `ADMIN_PASSWORD` admin routes недоступны; частично заданная Basic-пара завершает запуск конфигурационной ошибкой.
 
 ---
 

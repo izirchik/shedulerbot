@@ -47,17 +47,7 @@ function createScheduler({
   const adminApi = createAdminApi(state, engine, notifyChange, now);
   log.info({ safeRetryDelayMs: config.schedulerRetryDelayMs }, 'Фасад планировщика создан');
 
-  /**
-   * Запускает движок только после загрузки RAM-календаря.
-   * @returns {void} Ничего не возвращает.
-   * @throws {Error} Бросает ошибку, если scheduler.initialize() ещё не завершился.
-   */
-  function start() {
-    if (!state.isInitialized()) {
-      throw new Error('Нельзя запустить планировщик до загрузки RAM-состояния');
-    }
-    engine.start();
-  }
+  const start = createStart(state, engine);
 
   /**
    * Создаёт событие и перепланирует ближайший таймер после подтверждённой записи.
@@ -98,6 +88,8 @@ function createScheduler({
     return notifyCancelledEvent(notifyChange, event);
   }
 
+  const deletePast = createDeletePast(events, engine, notifyChange);
+
   return {
     /**
      * Загружает начальное RAM-состояние из PostgreSQL.
@@ -128,6 +120,7 @@ function createScheduler({
     create,
     update,
     cancel,
+    deletePast,
     ...adminApi,
     /**
      * Возвращает текущий календарь.
@@ -140,6 +133,38 @@ function createScheduler({
      * @returns {number} Число зарегистрированных подписчиков после добавления.
      */
     onChange: (listener) => changeListeners.push(listener),
+  };
+}
+
+/**
+ * Создаёт запуск движка, запрещённый до загрузки RAM-календаря.
+ * @param {object} state RAM-состояние расписания.
+ * @param {object} engine Движок расписания.
+ * @returns {() => void} Функция запуска планировщика.
+ * @throws {Error} При вызове до завершения scheduler.initialize().
+ */
+function createStart(state, engine) {
+  return function start() {
+    if (!state.isInitialized()) {
+      throw new Error('Нельзя запустить планировщик до загрузки RAM-состояния');
+    }
+    engine.start();
+  };
+}
+
+/**
+ * Удаляет событие, статус которого отличается от scheduled, и синхронизирует расписание.
+ * @param {object} events Валидатор операций событий календаря.
+ * @param {object} engine Движок для пересчёта ближайшего таймера.
+ * @param {Function} notifyChange Рассылает подтверждённые изменения календаря.
+ * @returns {(actor: object, input: {id: string}) => Promise<object>} Защищённая admin-операция удаления.
+ */
+function createDeletePast(events, engine, notifyChange) {
+  return async function deletePast(actor, input) {
+    const event = await events.deletePast(actor, input);
+    engine.reschedule();
+    notifyChange('remove', event);
+    return event;
   };
 }
 
@@ -235,14 +260,14 @@ function notifySavedEvent(notifyChange, event) {
 }
 
 /**
- * Уведомляет подписчиков об отмене и возвращает событие вызывающему коду.
+ * Уведомляет подписчиков о сохранённой отмене и оставляет событие в календаре.
  * @param {Function} notifyChange Функция рассылки изменений календаря.
  * @param {object} event Отменённое событие.
  * @returns {object} Отменённое событие.
  * @throws {Error} Передаёт ошибку подписчика после сохранения отмены.
  */
 function notifyCancelledEvent(notifyChange, event) {
-  notifyChange('remove', event);
+  notifyChange('upsert', event);
   return event;
 }
 

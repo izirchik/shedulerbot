@@ -1,10 +1,9 @@
 // public/admin/admin.js — отображение состояния сервисов и административные действия.
-// Общается только с API относительного секретного URL; значения сервера выводит через textContent.
+// Общается с Basic-защищённым admin API; значения сервера выводит через textContent.
 
 // Интервал обновления статуса и событий — 15 секунд для умеренной нагрузки на административную страницу.
 const ADMIN_REFRESH_INTERVAL_MS = 15_000;
-const adminBasePath = window.location.pathname.replace(/\/+$/, '');
-const adminApiBase = `${adminBasePath}/api`;
+const adminApiBase = '/admin/api';
 let currentEvents = [];
 
 /**
@@ -12,7 +11,7 @@ let currentEvents = [];
  * @returns {void} Запускает начальное обновление и последующие refresh.
  */
 function initializeAdminPage() {
-  document.querySelector('#admin-calendar-frame').src = `${adminBasePath}/calendar`;
+  document.querySelector('#admin-calendar-frame').src = '/admin/calendar';
   for (const button of document.querySelectorAll('[data-tab]')) {
     button.addEventListener('click', () => showAdminTab(button.dataset.tab));
   }
@@ -50,7 +49,7 @@ async function refreshAdminPage() {
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
     renderAdminEvents();
-    document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString()}`;
+    document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
       .map((entry) => JSON.stringify(entry))
       .join('\n');
@@ -76,7 +75,9 @@ async function fetchAdminApi(resource, options = {}) {
       ...options.headers,
     },
   });
-  const result = await response.json();
+  const result = response.headers.get('content-type')?.includes('application/json')
+    ? await response.json()
+    : {};
   if (!response.ok) throw new Error(result.error?.message || `HTTP ${response.status}`);
   return result;
 }
@@ -89,30 +90,22 @@ async function fetchAdminApi(resource, options = {}) {
 function renderAdminStatus(status) {
   const details = document.querySelector('#status-details');
   details.replaceChildren();
-  const databaseStatus = {
-    not_checked: 'не проверялось',
-    checking: 'проверяется',
-    ready: 'здоровый',
-    error: 'ошибка',
-  }[status.database?.status] || 'неизвестно';
-  const lastAccess = status.database?.lastAccessAt
-    ? new Date(status.database.lastAccessAt).toLocaleString()
-    : 'ещё не было';
-  const lastReason = formatDatabaseReason(status.database?.lastReason);
-  const postgresqlValue = status.database?.lastAccessAt
-    ? `${databaseStatus} — ${lastReason} — ${lastAccess}`
-    : databaseStatus;
+  const database = status.database || {};
+  const databaseStatus = getDatabaseStatusLabel(database.status);
+  const databaseStatusCard = createDatabaseStatusCard(
+    databaseStatus.label,
+    databaseStatus.className,
+    database,
+  );
+  details.append(databaseStatusCard);
+
   const values = [
-    ['PostgreSQL', postgresqlValue],
-    ['Последнее обращение к БД', lastAccess],
-    ['Причина обращения к БД', lastReason],
-    ['Ошибка последнего обращения', status.database?.errorSummary || 'нет'],
     ['Бот подключён', status.bot?.connected ? 'да' : 'нет'],
     ['Реестр комнаты', status.bot?.online ? 'свежий' : 'не готов'],
     ['Ранг бота', status.bot?.self?.rank ?? 'неизвестен'],
     ['Плейлист заблокирован', status.bot?.playlistLocked ? 'да' : 'нет'],
     ['Планировщик', status.scheduler?.running ? 'работает' : 'остановлен'],
-    ['Время сервера', new Date(status.serverTime).toLocaleString()],
+    ['Время сервера', new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })],
     ['Время работы', `${status.uptimeSeconds} с`],
   ];
   for (const [label, value] of values) {
@@ -126,6 +119,69 @@ function renderAdminStatus(status) {
     details.append(card);
   }
   renderRoom(status.room);
+}
+
+/**
+ * Преобразует состояние кэша базы в подпись и цвет метки.
+ * @param {string | undefined} status Состояние последнего реального обращения к БД.
+ * @returns {{label: string, className: string}} Текст и CSS-класс статуса.
+ */
+function getDatabaseStatusLabel(status) {
+  const labels = {
+    not_checked: { label: 'не проверялось', className: 'status-badge--neutral' },
+    checking: { label: 'проверяется', className: 'status-badge--pending' },
+    ready: { label: 'здоровый', className: 'status-badge--healthy' },
+    error: { label: 'ошибка', className: 'status-badge--error' },
+  };
+  return labels[status] || { label: 'неизвестно', className: 'status-badge--neutral' };
+}
+
+/**
+ * Создаёт карточку PostgreSQL с одной текстовой меткой статуса.
+ * @param {string} label Текст статуса БД.
+ * @param {string} statusClass Класс цветового оформления статуса.
+ * @param {object} database Кэшированная телеметрия PostgreSQL из admin API.
+ * @returns {HTMLDivElement} Карточка PostgreSQL со статусом и последним обращением.
+ */
+function createDatabaseStatusCard(label, statusClass, database) {
+  const card = document.createElement('div');
+  card.className = 'status-card status-card--postgresql';
+  const term = document.createElement('dt');
+  term.className = 'status-card__title';
+  term.textContent = 'PostgreSQL';
+  const description = document.createElement('dd');
+  description.className = 'status-card__value';
+  const badge = document.createElement('span');
+  badge.className = `status-badge ${statusClass}`;
+  badge.textContent = label;
+  description.append(badge);
+  const accessTerm = document.createElement('dt');
+  accessTerm.className = 'status-card__access-label';
+  accessTerm.textContent = 'Последнее обращение к БД';
+  const accessDescription = document.createElement('dd');
+  accessDescription.className = 'status-card__access-value';
+  accessDescription.textContent = formatDatabaseAccess(database);
+  card.append(term, description, accessTerm, accessDescription);
+  return card;
+}
+
+/**
+ * Формирует строку последнего обращения без SQL и параметров запроса.
+ * @param {object} database Кэшированная телеметрия PostgreSQL из admin API.
+ * @returns {string} Причина, локальное время и итог операции либо состояние отсутствия обращения.
+ */
+function formatDatabaseAccess(database) {
+  if (!database.lastAccessAt) return 'Обращений к БД ещё не было';
+
+  const reason = formatDatabaseReason(database.lastReason);
+  const lastAccess = new Date(database.lastAccessAt).toLocaleString('ru-RU', { hour12: false });
+  let result = 'выполняется';
+  if (database.status === 'ready') {
+    result = 'OK';
+  } else if (database.status === 'error') {
+    result = `ошибка: ${database.errorSummary || 'Ошибка PostgreSQL'}`;
+  }
+  return `${reason} — ${lastAccess} - ${result}`;
 }
 
 /**
@@ -201,7 +257,7 @@ function renderAdminEvents() {
  */
 function createEventRow(event) {
   const row = document.createElement('tr');
-  const start = createTextCell(new Date(event.start_at).toLocaleString());
+  const start = createTextCell(new Date(event.start_at).toLocaleString('ru-RU', { hour12: false }));
   const title = createTextCell(event.title);
   const creator = createTextCell(event.created_by);
   const kind = createTextCell(event.kind);
@@ -213,6 +269,9 @@ function createEventRow(event) {
   }
   if (event.status === 'failed' && event.kind === 'media') {
     actions.append(createActionButton('Повторить', '', () => void retryEvent(event)));
+  }
+  if (event.status !== 'scheduled') {
+    actions.append(createActionButton('Удалить', 'danger-action', () => void deleteEvent(event)));
   }
   if (!actions.childElementCount) actions.textContent = '—';
   row.append(start, title, creator, kind, status, actions);
@@ -273,16 +332,30 @@ async function retryEvent(event) {
 }
 
 /**
+ * Удаляет несcheduled-событие с предупреждением об уже начавшемся processing.
+ * @param {object} event Удаляемое событие.
+ * @returns {Promise<void>} Завершается после ответа API и обновления таблицы.
+ */
+async function deleteEvent(event) {
+  const processingWarning = event.status === 'processing'
+    ? '\n\nВыполнение уже началось, удаление не гарантирует отмену действия в CyTube.'
+    : '';
+  if (!window.confirm(`Удалить событие «${event.title}» без возможности восстановления?${processingWarning}`)) return;
+  await runEventAction(`/events/${encodeURIComponent(event.id)}`, {}, 'DELETE');
+}
+
+/**
  * Выполняет администраторское действие над событием и обновляет таблицу.
  * @param {string} resource Путь действия.
  * @param {object} body JSON-поля действия.
+ * @param {string} [method='POST'] HTTP-метод административной операции.
  * @returns {Promise<void>} Завершается после обновления состояния.
  */
-async function runEventAction(resource, body) {
+async function runEventAction(resource, body, method = 'POST') {
   const error = document.querySelector('#admin-event-error');
   error.hidden = true;
   try {
-    await fetchAdminApi(resource, { method: 'POST', body: JSON.stringify(body) });
+    await fetchAdminApi(resource, { method, body: JSON.stringify(body) });
     await refreshAdminPage();
   } catch (actionError) {
     error.textContent = actionError.message;

@@ -16,8 +16,8 @@ function createAuth({ directory, now = () => Date.now() }) {
 
   return {
     requestChallenge: (socketId) => requestChallenge(challenges, socketId, now),
-    handleProof: (text, username) => handleProof(challenges, grants, directory, text, username, now),
-    getActor: (socketId) => getActor(grants, directory, socketId),
+    handleProof: (text, username) => handleProof(challenges, grants, directory, permissions, text, username, now),
+    getActor: (socketId) => getActor(grants, directory, permissions, socketId),
     forgetSocket: (socketId) => forgetSocket(challenges, grants, socketId),
     can: permissions.can,
   };
@@ -31,7 +31,18 @@ function requestChallenge(challenges, socketId, now) {
   return code;
 }
 
-function handleProof(challenges, grants, directory, text, username, now) {
+/**
+ * Проверяет PM challenge и возвращает actor с capability для показа админских действий.
+ * @param {Map<string, {socketId: string, expiresAt: number}>} challenges Одноразовые challenge сокетов.
+ * @param {Map<string, string>} grants Подтверждённые имена пользователей по socket id.
+ * @param {object} directory Реестр пользователей и актуальных прав комнаты.
+ * @param {object} permissions Фасад проверки разрешения playlistdelete.
+ * @param {string} text Текст PM-подтверждения.
+ * @param {string} username Имя отправителя PM.
+ * @param {() => number} now Источник текущего времени в epoch миллисекундах.
+ * @returns {object} Результат проверки с actor либо безопасным кодом отказа.
+ */
+function handleProof(challenges, grants, directory, permissions, text, username, now) {
   log.trace({ username, raw: { text, username } }, 'Получено подтверждение личности');
   const code = parseChallenge(text);
   if (!code) {
@@ -65,10 +76,18 @@ function handleProof(challenges, grants, directory, text, username, now) {
 
   grants.set(challenge.socketId, user.name);
   log.info({ socketId: challenge.socketId, username: user.name, rank: user.rank }, 'Пользователь подтвердил личность');
-  return { ok: true, socketId: challenge.socketId, actor: { username: user.name, rank: user.rank } };
+  return { ok: true, socketId: challenge.socketId, actor: createActor(user, permissions) };
 }
 
-function getActor(grants, directory, socketId) {
+/**
+ * Возвращает текущий подтверждённый actor и пересчитывает его UI capability.
+ * @param {Map<string, string>} grants Подтверждённые имена пользователей по socket id.
+ * @param {object} directory Реестр пользователей и актуальных прав комнаты.
+ * @param {object} permissions Фасад проверки разрешения playlistdelete.
+ * @param {string} socketId Идентификатор подключённого клиента.
+ * @returns {object | null} Actor из текущего реестра либо null без действующего grant.
+ */
+function getActor(grants, directory, permissions, socketId) {
   const username = grants.get(socketId);
   if (!username || !directory.isFresh()) {
     log.trace({ socketId, hasGrant: Boolean(username), registryFresh: directory.isFresh() }, 'Нет действующего grant для сокета');
@@ -82,7 +101,19 @@ function getActor(grants, directory, socketId) {
   }
 
   log.debug({ socketId, username: user.name, rank: user.rank }, 'Получен actor для сокета');
-  return { username: user.name, rank: user.rank };
+  return createActor(user, permissions);
+}
+
+/**
+ * Создаёт проверенную личность и вычисляет право на удаление незапланированных событий.
+ * @param {object} user Пользователь из актуального реестра CyTube.
+ * @param {object} permissions Фасад проверки прав комнаты.
+ * @returns {{username: string, rank: number, canDeleteNonScheduledEvents: boolean}} Личность и UI-подсказка о праве удаления.
+ */
+function createActor(user, permissions) {
+  const actor = { username: user.name, rank: user.rank };
+  const verdict = permissions.can(actor, 'deletePast', {});
+  return { ...actor, canDeleteNonScheduledEvents: verdict.ok };
 }
 
 function forgetSocket(challenges, grants, socketId) {

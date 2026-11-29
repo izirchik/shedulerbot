@@ -157,15 +157,29 @@ function completeDatabaseAccess(telemetry, sequence, reason, error) {
 }
 
 /**
- * Формирует безопасную краткую сводку ошибки PostgreSQL без параметров и сырого объекта.
- * @param {Error & {code?: string, detail?: string, constraint?: string}} error Ошибка драйрвера PostgreSQL.
- * @returns {string} Краткое описание ошибки.
+ * Классифицирует ошибку по SQLSTATE, не раскрывая сообщения с данными запроса.
+ * @param {Error & {code?: string}} error Ошибка драйвера PostgreSQL или транспорта.
+ * @returns {string} Безопасное описание категории ошибки.
  */
 function summarizeDatabaseError(error) {
-  const code = typeof error.code === 'string' ? `${error.code}: ` : '';
-  const detail = typeof error.detail === 'string' ? error.detail
-    : typeof error.message === 'string' ? error.message : 'Ошибка PostgreSQL';
-  return `${code}${detail}`.slice(0, 300);
+  const code = typeof error.code === 'string' && /^[0-9A-Z]{5}$/.test(error.code)
+    ? error.code
+    : null;
+  const categories = {
+    '08': 'Ошибка соединения с PostgreSQL',
+    '22': 'Некорректные данные для PostgreSQL',
+    '23': 'Нарушено ограничение PostgreSQL',
+    '28': 'Ошибка аутентификации PostgreSQL',
+    '40': 'Транзакция PostgreSQL отменена',
+    '42': 'Ошибка SQL или прав доступа PostgreSQL',
+    '53': 'Недостаточно ресурсов PostgreSQL',
+    '55': 'Недопустимое состояние объекта PostgreSQL',
+    '57': 'Операция PostgreSQL прервана',
+    '58': 'Системная ошибка PostgreSQL',
+    'XX': 'Внутренняя ошибка PostgreSQL',
+  };
+  if (!code) return 'Ошибка обращения к PostgreSQL';
+  return `${categories[code.slice(0, 2)] || 'Ошибка PostgreSQL'} (код ${code})`;
 }
 
 /**
@@ -416,6 +430,13 @@ function buildAdminQueries(pool) {
      * @throws {Error} Если SQL-операция повтора не выполнена.
      */
     retryFailedEvent: (id, version, startAt, endAt) => retryFailedEvent(pool, id, version, startAt, endAt),
+    /**
+     * Удаляет запись окончательно только после наступления времени её начала.
+     * @param {string} id Идентификатор события.
+     * @returns {Promise<object | null>} Удалённое событие либо null, если оно отсутствует или ещё не началось.
+     * @throws {Error} Если SQL-операция удаления не выполнена.
+     */
+    deletePastEvent: (id) => deletePastEvent(pool, id),
   };
 }
 
@@ -479,6 +500,20 @@ async function cancelEvent(pool, id, version) {
   const sql = `UPDATE scheduled_events SET status = 'cancelled', version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
   return (await queryWithTrace(pool, sql, [id, version], 'cancel event')).rows[0] || null;
+}
+
+/**
+ * Удаляет событие только если оно уже не имеет статус scheduled.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} id Идентификатор события.
+ * @returns {Promise<object | null>} Удалённая запись или null, если она отсутствует или ещё scheduled.
+ * @throws {Error} Если DELETE-запрос завершился ошибкой.
+ */
+async function deletePastEvent(pool, id) {
+  const sql = `DELETE FROM scheduled_events
+    WHERE id = $1 AND status <> 'scheduled'
+    RETURNING *;`;
+  return (await queryWithTrace(pool, sql, [id], 'delete non-scheduled event')).rows[0] || null;
 }
 
 /**

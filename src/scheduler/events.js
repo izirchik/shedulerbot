@@ -12,6 +12,7 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     create: (actor, input) => createEvent(db, can, config, now, actor, input),
     update: (actor, input) => updateEvent(db, can, config, now, actor, input),
     cancel: (actor, input) => cancelEvent(db, can, actor, input),
+    deletePast: (actor, input) => deletePastEvent(db, can, actor, input),
     list: () => db.listCalendarEvents(),
     listAdmin: () => db.listAdminEvents(),
   };
@@ -51,6 +52,36 @@ async function cancelEvent(db, can, actor, input) {
   if (!cancelled) throw fail('conflict', 'Событие было изменено другим пользователем');
   log.info({ eventId: cancelled.id, version: cancelled.version }, 'Событие отменено');
   return cancelled;
+}
+
+/**
+ * Удаляет запись окончательно для подтверждённого администратора, если событие уже не scheduled.
+ * @param {object} db Интерфейс RAM/БД для поиска и удаления события.
+ * @param {Function} can Проверяет существующую авторизацию и право playlistdelete.
+ * @param {object} actor Подтверждённая личность из Socket.IO или внутренний admin actor.
+ * @param {{id: string}} input Идентификатор удаляемого события.
+ * @returns {Promise<object>} Удалённая запись для broadcast другим клиентам.
+ * @throws {Error} Бросает fail('invalid', ...), fail('not_found', ...), fail('locked', ...) или fail('conflict', ...).
+ */
+async function deletePastEvent(db, can, actor, input) {
+  checkPermission(can, actor, 'deletePast');
+  if (typeof input?.id !== 'string' || input.id.length === 0) {
+    throw fail('invalid', 'Нужен id события', { field: 'id', rule: 'id должен быть непустой строкой' });
+  }
+
+  const existing = await db.findEvent(input.id);
+  if (!existing) throw fail('not_found', 'Событие не найдено', { eventId: input.id });
+  if (existing.status === 'scheduled') {
+    throw fail('locked', 'Запланированное событие нельзя удалить; сначала отмените его', {
+      eventId: existing.id,
+      status: existing.status,
+    });
+  }
+
+  const deleted = await db.deletePastEvent(existing.id);
+  if (!deleted) throw fail('conflict', 'Событие изменилось или уже удалено');
+  log.info({ eventId: deleted.id, deletedStatus: deleted.status }, 'Событие удалено администратором');
+  return deleted;
 }
 
 async function findEditableEvent(db, input) {
@@ -127,7 +158,7 @@ async function checkUpcomingLimit(db, config, username) {
   if (count >= config.maxUpcomingPerUser) throw fail('limit_exceeded', 'Достигнут лимит будущих событий', { username, count, limit: config.maxUpcomingPerUser, rule: 'количество будущих событий меньше MAX_UPCOMING_PER_USER' });
 }
 
-function checkPermission(can, actor, action, event) {
+function checkPermission(can, actor, action, event = null) {
   const verdict = can(actor, action, event);
   log.trace({ actor, action, verdict, raw: { actor, action, event } }, 'Проверены права на изменение расписания');
   if (!verdict.ok) throw fail(verdict.code, verdict.message);

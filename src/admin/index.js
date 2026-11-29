@@ -1,5 +1,5 @@
-// src/admin/index.js — HTTP API административного интерфейса по секретному пути.
-// Общается с фасадами bot, scheduler и db; не читает process.env и не раскрывает секрет пути.
+// src/admin/index.js — HTTP API административного интерфейса под HTTP Basic.
+// Общается с фасадами bot, scheduler и db; не читает process.env и не проверяет credentials.
 
 import express from 'express';
 import { createLogger, getRecentLogs } from '../logger.js';
@@ -15,7 +15,7 @@ const ADMIN_ACTOR = Object.freeze({ username: 'admin', rank: 0, isAdmin: true })
 function createAdminRouter({ config, bot, scheduler, db }) {
   const router = express.Router();
   attachStatusRoutes(router, bot, scheduler, db);
-  attachEventRoutes(router, config, bot, scheduler);
+  attachEventRoutes(router, config, scheduler);
   attachBotRoutes(router, config, bot);
   router.use(reportAdminError);
   return router;
@@ -70,9 +70,8 @@ function attachStatusRoutes(router, bot, scheduler, db) {
  * @param {object} scheduler Фасад планировщика.
  * @returns {void} Регистрирует CRUD-маршруты.
  */
-function attachEventRoutes(router, config, bot, scheduler) {
-  const requireOnlineBot = requireAdminBotReady(bot);
-  router.post('/events', requireAdminMutation(config), requireOnlineBot, asyncRoute(
+function attachEventRoutes(router, config, scheduler) {
+  router.post('/events', requireAdminMutation(config), asyncRoute(
     /**
      * Создаёт событие календаря от имени администратора.
      * @param {import('express').Request} request HTTP-запрос с данными события.
@@ -85,7 +84,7 @@ function attachEventRoutes(router, config, bot, scheduler) {
     },
   ));
 
-  router.put('/events/:id', requireAdminMutation(config), requireOnlineBot, asyncRoute(
+  router.put('/events/:id', requireAdminMutation(config), asyncRoute(
     /**
      * Изменяет событие календаря от имени администратора с проверкой версии.
      * @param {import('express').Request} request HTTP-запрос с id, version и полями события.
@@ -98,7 +97,7 @@ function attachEventRoutes(router, config, bot, scheduler) {
     },
   ));
 
-  router.post('/events/:id/cancel', requireAdminMutation(config), requireOnlineBot, asyncRoute(
+  router.post('/events/:id/cancel', requireAdminMutation(config), asyncRoute(
     /**
      * Отменяет запланированное событие от имени администратора.
      * @param {import('express').Request} request HTTP-запрос с версией события.
@@ -114,7 +113,7 @@ function attachEventRoutes(router, config, bot, scheduler) {
     },
   ));
 
-  router.post('/events/:id/retry', requireAdminMutation(config), requireOnlineBot, asyncRoute(
+  router.post('/events/:id/retry', requireAdminMutation(config), asyncRoute(
     /**
      * Повторно планирует завершившееся ошибкой медиа-событие.
      * @param {import('express').Request} request HTTP-запрос с версией события.
@@ -129,21 +128,19 @@ function attachEventRoutes(router, config, bot, scheduler) {
       response.json({ event });
     },
   ));
-}
 
-/**
- * Блокирует административные изменения расписания при неподготовленном CyTube-боте.
- * @param {object} bot Фасад CyTube-бота.
- * @returns {import('express').RequestHandler} Middleware доступности записи.
- */
-function requireAdminBotReady(bot) {
-  return (_request, response, next) => {
-    if (bot.isReady()) {
-      next();
-      return;
-    }
-    response.status(503).json({ error: { code: 'bot_offline', message: 'Бот не готов к изменению расписания' } });
-  };
+  router.delete('/events/:id', requireAdminMutation(config), asyncRoute(
+    /**
+     * Удаляет любое несcheduled-событие от имени HTTP Basic администратора.
+     * @param {import('express').Request} request HTTP-запрос с id события.
+     * @param {import('express').Response} response HTTP-ответ с удалённым событием.
+     * @returns {Promise<void>} Завершается после hard delete и broadcast-синхронизации.
+     */
+    async (request, response) => {
+      const event = await scheduler.deletePast(ADMIN_ACTOR, { id: request.params.id });
+      response.json({ event });
+    },
+  ));
 }
 
 /**

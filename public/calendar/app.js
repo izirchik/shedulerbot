@@ -9,9 +9,9 @@ const CLOCK_SYNC_INTERVAL_MS = 60_000;
 const MINIMUM_EVENT_LEAD_MS = 60_000;
 const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
 const CALENDAR_SLOT_MS = 15 * 60 * 1000;
-const isAdminCalendar = /^\/admin\/[^/]+\/calendar\/?$/.test(window.location.pathname);
+const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const adminApiBase = isAdminCalendar
-  ? `${window.location.pathname.replace(/\/calendar\/?$/, '')}/api`
+  ? '/admin/api'
   : '';
 const state = {
   socket: null,
@@ -42,6 +42,7 @@ async function initializeCalendarPage() {
   document.querySelector('#timezone-label').textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
   setCalendarStatus(isAdminCalendar ? 'Загрузка календаря администратора…' : 'Подключение к серверу…');
   registerCalendarControls();
+  updateAuthorizationControl();
   try {
     await synchronizeServerClock();
   } catch (error) {
@@ -67,8 +68,9 @@ async function initializeCalendarPage() {
  */
 function registerCalendarControls() {
   document.querySelector('#create-event').addEventListener('click', () => openEventForm(null));
+  document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
-  document.querySelector('#cancel-event').addEventListener('click', () => void cancelSelectedEvent());
+  document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
   document.querySelector('#event-kind').addEventListener('change', updateEventKindFields);
   document.querySelector('#mine-only').addEventListener('change', applyMineFilter);
@@ -79,10 +81,12 @@ function registerCalendarControls() {
 }
 
 /**
- * Создаёт FullCalendar с четырьмя представлениями и 15-минутной сеткой.
+ * Создаёт FullCalendar в официальной палитре Vibey с прежней сеткой и четырьмя представлениями.
  * @returns {void} Создаёт и отображает календарь.
  */
 function createCalendar() {
+  document.documentElement.classList.add('dark');
+  document.querySelector('#calendar').classList.add('vibey-demo');
   const plugins = [
     FullCalendar.Interaction.default,
     FullCalendar.DayGrid.default,
@@ -91,29 +95,47 @@ function createCalendar() {
   ];
   state.calendar = new FullCalendar.Calendar(document.querySelector('#calendar'), {
     plugins,
+    themeSystem: 'standard',
+    locale: 'ru',
+    firstDay: 1,
     initialView: 'timeGridWeek',
+    slotLabelFormat: {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    },
+    eventTimeFormat: {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    },
     headerToolbar: {
       left: 'prev,next today',
       center: 'title',
-      right: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek',
+      right: 'timeGridWeek,timeGridDay,dayGridMonth,listWeek',
     },
     slotDuration: '00:15:00',
     snapDuration: '00:15:00',
+    nowIndicator: true,
+    height: '100%',
+    stickyHeaderDates: true,
     selectable: true,
     editable: true,
     eventDurationEditable: true,
-    nowIndicator: true,
     now: getServerNow,
     timeZone: 'local',
-    selectAllow: (selection) => state.isClockSynchronized
+    // Явно сохраняет прежнее поведение: слот можно выбрать поверх события; missed не занимает интервал.
+    selectOverlap: true,
+    selectAllow: (selection) => canEditCalendar()
       && selection.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     /**
-     * Запрещает перенос и resize, пока бот или синхронизация времени не готовы.
+     * Разрешает перенос только scheduled и проверяет готовность бота и времени.
      * @param {object} dropInfo Данные перемещения события от FullCalendar.
+     * @param {import('@fullcalendar/core').EventApi} draggedEvent Перемещаемое событие.
      * @returns {boolean} Признак допустимости переноса по состоянию бота и времени.
      */
-    eventAllow: (dropInfo) => state.botOnline
-      && state.isClockSynchronized
+    eventAllow: (dropInfo, draggedEvent) => draggedEvent.extendedProps.status === 'scheduled'
+      && canEditCalendar()
       && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     select: (selection) => openEventForm(null, selection.start, selection.end),
     eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source),
@@ -139,6 +161,13 @@ function connectCalendarSocket() {
   state.socket.on('edit:challenge', (challenge) => forwardChallengeToRoom(challenge?.code));
   state.socket.on('edit:granted', (grant) => {
     state.actor = grant?.actor || null;
+    updateAuthorizationControl();
+    if (state.selectedEvent) {
+      updateEventAction(
+        state.selectedEvent,
+        state.selectedEvent.status !== 'scheduled' || !canEditCalendar(),
+      );
+    }
     setCalendarStatus(`Редактирование подтверждено${state.actor?.username ? `: ${state.actor.username}` : ''}.`);
     resolvePendingAuthorization(null, state.actor);
     applyMineFilter();
@@ -162,11 +191,33 @@ async function loadAdminCalendar() {
     ]);
     replaceCalendarEvents(eventResult.events || []);
     updateBotStatus(status.bot?.online);
-    state.actor = { username: 'admin', isAdmin: true };
+    state.actor = { username: 'admin', isAdmin: true, canDeleteNonScheduledEvents: true };
+    updateAuthorizationControl();
+    updateCalendarEditingState();
     setCalendarStatus('Администраторский календарь готов к редактированию.');
   } catch (error) {
     setCalendarStatus(`Не удалось загрузить календарь: ${error.message}`);
   }
+}
+
+/**
+ * Запускает существующее подтверждение личности через CyTube PM.
+ * @returns {Promise<void>} Завершается после подтверждения actor либо отображения отказа.
+ */
+async function authorizeCalendarUser() {
+  try {
+    await requestAuthorization();
+  } catch (error) {
+    setCalendarStatus(error.message);
+  }
+}
+
+/**
+ * Скрывает управляющую авторизацией кнопку после получения actor.
+ * @returns {void} Обновляет видимость кнопки подтверждения.
+ */
+function updateAuthorizationControl() {
+  document.querySelector('#authorize-calendar').hidden = isAdminCalendar || Boolean(state.actor);
 }
 
 /**
@@ -185,9 +236,20 @@ async function fetchAdminApi(resource, options = {}) {
       ...options.headers,
     },
   });
-  const result = await response.json();
+  const result = await readAdminApiResponse(response);
   if (!response.ok) throw new Error(result.error?.message || `HTTP ${response.status}`);
   return result;
+}
+
+/**
+ * Разбирает JSON-ответ либо возвращает безопасную ошибку для Basic challenge.
+ * @param {Response} response Ответ admin API.
+ * @returns {Promise<object>} JSON-объект или пустой объект для не-JSON ошибки.
+ * @throws {Error} Если успешный ответ содержит некорректный JSON.
+ */
+async function readAdminApiResponse(response) {
+  if (!response.headers.get('content-type')?.includes('application/json')) return {};
+  return response.json();
 }
 
 /**
@@ -215,19 +277,28 @@ function applyCalendarChange(change) {
   const event = change.event;
   state.events.set(event.id, event);
   const existing = state.calendar.getEventById(event.id);
-  if (change.type === 'remove' || event.status === 'cancelled') {
+  if (change.type === 'remove') {
+    state.events.delete(event.id);
     existing?.remove();
+    if (state.selectedEvent?.id === event.id) {
+      state.selectedEvent = null;
+      if (calendarDialog.open) calendarDialog.close();
+    }
     return;
   }
   if (existing) existing.remove();
   state.calendar.addEvent(toCalendarEvent(event));
   applyMineFilter();
+  if (state.selectedEvent?.id === event.id) {
+    state.selectedEvent = event;
+    updateEventAction(event, event.status !== 'scheduled' || !canEditCalendar());
+  }
 }
 
 /**
  * Преобразует сохранённое событие в безопасную модель FullCalendar.
  * @param {object} event Событие из Socket.IO или admin API.
- * @returns {object} Данные FullCalendar с исходной записью в extendedProps.
+ * @returns {object} Данные FullCalendar; только scheduled можно перетаскивать или менять по длительности.
  */
 function toCalendarEvent(event) {
   return {
@@ -237,6 +308,8 @@ function toCalendarEvent(event) {
     end: event.end_at,
     backgroundColor: eventColor(event.status),
     borderColor: eventColor(event.status),
+    editable: event.status === 'scheduled',
+    durationEditable: event.status === 'scheduled',
     extendedProps: { status: event.status, source: event, created_by: event.created_by },
   };
 }
@@ -278,7 +351,7 @@ function setEventColor(element, status) {
  */
 function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly = false) {
   const isReadOnly = readOnly
-    || !state.botOnline
+    || !canEditCalendar()
     || !state.isClockSynchronized
     || (event && event.status !== 'scheduled');
   const isEditing = Boolean(event);
@@ -303,11 +376,36 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   document.querySelector('#event-start').disabled = isReadOnly;
   document.querySelector('#event-end').disabled = isReadOnly;
   document.querySelector('#save-event').hidden = isReadOnly;
-  document.querySelector('#cancel-event').hidden = isReadOnly || !isEditing || event.status !== 'scheduled';
+  updateEventAction(event, isReadOnly);
   updateSkipWarning();
   updateEventKindFields();
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
+}
+
+/**
+ * Показывает единственное допустимое действие выбранного события.
+ * @param {object | null} event Выбранная запись расписания.
+ * @param {boolean} isReadOnly Признак запрета редактирования scheduled-события.
+ * @returns {void} Выставляет подпись и видимость общей кнопки действия.
+ */
+function updateEventAction(event, isReadOnly) {
+  const eventAction = document.querySelector('#event-action');
+  const isRoomAdmin = !isAdminCalendar && Boolean(state.actor?.canDeleteNonScheduledEvents);
+  const hasAdminAction = isAdminCalendar ? Boolean(state.actor?.isAdmin) : isRoomAdmin;
+  const canCancelScheduledEvent = Boolean(
+    event
+    && event.status === 'scheduled'
+    && hasAdminAction
+    && !isReadOnly,
+  );
+  const canDeleteNonScheduledEvent = Boolean(
+    event
+    && event.status !== 'scheduled'
+    && hasAdminAction,
+  );
+  eventAction.hidden = !canCancelScheduledEvent && !canDeleteNonScheduledEvent;
+  eventAction.textContent = event?.status === 'scheduled' ? 'Отменить событие' : 'Удалить событие';
 }
 
 /**
@@ -578,12 +676,67 @@ async function cancelSelectedEvent() {
     } else {
       cancelled = await writeWithAuthorization('event:cancel', { id: event.id, version: event.version });
     }
-    applyCalendarChange({ type: 'remove', event: cancelled });
+    applyCalendarChange({ type: 'upsert', event: cancelled });
     calendarDialog.close();
     setCalendarStatus('Событие отменено.');
   } catch (error) {
     showEventError(error.message);
   }
+}
+
+/**
+ * Выполняет отмену scheduled-события или hard delete любого другого статуса.
+ * @returns {Promise<void>} Завершается после серверного действия и синхронизации календаря.
+ */
+async function performSelectedEventAction() {
+  const event = state.selectedEvent;
+  if (!event) return;
+  if (event.status === 'scheduled') {
+    await cancelSelectedEvent();
+    return;
+  }
+  await deleteSelectedEvent();
+}
+
+/**
+ * Удаляет выбранное несcheduled событие после серверной проверки администратора.
+ * @returns {Promise<void>} Завершается после hard delete и синхронизации календаря.
+ */
+async function deleteSelectedEvent() {
+  const event = state.selectedEvent;
+  if (!canDeleteNonScheduledEvent(event)) {
+    showEventError('Удаление доступно администраторам для событий, которые не запланированы.');
+    return;
+  }
+  let warning = '';
+  if (event.status === 'processing') {
+    warning = '\n\nВыполнение уже началось, удаление не гарантирует отмену действия в CyTube.';
+  }
+  if (!window.confirm(`Удалить событие «${event.title}» без возможности восстановления?${warning}`)) return;
+
+  try {
+    const deleted = isAdminCalendar
+      ? (await fetchAdminApi(`/events/${encodeURIComponent(event.id)}`, jsonRequest('DELETE', {}))).event
+      : await writeWithAuthorization('event:deletePast', { id: event.id });
+    applyCalendarChange({ type: 'remove', event: deleted });
+    calendarDialog.close();
+    setCalendarStatus('Событие удалено.');
+  } catch (error) {
+    showEventError(error.message);
+  }
+}
+
+/**
+ * Проверяет клиентскую видимость hard delete; сервер повторно проверяет права и статус.
+ * @param {object | null} event Выбранное событие календаря.
+ * @returns {boolean} True, если подтверждённый администратор видит несcheduled событие.
+ */
+function canDeleteNonScheduledEvent(event) {
+  return Boolean(
+    event
+    && (isAdminCalendar ? state.actor?.isAdmin : state.actor?.canDeleteNonScheduledEvents)
+    && event.status !== 'scheduled',
+  );
 }
 
 /**
@@ -642,12 +795,21 @@ function applyMineFilter() {
  */
 function updateBotStatus(online) {
   state.botOnline = Boolean(online);
-  botStatusElement.textContent = state.botOnline
-    ? 'Бот в комнате и готов'
-    : 'Бот недоступен: календарь доступен только для чтения';
+  botStatusElement.textContent = getBotStatusMessage(state.botOnline);
   botStatusElement.classList.toggle('online', state.botOnline);
   botStatusElement.classList.toggle('offline', !state.botOnline);
   updateCalendarEditingState();
+}
+
+/**
+ * Формирует подсказку о боте, не ограничивая admin CRUD при его отключении.
+ * @param {boolean} online Признак готовности бота.
+ * @returns {string} Состояние бота и влияние на режим текущего календаря.
+ */
+function getBotStatusMessage(online) {
+  if (online) return 'Бот в комнате и готов';
+  if (isAdminCalendar) return 'Бот недоступен: расписание можно менять, выполнение ждёт подключения';
+  return 'Бот недоступен: календарь доступен только для чтения';
 }
 
 /**
@@ -679,14 +841,25 @@ function getServerNow() {
 }
 
 /**
- * Включает редактирование календаря при готовности бота и синхронизированных часах.
- * @returns {void} Updates the create control and drag/selection availability.
+ * Обновляет доступность календарной записи с учётом room-bot или admin Basic actor.
+ * @returns {void} Обновляет доступность создания, переноса и выбора интервала.
  */
 function updateCalendarEditingState() {
-  const canEdit = state.botOnline && state.isClockSynchronized;
+  const canEdit = canEditCalendar();
   document.querySelector('#create-event').disabled = !canEdit;
   state.calendar?.setOption('editable', canEdit);
   state.calendar?.setOption('selectable', canEdit);
+}
+
+/**
+ * Разрешает запись сессии Basic admin после синхронизации часов; room flow зависит от бота.
+ * @returns {boolean} True при доступной авторизации и синхронизированном времени.
+ */
+function canEditCalendar() {
+  const hasRequiredAuthority = isAdminCalendar
+    ? Boolean(state.actor?.isAdmin)
+    : state.botOnline;
+  return hasRequiredAuthority && state.isClockSynchronized;
 }
 
 /**

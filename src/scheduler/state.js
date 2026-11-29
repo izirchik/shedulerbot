@@ -43,7 +43,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
     isInitialized = true;
   }
 
-  return {
+  return { ...createDeleteEventApi(db, events, scheduledEvents, () => isInitialized),
     /**
      * Загружает начальное расписание и восстанавливает прерванные попытки.
      * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
@@ -204,6 +204,29 @@ function createSchedulerState({ db, now = getCurrentTime }) {
 }
 
 /**
+ * Создаёт метод hard delete, синхронизирующий RAM только после подтверждения БД.
+ * @param {object} db Интерфейс SQL-операций событий.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
+ * @returns {{deletePastEvent: (id: string) => Promise<ScheduledEvent | null>}} Защищённый метод удаления.
+ */
+function createDeleteEventApi(db, events, scheduledEvents, isInitialized) {
+  return {
+    /**
+     * Удаляет событие, статус которого отличается от scheduled, из БД и RAM.
+     * @param {string} id Идентификатор события.
+     * @returns {Promise<ScheduledEvent | null>} Удалённая запись или null, если она отсутствует/ещё запланирована.
+     * @throws {Error} Если RAM-состояние не инициализировано или DELETE завершился ошибкой.
+     */
+    deletePastEvent: (id) => {
+      assertInitialized(isInitialized());
+      return deletePastEvent(db, events, scheduledEvents, id);
+    },
+  };
+}
+
+/**
  * Запрещает работу с календарём до загрузки его начального снимка.
  * @param {boolean} isInitialized Признак завершённой инициализации.
  * @returns {void} Ничего не возвращает.
@@ -271,18 +294,18 @@ async function initializeState(db, events, scheduledEvents, finishInitialization
  * Возвращает календарные события из RAM в том же временном окне, что и API.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
  * @param {() => Date} now Источник текущего времени.
- * @returns {Promise<Array<ScheduledEvent>>} События не старше 30 дней, кроме отменённых.
+ * @returns {Promise<Array<ScheduledEvent>>} Все статусы событий с началом в пределах 30-дневной истории.
  */
 function listCalendarEvents(events, now) {
   const earliestTime = now().getTime() - CALENDAR_HISTORY_MS;
   const result = Array.from(events.values())
     .filter(
       /**
-       * Оставляет события, попадающие в окно истории и не отменённые.
+       * Оставляет события, попадающие в окно истории, включая отменённые.
        * @param {ScheduledEvent} event Кандидат на выдачу в календаре.
        * @returns {boolean} Признак включения события в календарь.
        */
-      (event) => event.status !== 'cancelled' && new Date(event.start_at).getTime() >= earliestTime,
+      (event) => new Date(event.start_at).getTime() >= earliestTime,
     )
     .sort(compareEvents);
   return Promise.resolve(result);
@@ -306,6 +329,22 @@ function countUpcomingEvents(events, username, now) {
     }
   }
   return Promise.resolve(count);
+}
+
+/**
+ * Удаляет событие с отличным от scheduled статусом в PostgreSQL, затем синхронизирует RAM-кэш и очередь.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {string} id Идентификатор события.
+ * @returns {Promise<ScheduledEvent | null>} Удалённая запись или null при гонке/неподходящем статусе.
+ * @throws {Error} Передаёт ошибку SQL DELETE.
+ */
+async function deletePastEvent(db, events, scheduledEvents, id) {
+  const deleted = await db.deletePastEvent(id);
+  if (!deleted) return null;
+  deleteEvent(events, scheduledEvents, id);
+  return deleted;
 }
 
 /**

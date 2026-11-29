@@ -21,11 +21,20 @@ function createPermissions(directory) {
   };
 }
 
+/**
+ * Проверяет действие по подтверждённой личности и актуальным permissions комнаты.
+ * @param {object} directory Реестр CyTube с рангами и правами комнаты.
+ * @param {object | null} actor Подтверждённый пользователь либо внутренний admin actor.
+ * @param {string} action Операция календаря.
+ * @param {object | null} event Событие, для которого проверяется право.
+ * @returns {{ok: boolean, code?: string, message?: string}} Вердикт проверки прав.
+ */
 function checkPermission(directory, actor, action, event) {
   if (actor?.isAdmin) return allow();
   if (!actor || !directory.isFresh()) return deny('not_authorized', 'Требуется подтверждённая личность');
   if (action === 'create') return checkCreatePermission(directory, actor, event);
   if (action === 'edit' || action === 'cancel') return checkChangePermission(directory, actor, event);
+  if (action === 'deletePast') return checkBothRanks(directory, actor, 'playlistdelete');
   return deny('forbidden', 'Неизвестное действие');
 }
 

@@ -3,6 +3,7 @@
 // Не владеет состоянием бизнес-модулей и не исполняет их бизнес-логику.
 
 import express from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createLogger, runWithTraceId } from './logger.js';
@@ -105,14 +106,12 @@ function startWeb(config, bot = null, scheduler = null, db = null) {
 function buildApp(config, bot, scheduler, db) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(createHttpLogger(config.adminPathSecret));
+  app.use(createHttpLogger());
   app.use('/test', express.static(path.join(TEST_PAGE_DIR)));
   app.use('/calendar', setCalendarHeaders(config));
   app.use('/calendar', express.static(CALENDAR_DIR, { index: 'index.html' }));
   app.get('/loader.js', createLoaderHandler(config));
   app.use('/vendor/fullcalendar', express.static(FULLCALENDAR_DIR, { fallthrough: false, maxAge: '1d' }));
-  app.get('/admin-assets/admin.css', sendAdminStylesheet);
-  app.get('/admin-assets/admin.js', sendAdminScript);
 
   /**
    * Формирует ответ состояния без запроса к БД.
@@ -125,31 +124,120 @@ function buildApp(config, bot, scheduler, db) {
   }
 
   app.get('/state', respondToState);
-  if (config.adminPathSecret && bot && scheduler && db) {
-    mountAdminRoutes(app, config, bot, scheduler, db);
+  if (hasAdminConfiguration(config) && bot && scheduler && db) {
+    const requireAdminAuth = createAdminBasicAuth(config);
+    app.use('/admin-assets', requireAdminAuth);
+    app.get('/admin-assets/admin.css', setPrivatePageHeaders, sendAdminStylesheet);
+    app.get('/admin-assets/admin.js', setPrivatePageHeaders, sendAdminScript);
+    mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth);
   }
   return app;
 }
 
 /**
- * Подключает админку только по настроенному секретному URL-пути.
+ * Подключает страницы и API админки по фиксированным URL с обязательным HTTP Basic.
  * @param {object} app Express-приложение.
- * @param {object} config Настройки origin и секрета административного пути.
+ * @param {object} config Настройки публичного origin.
  * @param {object} bot Фасад CyTube-бота.
  * @param {object} scheduler Фасад планировщика.
  * @param {object} db Фасад БД для чтения cached телеметрии.
+ * @param {import('express').RequestHandler} requireAdminAuth Проверяет HTTP Basic credentials.
  * @returns {void} Регистрирует закрытые страницы и API-маршруты.
  */
-function mountAdminRoutes(app, config, bot, scheduler, db) {
-  const basePath = `/admin/${config.adminPathSecret}`;
-  app.get(basePath, setAdminPageHeaders, sendAdminPage);
-  app.get(`${basePath}/calendar`, setCalendarHeaders(config), setPrivatePageHeaders, sendCalendarPage);
+function mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth) {
+  app.use('/admin', requireAdminAuth);
+  app.get('/admin', setAdminPageHeaders, sendAdminPage);
+  app.get('/admin/calendar', setCalendarHeaders(config), setPrivatePageHeaders, sendCalendarPage);
   app.use(
-    `${basePath}/api`,
+    '/admin/api',
     setPrivatePageHeaders,
     express.json({ limit: '10kb', strict: true }),
     createAdminRouter({ config, bot, scheduler, db }),
   );
+}
+
+/**
+ * Проверяет наличие пары credentials перед монтированием админки.
+ * @param {object} config Настройки административного доступа.
+ * @returns {boolean} True, если обе Basic credentials заданы.
+ */
+function hasAdminConfiguration(config) {
+  return Boolean(config.adminUser && config.adminPassword);
+}
+
+/**
+ * Создаёт HTTP Basic middleware с fail-closed challenge для всей админ-поверхности.
+ * @param {{adminUser: string, adminPassword: string}} config Учетные данные из окружения.
+ * @returns {import('express').RequestHandler} Middleware с проверкой Authorization.
+ */
+function createAdminBasicAuth(config) {
+  return (request, response, next) => {
+    const credentials = readBasicCredentials(request.get('authorization'));
+    if (credentials && matchesAdminCredentials(credentials, config)) {
+      next();
+      return;
+    }
+
+    response.set({
+      'WWW-Authenticate': 'Basic realm="Scheduler admin", charset="UTF-8"',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    response.status(401).type('text/plain').send('Authentication required');
+  };
+}
+
+/**
+ * Разбирает строго сформированный Basic-заголовок и UTF-8 пару user:password.
+ * @param {string | undefined} authorization Значение HTTP Authorization.
+ * @returns {{username: string, password: string} | null} Credentials либо null при malformed header.
+ */
+function readBasicCredentials(authorization) {
+  if (typeof authorization !== 'string') return null;
+  const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(authorization);
+  if (!match) return null;
+
+  const encodedCredentials = match[1];
+  const credentialBytes = Buffer.from(encodedCredentials, 'base64');
+  if (credentialBytes.toString('base64') !== encodedCredentials) return null;
+
+  let decodedCredentials;
+  try {
+    decodedCredentials = new TextDecoder('utf-8', { fatal: true }).decode(credentialBytes);
+  } catch {
+    return null;
+  }
+
+  const separatorIndex = decodedCredentials.indexOf(':');
+  if (separatorIndex < 1) return null;
+  return {
+    username: decodedCredentials.slice(0, separatorIndex),
+    password: decodedCredentials.slice(separatorIndex + 1),
+  };
+}
+
+/**
+ * Сверяет обе Basic credentials через сравнение фиксированных по длине SHA-256 digests.
+ * @param {{username: string, password: string}} credentials Полученные от клиента credentials.
+ * @param {{adminUser: string, adminPassword: string}} config Ожидаемые credentials.
+ * @returns {boolean} True только при совпадении имени и пароля.
+ */
+function matchesAdminCredentials(credentials, config) {
+  const usernameMatches = matchesCredentialDigest(credentials.username, config.adminUser);
+  const passwordMatches = matchesCredentialDigest(credentials.password, config.adminPassword);
+  return (Number(usernameMatches) & Number(passwordMatches)) === 1;
+}
+
+/**
+ * Выполняет constant-time сравнение двух UTF-8 значений одинакового digest-размера.
+ * @param {string} supplied Значение из Basic-заголовка.
+ * @param {string} expected Значение из конфигурации.
+ * @returns {boolean} Результат constant-time сравнения SHA-256.
+ */
+function matchesCredentialDigest(supplied, expected) {
+  const suppliedDigest = createHash('sha256').update(supplied, 'utf8').digest();
+  const expectedDigest = createHash('sha256').update(expected, 'utf8').digest();
+  return timingSafeEqual(suppliedDigest, expectedDigest);
 }
 
 /**
@@ -258,12 +346,11 @@ function setAdminPageHeaders(_request, response, next) {
 }
 
 /**
- * Создаёт middleware HTTP-трассировки с удалением секрета административного пути.
- * @param {string} adminPathSecret Секрет URL-пути или пустая строка.
+ * Создаёт middleware HTTP-трассировки с маскированием Basic credentials.
  * @returns {import('express').RequestHandler} Middleware с безопасными журналируемыми полями.
  */
-function createHttpLogger(adminPathSecret) {
-  return (request, response, next) => logHttpRequests(request, response, next, adminPathSecret);
+function createHttpLogger() {
+  return (request, response, next) => logHttpRequests(request, response, next);
 }
 
 /**
@@ -305,14 +392,13 @@ function safeJavaScriptLiteral(value) {
 }
 
 /**
- * Логирует HTTP-запрос и ответ в контексте traceId.
+ * Логирует HTTP-запрос и ответ в контексте traceId без Basic credentials.
  * @param {object} request Входящий HTTP-запрос.
  * @param {object} response Формируемый HTTP-ответ.
  * @param {() => void} next Продолжает обработку запроса в Express.
- * @param {string} adminPathSecret Секрет URL, удаляемый из любых диагностических полей.
  * @returns {void} Передаёт запрос следующему middleware.
  */
-function logHttpRequests(request, response, next, adminPathSecret) {
+function logHttpRequests(request, response, next) {
   /**
    * Выполняет логирование внутри контекста одного HTTP-запроса.
    * @returns {void} Завершает синхронную настройку логирования запроса.
@@ -321,9 +407,9 @@ function logHttpRequests(request, response, next, adminPathSecret) {
     const startedAt = Date.now();
     const rawRequest = {
       method: request.method,
-      url: redactAdminSecret(request.originalUrl, adminPathSecret),
-      headers: redactAdminHeaders(request.headers, adminPathSecret),
-      body: redactAdminValue(request.body, adminPathSecret),
+      url: request.originalUrl,
+      headers: redactAuthenticationHeaders(request.headers),
+      body: request.body,
     };
     log.trace({ method: request.method, url: rawRequest.url, raw: rawRequest }, 'Получен HTTP-запрос');
 
@@ -345,50 +431,22 @@ function logHttpRequests(request, response, next, adminPathSecret) {
 }
 
 /**
- * Удаляет секретный сегмент пути из URL, включая trace-режим.
- * @param {string} value URL или произвольное диагностическое значение.
- * @param {string} adminPathSecret Секрет URL-пути или пустая строка.
- * @returns {string} Значение без секрета.
- */
-function redactAdminSecret(value, adminPathSecret) {
-  if (typeof value !== 'string') return value;
-  const withoutConfiguredSecret = adminPathSecret
-    ? value.replaceAll(adminPathSecret, '[redacted]')
-    : value;
-  return withoutConfiguredSecret.replace(/(\/admin\/)[^/?#]+/g, '$1[redacted]');
-}
-
-/**
- * Копирует HTTP-заголовки, скрывая все вхождения секрета административного URL.
+ * Копирует HTTP-заголовки, маскируя credentials авторизации.
  * @param {object} headers Входящие HTTP-заголовки.
- * @param {string} adminPathSecret Секрет URL-пути или пустая строка.
  * @returns {object} Безопасная для журналирования копия заголовков.
  */
-function redactAdminHeaders(headers, adminPathSecret) {
+function redactAuthenticationHeaders(headers) {
   const safeHeaders = {};
   for (const [name, value] of Object.entries(headers)) {
+    if (['authorization', 'proxy-authorization'].includes(name.toLowerCase())) {
+      safeHeaders[name] = '[redacted]';
+      continue;
+    }
     safeHeaders[name] = Array.isArray(value)
-      ? value.map((item) => redactAdminSecret(String(item), adminPathSecret))
-      : redactAdminSecret(String(value), adminPathSecret);
+      ? value.map(String)
+      : String(value);
   }
   return safeHeaders;
-}
-
-/**
- * Копирует JSON-значения, скрывая все вхождения секрета URL-пути.
- * @param {*} value Значение запроса для диагностического журнала.
- * @param {string} adminPathSecret Секрет URL-пути или пустая строка.
- * @returns {*} Безопасная копия данных.
- */
-function redactAdminValue(value, adminPathSecret) {
-  if (typeof value === 'string') return redactAdminSecret(value, adminPathSecret);
-  if (Array.isArray(value)) return value.map((item) => redactAdminValue(item, adminPathSecret));
-  if (!value || typeof value !== 'object') return value;
-  const safeValue = {};
-  for (const [key, nestedValue] of Object.entries(value)) {
-    safeValue[key] = redactAdminValue(nestedValue, adminPathSecret);
-  }
-  return safeValue;
 }
 
 /**
