@@ -22,7 +22,13 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
  */
 async function main() {
   const config = loadConfig();
-  log.trace({ raw: config }, 'Запуск приложения с конфигурацией');
+  log.trace({
+    port: config.port,
+    publicBaseUrl: config.publicBaseUrl,
+    cytubeChannel: config.cytubeChannel,
+    nodeEnv: config.nodeEnv,
+    debugRegistry: config.debugRegistry,
+  }, 'Запуск приложения с конфигурацией');
 
   const db = await createDb(config);
   log.trace({}, 'Модуль базы данных создан');
@@ -30,7 +36,7 @@ async function main() {
   const bot = createBot(config);
   const auth = createAuth({ directory: bot.directory });
   const scheduler = createScheduler({ db, bot, can: auth.can, config });
-  const web = startWeb(config, bot, scheduler);
+  const web = startWeb(config, bot, scheduler, db);
   log.trace({ port: config.port }, 'Основные модули созданы');
 
   registerErrorHandlers();

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Календарь расписания</title>
+  <link rel="stylesheet" href="/calendar/style.css">
+</head>
+<body>
+  <main>
+    <header class="toolbar">
+      <div>
+        <h1>Расписание комнаты</h1>
+        <p id="calendar-status" role="status">Подключение…</p>
+      </div>
+      <div class="toolbar-actions">
+        <span id="timezone-label"></span>
+        <label class="mine-filter"><input id="mine-only" type="checkbox"> Мои события</label>
+        <button id="create-event" type="button">Добавить событие</button>
+      </div>
+    </header>
+    <p id="bot-status" class="bot-status">Состояние бота неизвестно</p>
+    <div id="calendar" aria-label="Календарь событий"></div>
+  </main>
+
+  <dialog id="event-dialog">
+    <form id="event-form" method="dialog">
+      <h2 id="event-form-title">Новое событие</h2>
+      <label>Название
+        <input id="event-title" name="title" maxlength="200" required autocomplete="off">
+      </label>
+      <label>Тип события
+        <select id="event-kind" name="kind">
+          <option value="media">Ссылка на медиа</option>
+          <option value="command" disabled>Команда боту (этап 7)</option>
+        </select>
+      </label>
+      <section id="media-fields">
+        <label>Ссылка
+          <input id="event-media-url" name="media_url" type="url" maxlength="2000" placeholder="https://…" required>
+        </label>
+        <p class="form-hint">Принимаются ссылки HTTP(S) с любых сайтов. Неизвестные CyTube типы передаются как прямые ссылки; воспроизведение зависит от поддержки CyTube. Сервер не загружает ссылку для проверки.</p>
+        <label class="checkbox-label">
+          <input id="event-skip-current" name="skip_current" type="checkbox">
+          Прервать текущий элемент и запустить событие следующим
+        </label>
+        <p class="form-hint">Без этого флага видео будет добавлено в конец очереди; точное время начала не гарантируется.</p>
+        <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван. Посторонние элементы очереди не удаляются.</p>
+      </section>
+      <section id="command-fields" hidden>
+        <label>Команда из списка
+          <select id="event-command" name="command_id" disabled>
+            <option value="">Команд пока нет</option>
+          </select>
+        </label>
+        <label>Запрос
+          <input id="event-command-query" name="command_query" maxlength="200" disabled>
+        </label>
+        <p class="form-hint">Команда отправляется в плановое время; постановка может задержаться до ответа другого бота. После отправки автоматического повтора не будет. Режим станет доступен после настройки белого списка на этапе 7.</p>
+      </section>
+      <div class="time-fields">
+        <label>Начало
+          <input id="event-start" name="start_at" type="datetime-local" step="900" required>
+        </label>
+        <label>Окончание
+          <input id="event-end" name="end_at" type="datetime-local" step="900" required>
+        </label>
+      </div>
+      <p id="event-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-event" class="danger-button" type="button" hidden>Отменить событие</button>
+        <span class="action-spacer"></span>
+        <button id="close-dialog" type="button" class="secondary-button">Закрыть</button>
+        <button id="save-event" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/fullcalendar/core/index.global.min.js"></script>
+  <script src="/vendor/fullcalendar/interaction/index.global.min.js"></script>
+  <script src="/vendor/fullcalendar/daygrid/index.global.min.js"></script>
+  <script src="/vendor/fullcalendar/timegrid/index.global.min.js"></script>
+  <script src="/vendor/fullcalendar/list/index.global.min.js"></script>
+  <script src="/calendar/app.js"></script>
+</body>
+</html>

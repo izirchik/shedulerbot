@@ -1,0 +1,221 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #24292f;
+  background: #f6f8fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+main {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 18px;
+}
+
+.toolbar,
+.toolbar-actions,
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.toolbar p {
+  margin: 4px 0 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  border: 1px solid #1f883d;
+  border-radius: 6px;
+  padding: 7px 12px;
+  color: white;
+  background: #1f883d;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #1a7f37;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.secondary-button {
+  border-color: #d0d7de;
+  color: #24292f;
+  background: #f6f8fa;
+}
+
+.secondary-button:hover {
+  background: #eaeef2;
+}
+
+.danger-button {
+  border-color: #cf222e;
+  background: #cf222e;
+}
+
+.mine-filter {
+  white-space: nowrap;
+}
+
+.bot-status {
+  margin: 0 0 12px;
+  color: #57606a;
+}
+
+#calendar {
+  min-height: 500px;
+  padding: 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: white;
+}
+
+.fc .fc-button-primary {
+  border-color: #0969da;
+  background-color: #0969da;
+}
+
+.fc .fc-button-primary:hover {
+  border-color: #0550ae;
+  background-color: #0550ae;
+}
+
+.fc-event {
+  border-width: 0;
+  cursor: pointer;
+}
+
+dialog {
+  width: min(560px, calc(100vw - 28px));
+  max-height: 92vh;
+  padding: 0;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  color: #24292f;
+}
+
+dialog::backdrop {
+  background: rgb(31 35 40 / 55%);
+}
+
+#event-form {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  overflow: auto;
+}
+
+#event-form h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+#event-form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+#event-form input:not([type="checkbox"]),
+#event-form select {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  color: inherit;
+  background: white;
+}
+
+#event-form .checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  font-weight: 400;
+}
+
+.time-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-hint,
+.form-warning,
+.form-error {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.form-hint {
+  color: #57606a;
+}
+
+.form-warning,
+.form-error {
+  color: #cf222e;
+}
+
+.dialog-actions {
+  flex-wrap: wrap;
+}
+
+.action-spacer {
+  flex: 1;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 700px) {
+  main {
+    padding: 10px;
+  }
+
+  .toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .toolbar-actions {
+    flex-wrap: wrap;
+  }
+
+  #calendar {
+    min-height: 380px;
+    padding: 6px;
+  }
+
+  .fc .fc-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}

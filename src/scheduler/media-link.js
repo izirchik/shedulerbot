@@ -1,19 +1,23 @@
-// src/scheduler/media-link.js — разбор медиа-ссылок в { type, id }
-// Поддерживаются: yt, vi, dm, fi. Исходящих запросов по ссылке не делается.
+// src/scheduler/media-link.js — преобразует безопасный HTTP(S) URL в модель очереди CyTube.
+// Узнаёт типы популярных площадок; неизвестные hosts отправляются как прямые ссылки `fi`.
+// Не проверяет доступность ссылки и никогда не делает исходящий HTTP-запрос.
 
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/media-link');
-const FILE_EXTENSIONS = /\.(mp4|webm|ogg|ogv|mp3|m4a|m3u8)(\?.*)?$/i;
-
+// Ограничение повторяет maxlength формы; единица — символы JavaScript строки URL.
+const MAX_MEDIA_URL_LENGTH = 2000;
 const MEDIA_RULES = [
   { type: 'yt', match: matchYouTube },
   { type: 'vi', match: matchVimeo },
   { type: 'dm', match: matchDailymotion },
-  { type: 'fi', match: matchDirectFile },
 ];
 
-/** Разбирает URL в { type, id } или возвращает null, если формат не поддерживается. */
+/**
+ * Разбирает безопасный абсолютный HTTP(S) URL в тип и идентификатор CyTube.
+ * @param {*} rawUrl URL из пользовательской формы или API.
+ * @returns {{type: string, id: string} | null} Модель CyTube либо null при недопустимой ссылке.
+ */
 function parseMediaLink(rawUrl) {
   if (log.isLevelEnabled('trace')) {
     log.trace({ url: short(rawUrl), raw: rawUrl }, 'Разбор ссылки на медиа начат');
@@ -35,14 +39,24 @@ function parseMediaLink(rawUrl) {
     }
   }
 
-  log.trace({ hostname: url.hostname, pathname: url.pathname, raw: rawUrl }, 'Формат ссылки не поддерживается');
-  return null;
+  // CyTube принимает прямые URL как `fi`; неизвестные host не требуют server-side fetch,
+  // а отклонение здесь мешало бы поддерживаемым самой комнатой прямым источникам.
+  const result = { type: 'fi', id: url.href };
+  log.trace({ hostname: url.hostname, result, raw: { input: rawUrl, result } }, 'Неизвестный host сохранён как прямая ссылка');
+  return result;
 }
 
+/**
+ * Разбирает только ограниченный по длине абсолютный HTTP(S) URL.
+ * @param {*} rawUrl Исходная ссылка.
+ * @returns {URL | null} Разобранный URL или null для пустого, длинного, относительного либо опасного URL.
+ */
 function parseHttpUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > MAX_MEDIA_URL_LENGTH) return null;
+  const normalizedUrl = rawUrl.trim();
+  if (!normalizedUrl) return null;
   try {
-    const url = new URL(rawUrl.trim());
+    const url = new URL(normalizedUrl);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     return url;
   } catch (err) {
@@ -53,6 +67,11 @@ function parseHttpUrl(rawUrl) {
   }
 }
 
+/**
+ * Извлекает YouTube video ID из поддерживаемых URL.
+ * @param {URL} url Проверенный HTTP(S) URL.
+ * @returns {string | null} ID ролика либо null, если формат не распознан.
+ */
 function matchYouTube(url) {
   const host = url.hostname.replace(/^www\./, '').replace(/^m\./, '');
   if (host === 'youtu.be') {
@@ -67,6 +86,11 @@ function matchYouTube(url) {
   return pathMatch ? pathMatch[1] : null;
 }
 
+/**
+ * Извлекает Vimeo video ID из поддерживаемых URL.
+ * @param {URL} url Проверенный HTTP(S) URL.
+ * @returns {string | null} ID ролика либо null, если формат не распознан.
+ */
 function matchVimeo(url) {
   const host = url.hostname.replace(/^www\./, '');
   if (host !== 'vimeo.com') return null;
@@ -74,6 +98,11 @@ function matchVimeo(url) {
   return match ? match[1] : null;
 }
 
+/**
+ * Извлекает Dailymotion video ID из поддерживаемых URL.
+ * @param {URL} url Проверенный HTTP(S) URL.
+ * @returns {string | null} ID ролика либо null, если формат не распознан.
+ */
 function matchDailymotion(url) {
   const host = url.hostname.replace(/^www\./, '');
   if (host === 'dai.ly') {
@@ -83,11 +112,6 @@ function matchDailymotion(url) {
   if (host !== 'dailymotion.com') return null;
   const match = url.pathname.match(/^\/video\/([a-zA-Z0-9]+)/);
   return match ? match[1] : null;
-}
-
-function matchDirectFile(url) {
-  if (!FILE_EXTENSIONS.test(url.pathname)) return null;
-  return url.href;
 }
 
 export { parseMediaLink };

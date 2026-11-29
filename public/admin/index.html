@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Администрирование расписания</title>
+  <link rel="stylesheet" href="/admin-assets/admin.css">
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <h1>Администрирование расписания</h1>
+        <p id="admin-status" role="status">Загрузка состояния…</p>
+      </div>
+      <div class="header-actions">
+        <button id="refresh-admin" type="button" class="secondary">Обновить</button>
+        <button id="reconnect-bot" type="button">Переподключить бота</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Разделы админки">
+      <button type="button" data-tab="status" aria-selected="true">Статус</button>
+      <button type="button" data-tab="room" aria-selected="false">Комната</button>
+      <button type="button" data-tab="events" aria-selected="false">События</button>
+      <button type="button" data-tab="logs" aria-selected="false">Логи</button>
+      <button type="button" data-tab="calendar" aria-selected="false">Календарь</button>
+    </nav>
+
+    <section id="tab-status" class="tab-panel">
+      <h2>Состояние сервисов</h2>
+      <dl id="status-details" class="status-grid"></dl>
+    </section>
+
+    <section id="tab-room" class="tab-panel" hidden>
+      <h2>Состояние комнаты</h2>
+      <div class="room-columns">
+        <div>
+          <h3>Разрешения и очередь</h3>
+          <pre id="room-permissions"></pre>
+        </div>
+        <div>
+          <h3>Пользователи комнаты</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Имя</th><th>Ранг</th></tr></thead>
+              <tbody id="room-users"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-events" class="tab-panel" hidden>
+      <div class="section-header">
+        <h2>События</h2>
+        <label>Статус
+          <select id="event-status-filter">
+            <option value="">Все</option>
+            <option>scheduled</option>
+            <option>processing</option>
+            <option>completed</option>
+            <option>failed</option>
+            <option>missed</option>
+            <option>cancelled</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Начало</th><th>Событие</th><th>Автор</th><th>Тип</th><th>Статус</th><th>Действия</th></tr></thead>
+          <tbody id="admin-events"></tbody>
+        </table>
+      </div>
+      <p id="admin-event-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="tab-logs" class="tab-panel" hidden>
+      <h2>Последние записи журнала</h2>
+      <pre id="admin-logs"></pre>
+    </section>
+
+    <section id="tab-calendar" class="tab-panel calendar-panel" hidden>
+      <h2>Редактируемый календарь администратора</h2>
+      <iframe id="admin-calendar-frame" title="Администраторский календарь"></iframe>
+    </section>
+  </main>
+  <script src="/admin-assets/admin.js"></script>
+</body>
+</html>

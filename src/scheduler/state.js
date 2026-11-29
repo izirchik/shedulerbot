@@ -68,6 +68,15 @@ function createSchedulerState({ db, now = getCurrentTime }) {
       return listCalendarEvents(events, now);
     },
     /**
+     * Возвращает все события, загруженные в административный RAM-кеш.
+     * @returns {Array<ScheduledEvent>} События всех известных статусов в порядке запуска.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    listAdminEvents: () => {
+      assertInitialized(isInitialized);
+      return Array.from(events.values()).sort(compareEvents);
+    },
+    /**
      * Подсчитывает будущие события указанного автора в RAM.
      * @param {string} username Имя автора событий.
      * @returns {Promise<number>} Число будущих событий со статусом scheduled.
@@ -126,6 +135,19 @@ function createSchedulerState({ db, now = getCurrentTime }) {
     cancelEvent: (id, version) => {
       assertInitialized(isInitialized);
       return cancelEvent(db, events, scheduledEvents, id, version);
+    },
+    /**
+     * Повторно ставит failed-медиа в очередь после подтверждения БД.
+     * @param {string} id Идентификатор события.
+     * @param {number} version Ожидаемая версия записи.
+     * @param {Date} startAt Новое время запуска.
+     * @param {Date} endAt Новое время окончания.
+     * @returns {Promise<ScheduledEvent | null>} Изменённое событие или null при конфликте.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
+     */
+    retryFailedEvent: (id, version, startAt, endAt) => {
+      assertInitialized(isInitialized);
+      return retryFailedEvent(db, events, scheduledEvents, id, version, startAt, endAt);
     },
     /**
      * Отмечает наступившие события как пропущенные.
@@ -325,6 +347,23 @@ async function updateEvent(db, events, scheduledEvents, event) {
  */
 async function cancelEvent(db, events, scheduledEvents, id, version) {
   const saved = await db.cancelEvent(id, version);
+  if (saved) replaceEvent(events, scheduledEvents, saved);
+  return saved;
+}
+
+/**
+ * Записывает административный повтор в БД и отражает его в RAM-очереди.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {string} id Идентификатор события.
+ * @param {number} version Ожидаемая версия записи.
+ * @param {Date} startAt Новое время запуска.
+ * @param {Date} endAt Новое время окончания.
+ * @returns {Promise<ScheduledEvent | null>} Обновлённое событие или null при конфликте.
+ */
+async function retryFailedEvent(db, events, scheduledEvents, id, version, startAt, endAt) {
+  const saved = await db.retryFailedEvent(id, version, startAt, endAt);
   if (saved) replaceEvent(events, scheduledEvents, saved);
   return saved;
 }
