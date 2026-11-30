@@ -113,9 +113,10 @@
 - dotenv;
 - FullCalendar 6 для пользовательского интерфейса и редактируемого админ-календаря.
 - Плагины глобальных FullCalendar bundle подключаются через `.default`; CSP календаря разрешает data URI только для font-src, необходимого иконкам FullCalendar.
+- FullCalendar 6 добавляет класс `fc` на сам контейнер `#calendar`, поэтому селекторы тёмной темы составные — `.vibey-demo.fc …`. Вложенная запись `.vibey-demo .fc …` не совпадает: переменные `--fc-*` остаются светлыми, и сетка с заголовком снова становятся белыми.
 - Календарь использует локальный FullCalendar Russian locale bundle и 24-часовой формат времени; даты в админке форматируются через `ru-RU`. Дизайн Vibey из Custom Themes перенесён локально на FullCalendar 6: палитра, панель управления и сетка используют общие ресурсы room/admin календаря.
 - Admin-панель использует встроенную в проектную CSS тёмную graphite-тему для поверхностей, grid, toolbar, list/table и dialog.
-- Room/admin календарь использует responsive Vibey-style month/week/day toolbar и тёмную сетку: all-day row скрыта, слоты по 30 минут с шагом выбора 15 минут, начальная прокрутка с 07:00; точное время можно поправить в форме.
+- Room/admin календарь использует responsive Vibey-style month/week/day toolbar и тёмную сетку: all-day row скрыта, слоты по 30 минут с шагом выбора 15 минут, а при открытии сетка прокручивается к текущему времени сервера (на час выше, чтобы линия «сейчас» была видна); точное время можно поправить в форме.
 
 Проект намеренно не использует TypeScript, React, ORM, сборщики, Docker, микросервисы, отдельную очередь задач или отдельный внутренний сервер для realtime. HTTP и Socket.IO работают в одном процессе и на одном порту.
 
@@ -455,6 +456,8 @@ Unit-тесты из <code>tests/</code> не запускаются по вре
       logger.js
       db.js
       web.js
+      admin/
+        index.js
       auth/
         index.js
         permissions.js
@@ -471,13 +474,24 @@ Unit-тесты из <code>tests/</code> не запускаются по вре
         events.js
         media-link.js
         engine.js
+        state.js
 
     public/
+      calendar/
+        index.html
+        app.js
+        style.css
+        vibey.css
+      admin/
+        index.html
+        admin.js
+        admin.css
       test/
         index.html
 
     scripts/
       try-queue.js
+      start-trace.js
 
     tests/
       auth.test.js
@@ -486,10 +500,12 @@ Unit-тесты из <code>tests/</code> не запускаются по вре
       connector.test.js
       engine.test.js
       events.test.js
-      state.test.js
       logger.test.js
       media-link.test.js
       playlist.test.js
+      scheduler-index.test.js
+      scheduler-state.test.js
+      state.test.js
 
     docs/
       context.md
@@ -497,15 +513,15 @@ Unit-тесты из <code>tests/</code> не запускаются по вре
       development-steps.md
       cytube-environment-diagnostics.md
       STYLE-EXAMPLE.md
-      credentials.txt
 
     AGENTS.md
     readme.md
     package.json
     package-lock.json
+    eslint.config.js
     .env.example
 
-Некоторые части целевого MVP ещё не присутствуют в текущей структуре. В частности, пользовательский календарь и loader, административный интерфейс, а также модуль команд для другого бота добавляются на соответствующих этапах. Не следует считать их готовыми только потому, что они описаны в этом README или техническом задании.
+Целевой MVP ещё не полон: события-команды для другого бота (`config/commands.json`, `src/scheduler/commands.js`, `runCommand`) добавляются на этапе 7, каталог <code>config/</code> пока отсутствует, а переключатель «Команда боту» в форме календаря намеренно недоступен. Остальные части интерфейса из технического задания — календарь, loader, административная панель — уже присутствуют в репозитории.
 
 ## План разработки
 

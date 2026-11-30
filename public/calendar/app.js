@@ -9,6 +9,8 @@ const CLOCK_SYNC_INTERVAL_MS = 60_000;
 const MINIMUM_EVENT_LEAD_MS = 60_000;
 const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
 const CALENDAR_SLOT_MS = 15 * 60 * 1000;
+// Отступ начальной прокрутки: текущее время сервера попадает примерно на треть видимой сетки; единица — минуты.
+const INITIAL_SCROLL_LEAD_MINUTES = 60;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const adminApiBase = isAdminCalendar
   ? '/admin/api'
@@ -121,7 +123,7 @@ function createCalendar() {
     },
     slotDuration: '00:30:00',
     snapDuration: '00:15:00',
-    scrollTime: '07:00:00',
+    scrollTime: resolveInitialScrollTime(),
     allDaySlot: false,
     nowIndicator: true,
     height: '100%',
@@ -152,6 +154,19 @@ function createCalendar() {
     datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
+}
+
+/**
+ * Вычисляет стартовую прокрутку сетки: время сервера минус отступ, но не раньше начала дня.
+ * @returns {string} Время в формате HH:MM:SS для опции scrollTime FullCalendar.
+ */
+function resolveInitialScrollTime() {
+  const serverNow = getServerNow();
+  const minutesSinceMidnight = serverNow.getHours() * 60 + serverNow.getMinutes();
+  const scrollMinutes = Math.max(0, minutesSinceMidnight - INITIAL_SCROLL_LEAD_MINUTES);
+  const scrollHours = String(Math.floor(scrollMinutes / 60)).padStart(2, '0');
+  const scrollMinutePart = String(scrollMinutes % 60).padStart(2, '0');
+  return `${scrollHours}:${scrollMinutePart}:00`;
 }
 
 /**

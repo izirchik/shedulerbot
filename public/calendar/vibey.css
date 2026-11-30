@@ -1,6 +1,8 @@
 /*
  * Портирует тёмные токены Vibey mockup на общий room/admin календарь FullCalendar 6.
  * Использует штатные CSS-переменные календаря и локальные selectors только для недостающих деталей темы.
+ * Селекторы темы составные (`.vibey-demo.fc`): FullCalendar 6 добавляет класс `fc` к контейнеру
+ * `#calendar`, поэтому `.vibey-demo .fc` не совпадает и переменные `--fc-*` остаются светлыми.
  */
 :root.dark {
   color-scheme: dark;
@@ -61,6 +63,8 @@
   --bg-secondary: #171717;
   --bg-axis: color-mix(in oklab, #171717 50%, #0a0a0a);
   --bg-outside: #0a0a0a;
+  /* Тёмная заливка активной кнопки и основной кнопки шапки; на #0a0a0a читается без белых пятен. */
+  --bg-active: #262626;
   --border-primary: #404040;
   --border-secondary: #262626;
   --text-primary: #fafafa;
@@ -80,7 +84,7 @@
   background: var(--bg-primary);
 }
 
-.vibey-demo .fc {
+.vibey-demo.fc {
   --fc-page-bg-color: var(--bg-primary);
   --fc-neutral-bg-color: var(--bg-secondary);
   --fc-neutral-text-color: var(--text-primary);
@@ -90,8 +94,8 @@
   --fc-button-border-color: var(--border-primary);
   --fc-button-hover-bg-color: var(--bg-hover);
   --fc-button-hover-border-color: var(--border-primary);
-  --fc-button-active-bg-color: var(--brand);
-  --fc-button-active-border-color: var(--brand);
+  --fc-button-active-bg-color: var(--bg-active);
+  --fc-button-active-border-color: var(--border-primary);
   --fc-event-bg-color: var(--bg-secondary);
   --fc-event-border-color: var(--border-primary);
   --fc-event-text-color: var(--text-primary);
@@ -106,25 +110,25 @@
   background: var(--bg-primary);
 }
 
-.vibey-demo .fc .fc-toolbar {
+.vibey-demo.fc .fc-toolbar {
   flex-wrap: wrap;
   gap: 16px;
   align-items: center;
 }
 
-.vibey-demo .fc .fc-toolbar.fc-header-toolbar {
+.vibey-demo.fc .fc-toolbar.fc-header-toolbar {
   margin: 0;
   padding: 16px;
   border-bottom: 1px solid var(--border-secondary);
 }
 
-.vibey-demo .fc .fc-toolbar-chunk {
+.vibey-demo.fc .fc-toolbar-chunk {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.vibey-demo .fc .fc-toolbar-title {
+.vibey-demo.fc .fc-toolbar-title {
   color: var(--text-primary);
   font-size: 1.125rem;
   font-weight: 600;
@@ -159,7 +163,7 @@
   line-height: 1;
 }
 
-.vibey-demo .fc .fc-button {
+.vibey-demo.fc .fc-button {
   min-height: 36px;
   margin: 0;
   padding: 6px 12px;
@@ -170,97 +174,137 @@
   font-weight: 500;
 }
 
-.vibey-demo .fc .fc-button-primary {
+.vibey-demo.fc .fc-button-primary {
   color: var(--text-secondary);
   background: transparent;
 }
 
-.vibey-demo .fc .fc-button-primary:hover {
+.vibey-demo.fc .fc-button-primary:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
 
-.vibey-demo .fc .fc-button-primary:not(:disabled).fc-button-active,
-.vibey-demo .fc .fc-button-primary:not(:disabled):active {
-  color: var(--brand-fg);
-  background: var(--brand);
+.vibey-demo.fc .fc-button-primary:not(:disabled).fc-button-active,
+.vibey-demo.fc .fc-button-primary:not(:disabled):active {
+  color: var(--text-primary);
+  background: var(--bg-active);
 }
 
-.vibey-demo .fc .fc-button-group {
+.vibey-demo.fc .fc-button-group {
   overflow: hidden;
   border: 1px solid var(--border-primary);
   border-radius: 6px;
-  background: var(--bg-secondary);
+  background: var(--bg-primary);
 }
 
-.vibey-demo .fc .fc-button-group > .fc-button:not(:first-child) {
+.vibey-demo.fc .fc-button-group > .fc-button:not(:first-child) {
   margin-left: 0;
   border-left: 1px solid var(--border-secondary);
 }
 
-.vibey-demo .fc .fc-button-group > .fc-button:not(:last-child) {
+.vibey-demo.fc .fc-button-group > .fc-button:not(:last-child) {
   border-right: 0;
 }
 
-.vibey-demo .fc .fc-createEvent-button {
-  border: 1px solid var(--brand);
+.vibey-demo.fc .fc-createEvent-button {
+  border: 1px solid var(--border-primary);
   border-radius: 6px;
-  color: var(--brand-fg);
-  background: var(--brand);
+  color: var(--text-primary);
+  background: var(--bg-active);
   font-weight: 600;
 }
 
-.vibey-demo .fc .fc-createEvent-button:hover {
-  background: #d4d4d4;
+.vibey-demo.fc .fc-createEvent-button:hover {
+  background: var(--border-primary);
 }
 
-.vibey-demo .fc .fc-createEvent-button:disabled {
+.vibey-demo.fc .fc-createEvent-button:disabled {
   opacity: 0.55;
 }
 
-.vibey-demo .fc .fc-button:focus-visible {
+.vibey-demo.fc .fc-button:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
 
-.vibey-demo .fc .fc-scrollgrid,
-.vibey-demo .fc .fc-scrollgrid-section > * {
+.vibey-demo.fc .fc-scrollgrid,
+.vibey-demo.fc .fc-scrollgrid-section > * {
   border-color: var(--border-secondary);
 }
 
-.vibey-demo .fc .fc-col-header-cell {
+.vibey-demo.fc .fc-col-header-cell {
   background: var(--bg-primary);
 }
 
-.vibey-demo .fc .fc-timegrid-axis,
-.vibey-demo .fc .fc-timegrid-axis-frame,
-.vibey-demo .fc .fc-timegrid-slot-label {
+.vibey-demo.fc .fc-timegrid-axis,
+.vibey-demo.fc .fc-timegrid-axis-frame,
+.vibey-demo.fc .fc-timegrid-slot-label {
   background: var(--bg-axis);
 }
 
-.vibey-demo .fc .fc-timegrid-slot-label,
-.vibey-demo .fc .fc-col-header-cell-cushion {
+.vibey-demo.fc .fc-timegrid-slot-label,
+.vibey-demo.fc .fc-col-header-cell-cushion {
   color: var(--text-quaternary);
 }
 
-.vibey-demo .fc .fc-day-other {
+.vibey-demo.fc .fc-day-other {
   background: var(--bg-outside);
 }
 
-.vibey-demo .fc .fc-day-today {
+/* Дни соседнего месяца должны читаться как второстепенные, иначе месяц выглядит сбитым. */
+.vibey-demo.fc .fc-day-other .fc-daygrid-day-number {
+  color: var(--text-quaternary);
+}
+
+.vibey-demo.fc .fc-daygrid-day.fc-day-today {
   background: var(--bg-hover);
 }
 
-/* FullCalendar 6 has no slotMinHeight option; the Vibey 48px slat height keeps its scroll density. */
-.vibey-demo .fc .fc-timegrid-slots tr {
+/* В Vibey колонка «сегодня» в week/day не заливается: сегодня видно по подписи в заголовке. */
+.vibey-demo.fc .fc-timegrid-col.fc-day-today {
+  background: transparent;
+}
+
+/* В Vibey заголовок «сегодня» не заливается, а выделяется светлой подписью. */
+.vibey-demo.fc .fc-col-header-cell.fc-day-today {
+  background: var(--bg-primary);
+}
+
+.vibey-demo.fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Штатный скроллбар календаря в тёмной теме иначе остаётся светлым на Windows. */
+.vibey-demo.fc .fc-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-primary) var(--bg-primary);
+}
+
+.vibey-demo.fc .fc-scroller::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.vibey-demo.fc .fc-scroller::-webkit-scrollbar-track {
+  background: var(--bg-primary);
+}
+
+.vibey-demo.fc .fc-scroller::-webkit-scrollbar-thumb {
+  border-radius: 5px;
+  background: var(--border-primary);
+}
+
+/* В FullCalendar 6 нет опции slotMinHeight; высота строки 48px сохраняет плотность скролла как в Vibey. */
+.vibey-demo.fc .fc-timegrid-slots tr {
   height: 48px;
 }
 
-.vibey-demo .fc .fc-event {
+.vibey-demo.fc .fc-event {
   border-radius: 6px;
 }
 
-.vibey-demo .fc .fc-now-indicator-line {
+.vibey-demo.fc .fc-now-indicator-line {
   border-color: var(--now-line);
 }
 
@@ -283,15 +327,15 @@
 }
 
 @media (max-width: 760px) {
-  .vibey-demo .fc .fc-toolbar.fc-header-toolbar {
+  .vibey-demo.fc .fc-toolbar.fc-header-toolbar {
     align-items: flex-start;
   }
 
-  .vibey-demo .fc .fc-toolbar-chunk:first-child {
+  .vibey-demo.fc .fc-toolbar-chunk:first-child {
     flex-basis: 100%;
   }
 
-  .vibey-demo .fc .fc-toolbar-chunk:last-child {
+  .vibey-demo.fc .fc-toolbar-chunk:last-child {
     flex-wrap: wrap;
   }
 }
