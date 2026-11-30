@@ -295,7 +295,7 @@
   background: var(--border-primary);
 }
 
-/* В FullCalendar 6 нет опции slotMinHeight; высота строки 48px сохраняет плотность скролла как в Vibey. */
+/* В FullCalendar 6 нет опции slotMinHeight; одна часовая строка высотой 48px даёт вдвое меньшую сетку. */
 .vibey-demo.fc .fc-timegrid-slots tr {
   height: 48px;
 }
@@ -306,6 +306,27 @@
 
 .vibey-demo.fc .fc-now-indicator-line {
   border-color: var(--now-line);
+}
+
+/* Точки на обоих концах линии «сейчас»: центры держим внутри колонки, чтобы overflow контейнера не обрезал их. */
+.vibey-demo.fc .fc-timegrid-now-indicator-line::before,
+.vibey-demo.fc .fc-timegrid-now-indicator-line::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--now-line);
+  transform: translateY(-50%);
+}
+
+.vibey-demo.fc .fc-timegrid-now-indicator-line::before {
+  left: 0;
+}
+
+.vibey-demo.fc .fc-timegrid-now-indicator-line::after {
+  right: 0;
 }
 
 :root.dark dialog {
