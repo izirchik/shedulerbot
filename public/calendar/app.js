@@ -12,6 +12,7 @@ const CALENDAR_SLOT_MS = 15 * 60 * 1000;
 // Отступ начальной прокрутки: текущее время сервера попадает примерно на треть видимой сетки; единица — минуты.
 const INITIAL_SCROLL_LEAD_MINUTES = 60;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
+const isEmbeddedCalendar = new URLSearchParams(window.location.search).has('embed');
 const adminApiBase = isAdminCalendar
   ? '/admin/api'
   : '';
@@ -41,6 +42,7 @@ const eventError = document.querySelector('#event-error');
  * @throws {Error} Может отклонить Promise, если создание календаря или подключение выбрасывает ошибку.
  */
 async function initializeCalendarPage() {
+  document.body.classList.toggle('embedded', isEmbeddedCalendar);
   document.querySelector('#timezone-label').textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
   setCalendarStatus(isAdminCalendar ? 'Загрузка календаря администратора…' : 'Подключение к серверу…');
   registerCalendarControls();

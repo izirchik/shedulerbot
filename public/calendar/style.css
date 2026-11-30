@@ -100,6 +100,32 @@ button:disabled {
   background: transparent;
 }
 
+/* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет её без двойной прокрутки.
+   !important нужен потому, что FullCalendar пишет inline height:100% на контейнер календаря. */
+body.embedded main {
+  max-width: none;
+  padding: 8px;
+}
+
+body.embedded h1 {
+  font-size: 1.05rem;
+}
+
+body.embedded .toolbar {
+  margin-bottom: 8px;
+}
+
+body.embedded .bot-status {
+  margin-bottom: 8px;
+}
+
+body.embedded #calendar {
+  height: calc(100vh - 100px) !important;
+  min-height: 360px;
+  max-height: none;
+  padding: 8px;
+}
+
 dialog {
   width: min(560px, calc(100vw - 28px));
   max-height: 92vh;

@@ -16,59 +16,86 @@ const ADMIN_DIR = fileURLToPath(new URL('../public/admin', import.meta.url));
 const FULLCALENDAR_DIR = fileURLToPath(new URL('../node_modules/@fullcalendar', import.meta.url));
 // Статический мост не содержит конфигурацию; секреты и адрес бота встраиваются после JSON-экранирования.
 const LOADER_SCRIPT_TEMPLATE = `/**
- * Добавляет кнопку календаря и ограниченный мост подтверждения личности.
- * @returns {void} Настраивает iframe и сообщение challenge.
+ * Встраивает календарь в плейсхолдер #motd #calendar и оставляет ограниченный мост подтверждения личности.
+ * @returns {void} Ничего не возвращает; повторный запуск скрипта игнорируется.
  */
 (() => {
   'use strict';
   const settings = __LOADER_SETTINGS__;
-  if (window.__cytubeSchedulerLoader || document.getElementById('cytube-scheduler-button')) return;
+  const FRAME_ID = 'cytube-scheduler-frame';
+  const FRAME_STYLE = 'width:100%;height:clamp(460px,72vh,760px);border:0;display:block;border-radius:8px;background:#0a0a0a';
+  // Feature-флаг: календарь показывается только этому пользователю CyTube, пока идёт внедрение.
+  const FEATURE_FLAG_USER_NAME = 'Deenya';
+  // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
+  const FEATURE_FLAG_POLL_MS = 500;
+  if (window.__cytubeSchedulerLoader) return;
   window.__cytubeSchedulerLoader = true;
-  const style = document.createElement('style');
-  style.textContent = '#cytube-scheduler-button{position:fixed;right:16px;bottom:16px;z-index:2147483000;padding:10px 14px;border:0;border-radius:6px;background:#238636;color:white;font:600 14px sans-serif;cursor:pointer}#cytube-scheduler-dialog{width:min(1100px,94vw);height:min(820px,92vh);padding:0;border:1px solid #57606a;border-radius:8px}#cytube-scheduler-dialog::backdrop{background:#0009}#cytube-scheduler-frame{width:100%;height:100%;border:0}#cytube-scheduler-close{position:absolute;right:8px;top:8px;z-index:1;border:0;border-radius:4px;padding:8px;background:#f6f8fa;color:#24292f;cursor:pointer}';
-  document.head.append(style);
-  const button = document.createElement('button');
-  button.id = 'cytube-scheduler-button';
-  button.type = 'button';
-  button.textContent = 'Расписание';
-  const dialog = document.createElement('dialog');
-  dialog.id = 'cytube-scheduler-dialog';
-  const close = document.createElement('button');
-  close.id = 'cytube-scheduler-close';
-  close.type = 'button';
-  close.textContent = 'Закрыть';
-  const frame = document.createElement('iframe');
-  frame.id = 'cytube-scheduler-frame';
-  frame.title = 'Календарь расписания';
-  frame.src = settings.calendarUrl;
-  frame.referrerPolicy = 'origin';
-  dialog.append(close, frame);
-  document.body.append(button, dialog);
+  let activeFrame = null;
+  let syncScheduled = false;
+
   /**
-   * Открывает модальное окно по кнопке loader.
-   * @returns {void} Показывает окно календаря.
+   * Создаёт iframe календаря с текущими настройками.
+   * @returns {HTMLIFrameElement} Готовый iframe.
    */
-  button.addEventListener('click', () => dialog.showModal());
+  function createFrame() {
+    const frame = document.createElement('iframe');
+    frame.id = FRAME_ID;
+    frame.title = 'Календарь расписания';
+    frame.src = settings.calendarUrl;
+    frame.referrerPolicy = 'origin';
+    frame.style.cssText = FRAME_STYLE;
+    return frame;
+  }
+
   /**
-   * Закрывает модальное окно по кнопке.
-   * @returns {void} Закрывает диалог.
+   * Встраивает календарь в плейсхолдер MOTD, если тот появился или был перерисован.
+   * @returns {void} Ничего не возвращает; без плейсхолдера не делает ничего.
    */
-  close.addEventListener('click', () => dialog.close());
+  function syncCalendar() {
+    const placeholder = document.querySelector('#motd #calendar');
+    if (!placeholder) return;
+    if (activeFrame && activeFrame.isConnected && placeholder.contains(activeFrame)) return;
+    activeFrame = document.getElementById(FRAME_ID) || createFrame();
+    placeholder.replaceChildren(activeFrame);
+  }
+
   /**
-   * Закрывает диалог, если клик пришёл по его backdrop.
-   * @param {MouseEvent} event Событие мыши.
-   * @returns {void} Закрывает только backdrop.
+   * Выполняет одну отложенную синхронизацию.
+   * @returns {void} Ничего не возвращает.
    */
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
+  function flushSync() {
+    syncScheduled = false;
+    syncCalendar();
+  }
+
+  /**
+   * Планирует одну синхронизацию на кадр, чтобы не реагировать на каждое сообщение чата.
+   * @returns {void} Ничего не возвращает.
+   */
+  function scheduleSync() {
+    if (syncScheduled) return;
+    syncScheduled = true;
+    requestAnimationFrame(flushSync);
+  }
+
+  /**
+   * Следит за DOM комнаты: MOTD приходит после подключения и может перерисовываться.
+   * @returns {void} Ничего не возвращает.
+   */
+  function observeRoom() {
+    // MutationObserver — встроенный DOM API, а не класс проекта: без него не поймать поздний MOTD.
+    const observer = new MutationObserver(scheduleSync);
+    observer.observe(document.body, {childList: true, subtree: true});
+    window.addEventListener('load', scheduleSync);
+    scheduleSync();
+  }
   /**
    * Проверяет origin, источник и challenge перед отправкой единственного разрешённого PM.
    * @param {MessageEvent} event Сообщение от iframe календаря.
    * @returns {void} Отправляет AUTH challenge только аккаунту настроенного бота.
    */
   window.addEventListener('message', (event) => {
-    if (event.origin !== settings.serviceOrigin || event.source !== frame.contentWindow) return;
+    if (!activeFrame || event.origin !== settings.serviceOrigin || event.source !== activeFrame.contentWindow) return;
     const message = event.data;
     if (!message || message.type !== 'send-proof' || typeof message.challenge !== 'string') return;
     if (!/^[0-9a-f]{32}$/.test(message.challenge)) return;
@@ -76,6 +103,37 @@ const LOADER_SCRIPT_TEMPLATE = `/**
     if (!socket || typeof socket.emit !== 'function') return;
     socket.emit('pm', {to: settings.botName, msg: 'AUTH:' + message.challenge, meta: {}});
   });
+
+  /**
+   * Проверяет feature-флаг по имени текущего пользователя CyTube.
+   * @returns {boolean} Признак, что календарь разрешено показывать.
+   */
+  function isFeatureEnabled() {
+    const client = window.CLIENT;
+    return Boolean(client) && client.name === FEATURE_FLAG_USER_NAME;
+  }
+
+  /**
+   * Запускает встраивание сразу или ждёт появления CLIENT после логина.
+   * @returns {void} Ничего не возвращает; при выключенном флаге календарь не монтируется.
+   */
+  function startWhenEnabled() {
+    if (isFeatureEnabled()) {
+      observeRoom();
+      return;
+    }
+    const pollTimer = window.setInterval(() => {
+      if (!isFeatureEnabled()) return;
+      window.clearInterval(pollTimer);
+      observeRoom();
+    }, FEATURE_FLAG_POLL_MS);
+  }
+
+  if (document.body) {
+    startWhenEnabled();
+  } else {
+    document.addEventListener('DOMContentLoaded', startWhenEnabled);
+  }
 })();`;
 
 /**
@@ -376,7 +434,7 @@ function buildLoaderScript(config) {
   const serviceOrigin = new URL(config.publicBaseUrl).origin;
   const settings = safeJavaScriptLiteral({
     serviceOrigin,
-    calendarUrl: `${serviceOrigin}/calendar/`,
+    calendarUrl: `${serviceOrigin}/calendar/?embed=1`,
     botName: config.cytubeUser,
   });
   return LOADER_SCRIPT_TEMPLATE.replace('__LOADER_SETTINGS__', settings);
