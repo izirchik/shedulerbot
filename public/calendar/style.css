@@ -155,6 +155,17 @@ body.embedded #calendar {
   background: #a40e26;
 }
 
+#event-error-action .error-toggle-arrow {
+  display: inline-block;
+  margin-left: 6px;
+  transition: transform 120ms ease;
+}
+
+/* Стрелка вниз в свёрнутом состоянии и вверх — в развёрнутом. */
+#event-error-action[aria-expanded="true"] .error-toggle-arrow {
+  transform: rotate(180deg);
+}
+
 dialog {
   width: min(560px, calc(100vw - 28px));
   max-height: 92vh;

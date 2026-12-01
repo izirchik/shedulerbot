@@ -68,16 +68,16 @@
         </label>
       </div>
       <p id="event-error" class="form-error" role="alert" hidden></p>
-      <section id="event-error-panel" class="event-error-panel" hidden>
-        <pre id="event-error-panel-text"></pre>
-      </section>
       <div class="dialog-actions">
         <button id="event-action" class="danger-button" type="button" hidden></button>
-        <button id="event-error-action" class="error-button" type="button" aria-expanded="false" aria-controls="event-error-panel" hidden>Ошибка выполнения</button>
+        <button id="event-error-action" class="error-button" type="button" aria-expanded="false" aria-controls="event-error-panel" hidden>Ошибка выполнения <span class="error-toggle-arrow" aria-hidden="true">▾</span></button>
         <span class="action-spacer"></span>
         <button id="close-dialog" type="button" class="secondary-button">Закрыть</button>
         <button id="save-event" type="submit">Сохранить</button>
       </div>
+      <section id="event-error-panel" class="event-error-panel" hidden>
+        <pre id="event-error-panel-text"></pre>
+      </section>
     </form>
   </dialog>
 
