@@ -443,9 +443,7 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   eventError.hidden = true;
   eventErrorPanel.hidden = true;
   document.querySelector('#event-error-action').setAttribute('aria-expanded', 'false');
-  document.querySelector('#event-form-title').textContent = isEditing
-    ? `${event.title} — ${event.status}`
-    : 'Новое событие';
+  renderEventFormTitle(event, isEditing);
   document.querySelector('#event-title').value = event?.title || '';
   document.querySelector('#event-media-url').value = event?.media_url || '';
   document.querySelector('#event-skip-current').checked = Boolean(event?.skip_current);
@@ -466,6 +464,26 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   updateEventKindFields();
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
+}
+
+/**
+ * Показывает заголовок формы: для failed-события статус заменяется красным «Ошибка выполнения».
+ * @param {object | null} event Выбранное событие или null при создании.
+ * @param {boolean} isEditing Признак открытия существующего события.
+ * @returns {void} Ничего не возвращает.
+ */
+function renderEventFormTitle(event, isEditing) {
+  const title = document.querySelector('#event-form-title');
+  title.replaceChildren();
+  if (!isEditing) {
+    title.textContent = 'Новое событие';
+    return;
+  }
+  title.append(`${event.title} — `);
+  const statusLabel = document.createElement('span');
+  statusLabel.textContent = event.status === 'failed' ? 'Ошибка выполнения' : event.status;
+  if (event.status === 'failed') statusLabel.className = 'event-status-label--error';
+  title.append(statusLabel);
 }
 
 /**

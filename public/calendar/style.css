@@ -191,6 +191,11 @@ dialog::backdrop {
   font-size: 1.25rem;
 }
 
+/* Статус failed в заголовке карточки: «Ошибка выполнения» красным, отдельно от названия. */
+#event-form-title .event-status-label--error {
+  color: #ff8182;
+}
+
 #event-form label {
   display: grid;
   gap: 6px;
