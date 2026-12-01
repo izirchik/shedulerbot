@@ -76,6 +76,7 @@ function registerCalendarControls() {
   document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
+  document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
   document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
   document.querySelector('#event-kind').addEventListener('change', updateEventKindFields);
   document.querySelector('#mine-only').addEventListener('change', applyMineFilter);
@@ -154,7 +155,7 @@ function createCalendar() {
     eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
-    eventDidMount: handleEventDidMount,
+    eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
     datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
@@ -406,35 +407,11 @@ function setEventColor(element, status) {
 }
 
 /**
- * Применяет цвет статуса и добавляет кнопку error для failed-событий.
- * @param {{el: HTMLElement, event: import('@fullcalendar/core').EventApi}} mountInfo Данные монтирования события.
- * @returns {void} Ничего не возвращает.
+ * Открывает ошибку выбранного события из кнопки в форме.
+ * @returns {void} Ничего не возвращает; без выбранного события молча выходит.
  */
-function handleEventDidMount(mountInfo) {
-  const source = mountInfo.event.extendedProps.source;
-  setEventColor(mountInfo.el, mountInfo.event.extendedProps.status);
-  attachEventErrorButton(mountInfo.el, source);
-}
-
-/**
- * Добавляет кнопку error внутрь карточки failed-события, если сервер сохранил ошибку.
- * @param {HTMLElement} element Узел события FullCalendar.
- * @param {object} source Исходное событие с error_message.
- * @returns {void} Ничего не возвращает.
- */
-function attachEventErrorButton(element, source) {
-  if (source?.status !== 'failed' || !source.error_message) return;
-  if (element.querySelector('.event-error-button')) return;
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'event-error-button';
-  button.textContent = 'error';
-  button.title = 'Показать ошибку выполнения';
-  button.addEventListener('click', (clickEvent) => {
-    clickEvent.stopPropagation();
-    openEventErrorDialog(source);
-  });
-  element.append(button);
+function openSelectedEventError() {
+  if (state.selectedEvent) openEventErrorDialog(state.selectedEvent);
 }
 
 /**
@@ -504,6 +481,7 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
  */
 function updateEventAction(event, isReadOnly) {
   const eventAction = document.querySelector('#event-action');
+  const errorAction = document.querySelector('#event-error-action');
   const isRoomAdmin = !isAdminCalendar && Boolean(state.actor?.canDeleteNonScheduledEvents);
   const hasAdminAction = isAdminCalendar ? Boolean(state.actor?.isAdmin) : isRoomAdmin;
   const canCancelScheduledEvent = Boolean(
@@ -519,6 +497,7 @@ function updateEventAction(event, isReadOnly) {
   );
   eventAction.hidden = !canCancelScheduledEvent && !canDeleteNonScheduledEvent;
   eventAction.textContent = event?.status === 'scheduled' ? 'Отменить событие' : 'Удалить событие';
+  errorAction.hidden = !(event?.status === 'failed' && event.error_message);
 }
 
 /**

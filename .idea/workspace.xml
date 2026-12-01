@@ -1,20 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="render">
-      <change beforePath="$PROJECT_DIR$/.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/.env.example" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/context.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/context.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/credentials.txt" beforeDir="false" afterPath="$PROJECT_DIR$/docs/credentials.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/deployment-render.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/deployment-render.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/admin/admin.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/admin.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/admin/admin.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/admin.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/admin/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/index.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/readme.md" beforeDir="false" afterPath="$PROJECT_DIR$/readme.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/admin/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/admin/index.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/bot/playlist.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/playlist.js" afterDir="false" />
-    </list>
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="debug action  error message added" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -83,7 +70,7 @@
       <option name="presentableId" value="Default" />
       <updated>1796070666445</updated>
       <workItem from="1796070666788" duration="1081000" />
-      <workItem from="1796112453540" duration="8688000" />
+      <workItem from="1796112453540" duration="9249000" />
     </task>
     <task id="LOCAL-00001" summary="render">
       <option name="closed" value="true" />
@@ -93,7 +80,23 @@
       <option name="project" value="LOCAL" />
       <updated>1796125479523</updated>
     </task>
-    <option name="localTasksCounter" value="2" />
+    <task id="LOCAL-00002" summary="debug action  error message added">
+      <option name="closed" value="true" />
+      <created>1796132873193</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1796132873193</updated>
+    </task>
+    <task id="LOCAL-00003" summary="debug action  error message added">
+      <option name="closed" value="true" />
+      <created>1796133287006</created>
+      <option name="number" value="00003" />
+      <option name="presentableId" value="LOCAL-00003" />
+      <option name="project" value="LOCAL" />
+      <updated>1796133287006</updated>
+    </task>
+    <option name="localTasksCounter" value="4" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -103,7 +106,8 @@
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
     <MESSAGE value="render" />
-    <option name="LAST_COMMIT_MESSAGE" value="render" />
+    <MESSAGE value="debug action  error message added" />
+    <option name="LAST_COMMIT_MESSAGE" value="debug action  error message added" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
