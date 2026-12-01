@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="debug action  error message added" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="debug action  error message in calendar popup card" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -70,7 +70,7 @@
       <option name="presentableId" value="Default" />
       <updated>1796070666445</updated>
       <workItem from="1796070666788" duration="1081000" />
-      <workItem from="1796112453540" duration="9249000" />
+      <workItem from="1796112453540" duration="9585000" />
     </task>
     <task id="LOCAL-00001" summary="render">
       <option name="closed" value="true" />
@@ -96,7 +96,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796133287006</updated>
     </task>
-    <option name="localTasksCounter" value="4" />
+    <task id="LOCAL-00004" summary="debug action  error message in calendar popup card">
+      <option name="closed" value="true" />
+      <created>1796133623303</created>
+      <option name="number" value="00004" />
+      <option name="presentableId" value="LOCAL-00004" />
+      <option name="project" value="LOCAL" />
+      <updated>1796133623303</updated>
+    </task>
+    <option name="localTasksCounter" value="5" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -107,7 +115,8 @@
     <option name="CHECK_NEW_TODO" value="false" />
     <MESSAGE value="render" />
     <MESSAGE value="debug action  error message added" />
-    <option name="LAST_COMMIT_MESSAGE" value="debug action  error message added" />
+    <MESSAGE value="debug action  error message in calendar popup card" />
+    <option name="LAST_COMMIT_MESSAGE" value="debug action  error message in calendar popup card" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

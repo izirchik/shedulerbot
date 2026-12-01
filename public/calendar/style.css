@@ -126,29 +126,33 @@ body.embedded #calendar {
   padding: 8px;
 }
 
-/* Диалог с сохранённой ошибкой failed-события. */
-#error-dialog {
-  width: min(720px, calc(100vw - 28px));
-}
-
-#error-dialog form {
-  display: grid;
-  gap: 12px;
-  padding: 18px;
-}
-
-#error-dialog h2 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
-#error-dialog-text {
-  margin: 0;
-  max-height: 55vh;
+/* Разворачиваемый текст ошибки failed-события внутри формы. */
+.event-error-panel {
+  max-height: 40vh;
+  padding: 10px;
   overflow: auto;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: #0a0a0a;
+}
+
+.event-error-panel pre {
+  margin: 0;
+  color: #ff8182;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Кнопка «Ошибка выполнения»: красная, чтобы отличаться от «Закрыть» и «Сохранить». */
+#event-error-action {
+  border-color: #cf222e;
+  background: #cf222e;
+  color: #fff;
+}
+
+#event-error-action:hover {
+  background: #a40e26;
 }
 
 dialog {

@@ -33,8 +33,8 @@ const state = {
 const statusElement = document.querySelector('#calendar-status');
 const botStatusElement = document.querySelector('#bot-status');
 const calendarDialog = document.querySelector('#event-dialog');
-const errorDialog = document.querySelector('#error-dialog');
-const errorDialogText = document.querySelector('#error-dialog-text');
+const eventErrorPanel = document.querySelector('#event-error-panel');
+const eventErrorPanelText = document.querySelector('#event-error-panel-text');
 const eventForm = document.querySelector('#event-form');
 const eventError = document.querySelector('#event-error');
 
@@ -407,28 +407,21 @@ function setEventColor(element, status) {
 }
 
 /**
- * Открывает ошибку выбранного события из кнопки в форме.
+ * Разворачивает или сворачивает текст ошибки выбранного события внутри формы.
  * @returns {void} Ничего не возвращает; без выбранного события молча выходит.
  */
 function openSelectedEventError() {
-  if (state.selectedEvent) openEventErrorDialog(state.selectedEvent);
-}
-
-/**
- * Открывает диалог с полным текстом сохранённой ошибки события.
- * @param {object} source Событие с сохранённым error_message.
- * @returns {void} Ничего не возвращает.
- */
-function openEventErrorDialog(source) {
-  const lines = [
-    `Событие: ${source.title ?? ''}`,
-    `Статус: ${source.status ?? ''}`,
-    `Начало: ${source.start_at ?? ''}`,
-  ];
-  if (source.media_url) lines.push(`Ссылка: ${source.media_url}`);
-  lines.push('', source.error_message ?? 'Ошибка не сохранена');
-  errorDialogText.textContent = lines.join('\n');
-  errorDialog.showModal();
+  const button = document.querySelector('#event-error-action');
+  if (!state.selectedEvent) return;
+  const isExpanded = !eventErrorPanel.hidden;
+  if (isExpanded) {
+    eventErrorPanel.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  eventErrorPanelText.textContent = state.selectedEvent.error_message ?? 'Ошибка не сохранена';
+  eventErrorPanel.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
 }
 
 /**
@@ -448,6 +441,8 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   state.selectedEvent = event;
   eventForm.reset();
   eventError.hidden = true;
+  eventErrorPanel.hidden = true;
+  document.querySelector('#event-error-action').setAttribute('aria-expanded', 'false');
   document.querySelector('#event-form-title').textContent = isEditing
     ? `${event.title} — ${event.status}`
     : 'Новое событие';
@@ -498,6 +493,10 @@ function updateEventAction(event, isReadOnly) {
   eventAction.hidden = !canCancelScheduledEvent && !canDeleteNonScheduledEvent;
   eventAction.textContent = event?.status === 'scheduled' ? 'Отменить событие' : 'Удалить событие';
   errorAction.hidden = !(event?.status === 'failed' && event.error_message);
+  if (errorAction.hidden) {
+    eventErrorPanel.hidden = true;
+    errorAction.setAttribute('aria-expanded', 'false');
+  }
 }
 
 /**
