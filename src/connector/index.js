@@ -200,7 +200,8 @@ function attachEventHandlers(socket, auth, scheduler, bot) {
 async function runWrite(socket, auth, scheduler, bot, limit, action, input, acknowledge) {
   try {
     checkWriteLimit(limit);
-    if (action !== 'deletePast') checkBotReady(bot);
+    // Отмена и удаление — операции только с расписанием: бот им не нужен, как и hard delete.
+    if (action !== 'deletePast' && action !== 'cancel') checkBotReady(bot);
     const actor = getActor(auth, socket.id);
     log.trace({ socketId: socket.id, action, actor, raw: { input, actor } }, 'Начата операция записи');
     const event = await scheduler[action](actor, input);

@@ -76,16 +76,17 @@ function createScheduler({
   }
 
   /**
-   * Отменяет событие и перепланирует таймер после подтверждённой записи.
+   * Отменяет scheduled-событие удалением записи и перепланирует таймер.
    * @param {object} actor Пользователь, запросивший отмену.
    * @param {object} input Идентификатор и версия события.
-   * @returns {Promise<object>} Сохранённое отменённое событие.
+   * @returns {Promise<object>} Удалённое событие.
    * @throws {Error} С кодом invalid, not_found, locked, conflict или отказа прав, а также при ошибке БД или подписчика.
    */
   async function cancel(actor, input) {
     const event = await events.cancel(actor, input);
     engine.reschedule();
-    return notifyCancelledEvent(notifyChange, event);
+    notifyChange('remove', event);
+    return event;
   }
 
   const deletePast = createDeletePast(events, engine, notifyChange);
@@ -255,18 +256,6 @@ function logSchedulerChange(logger, type, event) {
  * @throws {Error} Передаёт ошибку подписчика после сохранения события.
  */
 function notifySavedEvent(notifyChange, event) {
-  notifyChange('upsert', event);
-  return event;
-}
-
-/**
- * Уведомляет подписчиков о сохранённой отмене и оставляет событие в календаре.
- * @param {Function} notifyChange Функция рассылки изменений календаря.
- * @param {object} event Отменённое событие.
- * @returns {object} Отменённое событие.
- * @throws {Error} Передаёт ошибку подписчика после сохранения отмены.
- */
-function notifyCancelledEvent(notifyChange, event) {
   notifyChange('upsert', event);
   return event;
 }

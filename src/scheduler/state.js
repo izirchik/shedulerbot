@@ -126,17 +126,6 @@ function createSchedulerState({ db, now = getCurrentTime }) {
       return updateEvent(db, events, scheduledEvents, event);
     },
     /**
-     * Сохраняет отмену события и обновляет RAM после подтверждения БД.
-     * @param {string} id Идентификатор события.
-     * @param {number} version Ожидаемая версия события.
-     * @returns {Promise<ScheduledEvent | null>} Отменённое событие либо null при конфликте.
-     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
-     */
-    cancelEvent: (id, version) => {
-      assertInitialized(isInitialized);
-      return cancelEvent(db, events, scheduledEvents, id, version);
-    },
-    /**
      * Повторно ставит failed-медиа в очередь после подтверждения БД.
      * @param {string} id Идентификатор события.
      * @param {number} version Ожидаемая версия записи.
@@ -223,7 +212,35 @@ function createDeleteEventApi(db, events, scheduledEvents, isInitialized) {
       assertInitialized(isInitialized());
       return deletePastEvent(db, events, scheduledEvents, id);
     },
+    /**
+     * Удаляет scheduled-событие вместе с RAM-записью: отмена выполняется безвозвратным удалением.
+     * @param {string} id Идентификатор события.
+     * @param {number} version Ожидаемая версия записи.
+     * @returns {Promise<ScheduledEvent | null>} Удалённая запись или null при конфликте версии/статуса.
+     * @throws {Error} Если RAM-состояние не инициализировано или DELETE завершился ошибкой.
+     */
+    deleteScheduledEvent: (id, version) => {
+      assertInitialized(isInitialized());
+      return deleteScheduledEvent(db, events, scheduledEvents, id, version);
+    },
   };
+}
+
+/**
+ * Удаляет scheduled-событие из БД и RAM только после подтверждения SQL.
+ * @param {object} db Интерфейс SQL-операций событий.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {string} id Идентификатор события.
+ * @param {number} version Ожидаемая версия записи.
+ * @returns {Promise<ScheduledEvent | null>} Удалённая запись или null, если её уже закрепил scheduler.
+ * @throws {Error} Передаёт ошибку SQL DELETE.
+ */
+async function deleteScheduledEvent(db, events, scheduledEvents, id, version) {
+  const deleted = await db.deleteScheduledEvent(id, version);
+  if (!deleted) return null;
+  deleteEvent(events, scheduledEvents, id);
+  return deleted;
 }
 
 /**
@@ -371,21 +388,6 @@ async function insertEvent(db, events, scheduledEvents, event) {
  */
 async function updateEvent(db, events, scheduledEvents, event) {
   const saved = await db.updateEvent(event);
-  if (saved) replaceEvent(events, scheduledEvents, saved);
-  return saved;
-}
-
-/**
- * Сохраняет отмену и обновляет RAM только после DB-подтверждения.
- * @param {object} db Интерфейс SQL-операций над событиями расписания.
- * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
- * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
- * @param {string} id Идентификатор события.
- * @param {number} version Ожидаемая версия события.
- * @returns {Promise<ScheduledEvent | null>} Отменённое событие либо null при конфликте версии.
- */
-async function cancelEvent(db, events, scheduledEvents, id, version) {
-  const saved = await db.cancelEvent(id, version);
   if (saved) replaceEvent(events, scheduledEvents, saved);
   return saved;
 }

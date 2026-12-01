@@ -404,14 +404,6 @@ function buildSchedulerQueries(pool) {
      * @throws {Error} Если запрос обновления не выполнен.
      */
     updateEvent: (event) => updateEvent(pool, event),
-    /**
-     * Отменяет событие при совпадении версии и статуса.
-     * @param {string} id Идентификатор события.
-     * @param {number} version Ожидаемая версия события.
-     * @returns {Promise<object | null>} Отменённая запись либо null при конфликте.
-     * @throws {Error} Если запрос отмены не выполнен.
-     */
-    cancelEvent: (id, version) => cancelEvent(pool, id, version),
   };
 }
 
@@ -439,6 +431,14 @@ function buildAdminQueries(pool) {
      * @throws {Error} Если SQL-операция удаления не выполнена.
      */
     deletePastEvent: (id) => deletePastEvent(pool, id),
+    /**
+     * Удаляет ещё не запущенное событие по id и версии: отмена scheduled выполняется удалением.
+     * @param {string} id Идентификатор события.
+     * @param {number} version Ожидаемая версия записи.
+     * @returns {Promise<object | null>} Удалённое событие либо null, если статус уже изменился.
+     * @throws {Error} Если SQL-операция удаления не выполнена.
+     */
+    deleteScheduledEvent: (id, version) => deleteSchedulerEvent(pool, id, version),
   };
 }
 
@@ -491,20 +491,6 @@ async function updateEvent(pool, event) {
 }
 
 /**
- * Отменяет событие только при совпадении версии и scheduled-статуса.
- * @param {Pool} pool Пул соединений PostgreSQL.
- * @param {string} id Идентификатор события.
- * @param {number} version Ожидаемая версия события.
- * @returns {Promise<object | null>} Отменённая запись либо null при конфликте.
- * @throws {Error} Если запрос отмены не выполнен.
- */
-async function cancelEvent(pool, id, version) {
-  const sql = `UPDATE scheduled_events SET status = 'cancelled', version = version + 1, updated_at = now()
-    WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
-  return (await queryWithTrace(pool, sql, [id, version], 'cancel event')).rows[0] || null;
-}
-
-/**
  * Удаляет событие только если оно уже не имеет статус scheduled.
  * @param {Pool} pool Пул соединений PostgreSQL.
  * @param {string} id Идентификатор события.
@@ -516,6 +502,22 @@ async function deletePastEvent(pool, id) {
     WHERE id = $1 AND status <> 'scheduled'
     RETURNING *;`;
   return (await queryWithTrace(pool, sql, [id], 'delete non-scheduled event')).rows[0] || null;
+}
+
+/**
+ * Удаляет scheduled-событие, если версия и статус всё ещё совпадают.
+ * Условие по статусу не даёт удалить событие, которое scheduler уже закрепил как processing.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} id Идентификатор события.
+ * @param {number} version Ожидаемая версия записи.
+ * @returns {Promise<object | null>} Удалённое событие либо null при изменении версии или статуса.
+ * @throws {Error} Если DELETE-запрос завершился ошибкой.
+ */
+async function deleteSchedulerEvent(pool, id, version) {
+  const sql = `DELETE FROM scheduled_events
+    WHERE id = $1 AND version = $2 AND status = 'scheduled'
+    RETURNING *;`;
+  return (await queryWithTrace(pool, sql, [id, version], 'delete scheduled event')).rows[0] || null;
 }
 
 /**

@@ -769,25 +769,25 @@ async function saveChangedTime(event, revert) {
 }
 
 /**
- * Отменяет выбранное событие через нужный транспорт.
+ * Отменяет запланированное событие безвозвратным удалением через нужный транспорт.
  * @returns {Promise<void>} Завершается после ответа сервера и обновления календаря.
  */
 async function cancelSelectedEvent() {
   const event = state.selectedEvent;
-  if (!event || !window.confirm(`Отменить событие «${event.title}»?`)) return;
+  if (!event || !window.confirm(`Удалить событие «${event.title}»? Оно исчезнет из календаря.`)) return;
   try {
-    let cancelled;
+    let deleted;
     if (isAdminCalendar) {
-      cancelled = (await fetchAdminApi(
+      deleted = (await fetchAdminApi(
         `/events/${encodeURIComponent(event.id)}/cancel`,
         jsonRequest('POST', { version: event.version }),
       )).event;
     } else {
-      cancelled = await writeWithAuthorization('event:cancel', { id: event.id, version: event.version });
+      deleted = await writeWithAuthorization('event:cancel', { id: event.id, version: event.version });
     }
-    applyCalendarChange({ type: 'upsert', event: cancelled });
+    applyCalendarChange({ type: 'remove', event: deleted });
     calendarDialog.close();
-    setCalendarStatus('Событие отменено.');
+    setCalendarStatus('Событие удалено.');
   } catch (error) {
     showEventError(error.message);
   }

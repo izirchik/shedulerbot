@@ -44,14 +44,24 @@ async function updateEvent(db, can, config, now, actor, input) {
   return saved;
 }
 
+/**
+ * Отменяет запланированное событие безвозвратным удалением записи.
+ * Отдельного статуса cancelled больше нет: пользователь нажимает «Отменить», и событие исчезает.
+ * @param {object} db Интерфейс RAM/БД для поиска и удаления события.
+ * @param {Function} can Проверяет права на отмену.
+ * @param {object} actor Подтверждённая личность.
+ * @param {{id: string, version: number}} input Идентификатор и версия события.
+ * @returns {Promise<object>} Удалённая запись для broadcast.
+ * @throws {Error} Бросает fail('invalid', ...), fail('not_found', ...), fail('locked', ...) или fail('conflict', ...).
+ */
 async function cancelEvent(db, can, actor, input) {
   log.trace({ actor, eventId: input?.id, version: input?.version, raw: input }, 'Начата отмена события');
   const existing = await findEditableEvent(db, input);
   checkPermission(can, actor, 'cancel', existing);
-  const cancelled = await db.cancelEvent(existing.id, input.version);
-  if (!cancelled) throw fail('conflict', 'Событие было изменено другим пользователем');
-  log.info({ eventId: cancelled.id, version: cancelled.version }, 'Событие отменено');
-  return cancelled;
+  const deleted = await db.deleteScheduledEvent(existing.id, input.version);
+  if (!deleted) throw fail('conflict', 'Событие изменилось или уже выполняется');
+  log.info({ eventId: deleted.id }, 'Запланированное событие отменено и удалено');
+  return deleted;
 }
 
 /**

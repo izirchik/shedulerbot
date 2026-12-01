@@ -267,7 +267,7 @@ function createEventRow(event) {
   const actions = document.createElement('td');
 
   if (event.status === 'scheduled') {
-    actions.append(createActionButton('Отменить', 'cancel-action', () => void cancelEvent(event)));
+    actions.append(createActionButton('Удалить', 'danger-action', () => void deleteScheduledEvent(event)));
   }
   if (event.status === 'failed' && event.kind === 'media') {
     actions.append(createActionButton('Повторить', '', () => void retryEvent(event)));
@@ -308,12 +308,12 @@ function createActionButton(label, className, action) {
 }
 
 /**
- * Отменяет запланированное событие с сохранённой версией.
- * @param {object} event Отменяемое событие.
+ * Удаляет запланированное событие через cancel-endpoint, который теперь удаляет запись.
+ * @param {object} event Удаляемое событие.
  * @returns {Promise<void>} Завершается после подтверждения API.
  */
-async function cancelEvent(event) {
-  if (!window.confirm(`Отменить «${event.title}»?`)) return;
+async function deleteScheduledEvent(event) {
+  if (!window.confirm(`Удалить «${event.title}» без возможности восстановления?`)) return;
   await runEventAction(
     `/events/${encodeURIComponent(event.id)}/cancel`,
     { version: event.version },
