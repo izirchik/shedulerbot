@@ -33,6 +33,8 @@ const state = {
 const statusElement = document.querySelector('#calendar-status');
 const botStatusElement = document.querySelector('#bot-status');
 const calendarDialog = document.querySelector('#event-dialog');
+const errorDialog = document.querySelector('#error-dialog');
+const errorDialogText = document.querySelector('#error-dialog-text');
 const eventForm = document.querySelector('#event-form');
 const eventError = document.querySelector('#event-error');
 
@@ -152,7 +154,7 @@ function createCalendar() {
     eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
-    eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
+    eventDidMount: handleEventDidMount,
     datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
@@ -401,6 +403,55 @@ function eventColor(status) {
 function setEventColor(element, status) {
   element.style.backgroundColor = eventColor(status);
   element.style.borderColor = eventColor(status);
+}
+
+/**
+ * Применяет цвет статуса и добавляет кнопку error для failed-событий.
+ * @param {{el: HTMLElement, event: import('@fullcalendar/core').EventApi}} mountInfo Данные монтирования события.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleEventDidMount(mountInfo) {
+  const source = mountInfo.event.extendedProps.source;
+  setEventColor(mountInfo.el, mountInfo.event.extendedProps.status);
+  attachEventErrorButton(mountInfo.el, source);
+}
+
+/**
+ * Добавляет кнопку error внутрь карточки failed-события, если сервер сохранил ошибку.
+ * @param {HTMLElement} element Узел события FullCalendar.
+ * @param {object} source Исходное событие с error_message.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachEventErrorButton(element, source) {
+  if (source?.status !== 'failed' || !source.error_message) return;
+  if (element.querySelector('.event-error-button')) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'event-error-button';
+  button.textContent = 'error';
+  button.title = 'Показать ошибку выполнения';
+  button.addEventListener('click', (clickEvent) => {
+    clickEvent.stopPropagation();
+    openEventErrorDialog(source);
+  });
+  element.append(button);
+}
+
+/**
+ * Открывает диалог с полным текстом сохранённой ошибки события.
+ * @param {object} source Событие с сохранённым error_message.
+ * @returns {void} Ничего не возвращает.
+ */
+function openEventErrorDialog(source) {
+  const lines = [
+    `Событие: ${source.title ?? ''}`,
+    `Статус: ${source.status ?? ''}`,
+    `Начало: ${source.start_at ?? ''}`,
+  ];
+  if (source.media_url) lines.push(`Ссылка: ${source.media_url}`);
+  lines.push('', source.error_message ?? 'Ошибка не сохранена');
+  errorDialogText.textContent = lines.join('\n');
+  errorDialog.showModal();
 }
 
 /**

@@ -126,6 +126,53 @@ body.embedded #calendar {
   padding: 8px;
 }
 
+/* Кнопка отладки на карточке failed-события; позиционируется внутри .fc-event. */
+#calendar .fc-event {
+  position: relative;
+}
+
+.event-error-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  padding: 0 4px;
+  border: 1px solid rgb(255 255 255 / 65%);
+  border-radius: 4px;
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+  font: 600 10px/16px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.event-error-button:hover {
+  background: rgb(0 0 0 / 85%);
+}
+
+#error-dialog {
+  width: min(720px, calc(100vw - 28px));
+}
+
+#error-dialog form {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+
+#error-dialog h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+#error-dialog-text {
+  margin: 0;
+  max-height: 55vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 dialog {
   width: min(560px, calc(100vw - 28px));
   max-height: 92vh;
