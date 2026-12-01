@@ -14,6 +14,10 @@ import { createLogger, stopDebugWarning } from './logger.js';
 const log = createLogger('index');
 // Отсечка graceful shutdown — 10 секунд, чтобы дождаться активной scheduler-операции.
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+// Окно ожидания leader-lock при пересечении деплоев на Render; единица — миллисекунды.
+const LEADER_LOCK_WAIT_MS = 60_000;
+// Интервал между попытками получить leader-lock; единица — миллисекунды.
+const LEADER_LOCK_RETRY_MS = 2_000;
 
 /**
  * Собирает приложение и запускает компоненты в порядке их зависимостей.
@@ -41,7 +45,7 @@ async function main() {
 
   registerErrorHandlers();
 
-  await db.acquireLeaderLock();
+  await acquireLeaderLockWithWait(db);
   await scheduler.initialize();
   const connector = createConnector({ httpServer: web.server, auth, scheduler, bot, config });
   registerShutdown(web.server, db, bot, scheduler, connector);
@@ -76,6 +80,58 @@ async function main() {
   await bot.start();
   scheduler.start();
   log.info({ port: config.port }, 'Приложение запущено');
+}
+
+/**
+ * Получает leader-lock, ожидая освобождения при пересечении деплоев.
+ * Render может поднять новый инстанс до остановки старого; без ожидания новый процесс
+ * упал бы на занятом advisory lock, и деплой выглядел бы сломанным. Реальные ошибки БД
+ * не ретраятся — они означают неверную конфигурацию или недоступную базу.
+ * @param {object} db Интерфейс БД с методом acquireLeaderLock().
+ * @returns {Promise<void>} Завершается после получения lock.
+ * @throws {Error} Ошибка БД или ошибка занятого lock после истечения окна ожидания.
+ */
+async function acquireLeaderLockWithWait(db) {
+  const waitUntil = Date.now() + LEADER_LOCK_WAIT_MS;
+  let attempt = 0;
+  for (;;) {
+    attempt += 1;
+    if (await tryAcquireLeaderLock(db)) return;
+    if (Date.now() >= waitUntil) {
+      const timeoutError = new Error('Leader-lock занят дольше отведённого окна ожидания');
+      timeoutError.code = 'LEADER_LOCK_BUSY';
+      throw timeoutError;
+    }
+    log.warn({ attempt, retryDelayMs: LEADER_LOCK_RETRY_MS, waitMs: LEADER_LOCK_WAIT_MS }, 'Leader-lock занят, ждём освобождения');
+    await waitForLeaderLockRetry(LEADER_LOCK_RETRY_MS);
+  }
+}
+
+/**
+ * Пытается получить leader-lock и отличает занятый lock от реальной ошибки БД.
+ * @param {object} db Интерфейс БД с методом acquireLeaderLock().
+ * @returns {Promise<boolean>} true — lock получен; false — lock удерживает другой экземпляр.
+ * @throws {Error} Любая ошибка, кроме занятого leader-lock.
+ */
+async function tryAcquireLeaderLock(db) {
+  try {
+    await db.acquireLeaderLock();
+    return true;
+  } catch (err) {
+    if (err.code === 'LEADER_LOCK_BUSY') return false;
+    throw err;
+  }
+}
+
+/**
+ * Ждёт заданное время перед следующей попыткой получить leader-lock.
+ * @param {number} milliseconds Длительность ожидания в миллисекундах.
+ * @returns {Promise<void>} Завершается по таймеру.
+ */
+function waitForLeaderLockRetry(milliseconds) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
 }
 
 /**

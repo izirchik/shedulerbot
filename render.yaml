@@ -1,0 +1,41 @@
+# Render Blueprint для CyTube Scheduler: один Web Service, один инстанс.
+# Секреты (DATABASE_URL, пароли CyTube, ADMIN_*) задаются в дашборде Render:
+# sync: false просит ввести значение при создании сервиса и не хранит его в репозитории.
+# PORT задавать не нужно — Render подставляет его сам.
+# PUBLIC_BASE_URL тоже не задаём: Render выставляет RENDER_EXTERNAL_URL, и приложение
+# берёт его автоматически. Явный PUBLIC_BASE_URL добавляйте в Environment только при
+# подключении собственного домена — он имеет приоритет над адресом onrender.com.
+#
+# Внимание: план free засыпает без входящих запросов и останавливает таймер планировщика.
+# Для реального расписания выберите платный always-on инстанс или VPS.
+services:
+  - type: web
+    name: cytube-scheduler
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /state
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CYTUBE_HOST
+        sync: false
+      - key: CYTUBE_CHANNEL
+        sync: false
+      - key: CYTUBE_USER
+        sync: false
+      - key: CYTUBE_PASSWORD
+        sync: false
+      - key: CYTUBE_CHANNEL_PASSWORD
+        sync: false
+      - key: CYTUBE_ORIGIN
+        sync: false
+      - key: CYTUBE_SOCKET_URL
+        sync: false
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

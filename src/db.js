@@ -294,6 +294,8 @@ async function acquireLeaderLock(pool, state, telemetry) {
     log.warn({ lockKey: LEADER_LOCK_KEY }, 'Leader-lock уже удерживается другим экземпляром');
     client.release();
     const lockError = new Error('Другой экземпляр уже удерживает leader lock');
+    // Код нужен вызывающему коду, чтобы отличить занятый lock от реальной ошибки БД.
+    lockError.code = 'LEADER_LOCK_BUSY';
     completeDatabaseAccess(telemetry, telemetry.sequence, 'acquire leader lock', lockError);
     throw lockError;
   }

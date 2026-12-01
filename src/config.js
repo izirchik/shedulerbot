@@ -38,7 +38,7 @@ function loadConfig() {
 function readEnv() {
   return {
     port:                  parseInt(process.env.PORT, 10) || 3000,
-    publicBaseUrl:         process.env.PUBLIC_BASE_URL || '',
+    publicBaseUrl:         readPublicBaseUrl(),
     databaseUrl:           process.env.DATABASE_URL || '',
 
     cytubeHost:            process.env.CYTUBE_HOST || '',
@@ -66,6 +66,20 @@ function readEnv() {
     trace:                 (process.env.TRACE || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
+}
+
+/**
+ * Определяет публичный адрес сервиса: явный PUBLIC_BASE_URL или адрес, выданный Render.
+ * Render выставляет RENDER_EXTERNAL_URL (и RENDER_EXTERNAL_HOSTNAME) для Web Service,
+ * поэтому на onrender.com адрес не нужно вводить вручную. Явное значение остаётся главным:
+ * при своём домене Render продолжает отдавать onrender.com, а нам нужен кастомный origin.
+ * @returns {string} Публичный HTTPS-адрес сервиса или пустая строка, если адрес неизвестен.
+ */
+function readPublicBaseUrl() {
+  if (process.env.PUBLIC_BASE_URL) return process.env.PUBLIC_BASE_URL;
+  if (process.env.RENDER_EXTERNAL_URL) return process.env.RENDER_EXTERNAL_URL;
+  if (process.env.RENDER_EXTERNAL_HOSTNAME) return `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`;
+  return '';
 }
 
 /**
@@ -153,7 +167,7 @@ function getMissingVariableName([name]) {
  */
 function exitWithMissing(missing) {
   log.error({ missing }, 'Не заданы обязательные переменные');
-  log.error({}, 'Скопируйте .env.example в .env и заполните значения');
+  log.error({}, 'Заполните переменные локально в .env или на хостинге в Environment (шаблон — .env.example)');
   process.exit(1);
 }
 
