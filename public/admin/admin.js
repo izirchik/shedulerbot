@@ -262,6 +262,8 @@ function createEventRow(event) {
   const creator = createTextCell(event.created_by);
   const kind = createTextCell(event.kind);
   const status = createTextCell(event.status);
+  const failure = createTextCell(event.error_message);
+  failure.className = 'event-error';
   const actions = document.createElement('td');
 
   if (event.status === 'scheduled') {
@@ -274,7 +276,7 @@ function createEventRow(event) {
     actions.append(createActionButton('Удалить', 'danger-action', () => void deleteEvent(event)));
   }
   if (!actions.childElementCount) actions.textContent = '—';
-  row.append(start, title, creator, kind, status, actions);
+  row.append(start, title, creator, kind, status, failure, actions);
   return row;
 }
 

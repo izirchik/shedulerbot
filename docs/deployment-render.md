@@ -95,7 +95,7 @@ Blueprint задаёт:
 Особенности:
 
 - `PORT` подставляет Render.
-- `PUBLIC_BASE_URL` можно не задавать: на Render берётся `RENDER_EXTERNAL_URL` (`https://<service>.onrender.com`). Явное значение нужно при своём домене.
+- `PUBLIC_BASE_URL` не задавайте: на Render приложение берёт `RENDER_EXTERNAL_URL` (`https://<service>.onrender.com`) автоматически. Единственное исключение — собственный домен: тогда значение задаётся явно и имеет приоритет.
 - `NODE_ENV=production` включает проверки: `PUBLIC_BASE_URL` при включённой админке обязан быть HTTPS, а точные `DEBUG=1` и `TRACE=1` запрещены. Для диагностики используйте `DEBUG=bot,db` или `TRACE=bot,connector`.
 - Секреты держите только в Environment Render. Не коммитьте `.env` и не вставляйте значения в документацию и логи.
 

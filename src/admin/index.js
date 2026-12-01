@@ -196,7 +196,9 @@ function asyncRoute(handler) {
 }
 
 /**
- * Формирует безопасный JSON-ответ при ошибке admin API.
+ * Формирует JSON-ответ административного API с реальным текстом ошибки для отладки.
+ * Admin API защищён Basic-аутентификацией и same-origin проверками, поэтому маскировать
+ * сообщение сервера здесь не нужно: без него причину сбоя видно только в логах Render.
  * @param {Error} error Ошибка маршрута.
  * @param {import('express').Request} request HTTP-запрос.
  * @param {import('express').Response} response HTTP-ответ.
@@ -214,7 +216,7 @@ function reportAdminError(error, request, response, next) {
   response.status(status).json({
     error: {
       code,
-      message: status >= 500 ? 'Операцию выполнить не удалось' : error.message,
+      message: error.message,
     },
   });
 }

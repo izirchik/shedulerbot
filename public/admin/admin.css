@@ -251,6 +251,14 @@ th {
   font-size: 0.9rem;
 }
 
+/* Ошибка выполнения может содержать длинный URL из queueFail; переносим, а не растягиваем таблицу. */
+td.event-error {
+  max-width: 360px;
+  color: #ff8182;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 td button {
   margin: 2px;
   padding: 5px 8px;

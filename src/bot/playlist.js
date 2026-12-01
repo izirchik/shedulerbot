@@ -150,14 +150,7 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
     log.trace({ event: 'queueFail', raw: data }, 'CyTube → queueFail');
     if (!isMatchingQueueFail(data, media)) return;
     cleanup();
-    const error = new Error(data?.msg || 'CyTube отклонил добавление видео');
-    error.externalEffectStarted = true;
-    error.effectRejected = true;
-    log.warn({ err: error, media: short(media) }, 'CyTube отклонил добавление в плейлист');
-    if (log.isLevelEnabled('trace')) {
-      log.trace({ raw: { media, queueFail: data } }, 'Payload отклонённого queue');
-    }
-    reject(error);
+    rejectQueueFailure(media, data, reject);
   };
 
   /**
@@ -211,6 +204,28 @@ function attachQueueListeners(socket, botNameLower, media, resolve, reject) {
       return cleanup;
     }
   );
+}
+
+/**
+ * Формирует ошибку отказа queue с реальными деталями CyTube для отладки.
+ * Сообщение CyTube часто общее («unknown issue»), а link из payload показывает,
+ * что именно он пытался открыть; без него причину видно только в trace-логе.
+ * @param {{type: string, id: string}} media Медиа, добавление которого ожидалось.
+ * @param {object} data Payload queueFail от CyTube.
+ * @param {Function} reject Завершает ожидание ошибкой.
+ * @returns {void} Ничего не возвращает.
+ */
+function rejectQueueFailure(media, data, reject) {
+  const rejectionReason = short(String(data?.msg || JSON.stringify(data ?? {})));
+  const rejectedLink = data?.link ? `; link: ${short(String(data.link))}` : '';
+  const error = new Error(`CyTube отклонил добавление: ${rejectionReason}${rejectedLink}`);
+  error.externalEffectStarted = true;
+  error.effectRejected = true;
+  log.warn({ err: error, media: short(media) }, 'CyTube отклонил добавление в плейлист');
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ raw: { media, queueFail: data } }, 'Payload отклонённого queue');
+  }
+  reject(error);
 }
 
 /**
