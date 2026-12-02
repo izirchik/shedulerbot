@@ -128,8 +128,8 @@ function createCalendar() {
     views: {
       compactWeek: {
         type: 'timeGridWeek',
-        slotDuration: '06:00:00',
-        slotLabelInterval: '06:00:00',
+        slotDuration: '01:00:00',
+        slotLabelInterval: '01:00:00',
         slotLabelFormat: {
           hour: '2-digit',
           hour12: false,

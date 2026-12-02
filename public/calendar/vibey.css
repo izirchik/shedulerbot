@@ -393,35 +393,43 @@
   background: var(--bg-secondary);
 }
 
-.vibey-demo.vibey-compact.fc .fc-timegrid-slots tr {
-  height: 46px;
+.vibey-demo.vibey-compact.fc .fc-timegrid-slots tr,
+.vibey-demo.vibey-compact.fc .fc-timegrid-slot {
+  height: 23px;
 }
 
-/* В компактном виде все 4 строки (00:00–24:00) помещаются целиком без внутренней прокрутки. */
+.vibey-demo.vibey-compact.fc .fc-timegrid-slot {
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+/* В компактном виде все 24 часовые строки (00–23) помещаются целиком без внутренней прокрутки. */
 .vibey-demo.vibey-compact.fc .fc-scroller {
   overflow: hidden !important;
 }
 
 .vibey-demo.vibey-compact.fc .fc-timegrid-slot-label-cushion {
-  padding: 0 10px;
-  font-size: 0.85rem;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  line-height: 1;
 }
 
 .vibey-demo.vibey-compact.fc .fc-timegrid-event {
   bottom: auto;
-  height: 24px;
-  min-height: 24px;
-  margin: 0 6px;
-  padding: 0 10px;
+  height: 19px;
+  min-height: 19px;
+  margin: 1px 4px;
+  padding: 0 8px;
   border-radius: 9999px;
   box-shadow: none;
 }
 
 .vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-main {
   display: flex;
+  height: 100%;
   align-items: center;
   justify-content: center;
-  padding: 2px 4px;
+  padding: 0 2px;
   overflow: hidden;
 }
 
@@ -431,9 +439,9 @@
 
 .vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title {
   overflow: hidden;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
