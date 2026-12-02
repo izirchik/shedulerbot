@@ -200,14 +200,18 @@ body.embedded.compact-mode #calendar {
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* Кнопка «Ошибка выполнения»: красная, чтобы отличаться от «Закрыть» и «Сохранить». */
-#event-error-action {
+.event-error-panel.event-error-panel--neutral pre {
+  color: #d4d4d4;
+}
+
+/* Кнопка «Ошибка выполнения» красная; в статусе command_sent («Лог бота») снимается класс error-button и остаётся стандартный цвет кнопки. */
+#event-error-action.error-button {
   border-color: #cf222e;
   background: #cf222e;
   color: #fff;
 }
 
-#event-error-action:hover {
+#event-error-action.error-button:hover {
   background: #a40e26;
 }
 

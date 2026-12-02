@@ -358,20 +358,60 @@ function buildSchedulerQueries(pool) {
         WHERE id = $1 AND status = 'scheduled' RETURNING *;`;
       return (await queryWithTrace(pool, sql, [id], 'claim event before execution')).rows[0] || null;
     },
+    ...buildStatusTransitionQueries(pool),
     /**
-     * Сохраняет подтверждённое завершение внешнего действия.
+     * Вставляет событие календаря.
+     * @param {object} event Проверенное событие для сохранения.
+     * @returns {Promise<object>} Созданная запись PostgreSQL.
+     * @throws {Error} Если запрос вставки не выполнен.
+     */
+    insertEvent: (event) => insertEvent(pool, event),
+    /**
+     * Сохраняет изменение события при совпадении версии и статуса.
+     * @param {object} event Проверенное изменение с id и version.
+     * @returns {Promise<object | null>} Обновлённая запись либо null при конфликте.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
+    updateEvent: (event) => updateEvent(pool, event),
+  };
+}
+
+/**
+ * Создаёт SQL-запросы переходов статуса выполняемого события.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {object} Методы переходов в completed, command_sent, failed и requeue.
+ */
+function buildStatusTransitionQueries(pool) {
+  return {
+    /**
+     * Сохраняет подтверждённое завершение внешнего действия и очищает лог ошибки.
      * @param {string} id Идентификатор события.
      * @returns {Promise<object | null>} Обновлённое событие либо null, если запись отсутствует.
      * @throws {Error} Если запрос обновления не выполнен.
      */
     markCompleted: async (id) => {
-      const sql = `UPDATE scheduled_events SET status = 'completed', executed_at = now(), updated_at = now() WHERE id = $1 RETURNING *;`;
+      const sql = `UPDATE scheduled_events
+        SET status = 'completed', executed_at = now(), error_message = NULL, updated_at = now()
+        WHERE id = $1 RETURNING *;`;
       return (await queryWithTrace(pool, sql, [id], 'mark event completed')).rows[0] || null;
     },
     /**
-     * Сохраняет окончательную ошибку выполнения события.
+     * Переводит событие-команду в статус command_sent и сохраняет лог сообщений медиабота.
      * @param {string} id Идентификатор события.
-     * @param {string} errorMessage Причина завершения со статусом failed.
+     * @param {string} botLog Собранный лог сообщений от целевого медиабота.
+     * @returns {Promise<object | null>} Обновлённое событие либо null, если запись отсутствует.
+     * @throws {Error} Если запрос обновления не выполнен.
+     */
+    markCommandSent: async (id, botLog) => {
+      const sql = `UPDATE scheduled_events
+        SET status = 'command_sent', executed_at = COALESCE(executed_at, now()), error_message = $2, updated_at = now()
+        WHERE id = $1 AND status IN ('processing', 'command_sent') RETURNING *;`;
+      return (await queryWithTrace(pool, sql, [id, botLog], 'mark event command_sent')).rows[0] || null;
+    },
+    /**
+     * Сохраняет окончательную ошибку выполнения события (или лог отладки при ошибке бота).
+     * @param {string} id Идентификатор события.
+     * @param {string} errorMessage Причина или лог завершения со статусом failed.
      * @returns {Promise<object | null>} Обновлённое событие либо null, если запись отсутствует.
      * @throws {Error} Если запрос обновления не выполнен.
      */
@@ -390,20 +430,6 @@ function buildSchedulerQueries(pool) {
       const sql = `UPDATE scheduled_events SET status = 'scheduled', locked_at = NULL, error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
       return (await queryWithTrace(pool, sql, [id, errorMessage], 'requeue event')).rows[0] || null;
     },
-    /**
-     * Вставляет событие календаря.
-     * @param {object} event Проверенное событие для сохранения.
-     * @returns {Promise<object>} Созданная запись PostgreSQL.
-     * @throws {Error} Если запрос вставки не выполнен.
-     */
-    insertEvent: (event) => insertEvent(pool, event),
-    /**
-     * Сохраняет изменение события при совпадении версии и статуса.
-     * @param {object} event Проверенное изменение с id и version.
-     * @returns {Promise<object | null>} Обновлённая запись либо null при конфликте.
-     * @throws {Error} Если запрос обновления не выполнен.
-     */
-    updateEvent: (event) => updateEvent(pool, event),
   };
 }
 
@@ -461,7 +487,7 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
 }
 
 /**
- * Вставляет медиа-событие календаря в PostgreSQL.
+ * Вставляет медиа-событие или событие-команду календаря в PostgreSQL.
  * @param {Pool} pool Пул соединений PostgreSQL.
  * @param {object} event Проверенное событие для сохранения.
  * @returns {Promise<object>} Созданная запись.
@@ -469,9 +495,21 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
  */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
-    (kind, media_url, media_type, media_id, title, start_at, end_at, skip_current, created_by)
-    VALUES ('media', $1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;`;
-  const values = [event.mediaUrl, event.mediaType, event.mediaId, event.title, event.startAt, event.endAt, event.skipCurrent, event.createdBy];
+    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *;`;
+  const values = [
+    event.kind || 'media',
+    event.mediaUrl ?? null,
+    event.mediaType ?? null,
+    event.mediaId ?? null,
+    event.commandId ?? null,
+    event.commandQuery ?? null,
+    event.title,
+    event.startAt,
+    event.endAt,
+    event.skipCurrent,
+    event.createdBy,
+  ];
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }
 
@@ -483,10 +521,26 @@ async function insertEvent(pool, event) {
  * @throws {Error} Если запрос обновления не выполнен.
  */
 async function updateEvent(pool, event) {
-  const sql = `UPDATE scheduled_events SET media_url = $3, media_type = $4, media_id = $5,
-    title = $6, start_at = $7, end_at = $8, skip_current = $9, version = version + 1, updated_at = now()
+  const sql = `UPDATE scheduled_events
+    SET kind = $3, media_url = $4, media_type = $5, media_id = $6,
+      command_id = $7, command_query = $8,
+      title = $9, start_at = $10, end_at = $11, skip_current = $12,
+      version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
-  const values = [event.id, event.version, event.mediaUrl, event.mediaType, event.mediaId, event.title, event.startAt, event.endAt, event.skipCurrent];
+  const values = [
+    event.id,
+    event.version,
+    event.kind || 'media',
+    event.mediaUrl ?? null,
+    event.mediaType ?? null,
+    event.mediaId ?? null,
+    event.commandId ?? null,
+    event.commandQuery ?? null,
+    event.title,
+    event.startAt,
+    event.endAt,
+    event.skipCurrent,
+  ];
   return (await queryWithTrace(pool, sql, values, 'update event')).rows[0] || null;
 }
 

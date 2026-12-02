@@ -252,14 +252,8 @@ async function executeTick(runtime, store, bot, config, onChange, now) {
 async function processEvent(runtime, store, bot, config, onChange, now, event) {
   log.info({ eventId: event.id, kind: event.kind, attempts: event.attempts, startAt: event.start_at }, 'Начато выполнение события');
   try {
-    await dispatchEvent(bot, event);
-    const completed = await store.markCompleted(event.id);
-    if (!completed) {
-      log.warn({ eventId: event.id }, 'Внешнее действие завершилось после удаления или изменения события; результат не сохранён');
-      return;
-    }
-    notifyOne(onChange, completed);
-    log.info({ eventId: event.id, status: completed?.status }, 'Событие выполнено');
+    const result = await dispatchEvent(store, bot, config, onChange, event);
+    await saveDispatchSuccess(store, onChange, event, result);
   } catch (err) {
     log.error({ eventId: event.id, err }, 'Ошибка выполнения события');
     if (log.isLevelEnabled('trace')) {
@@ -270,19 +264,103 @@ async function processEvent(runtime, store, bot, config, onChange, now, event) {
 }
 
 /**
- * Выбирает обработчик по виду события.
- * @param {object} bot Интерфейс операций с CyTube.
- * @param {object} event Событие со статусом processing.
- * @returns {Promise<void>} Завершается после внешнего действия.
- * @throws {Error} Бросает ошибку для неподдерживаемого типа события.
+ * Сохраняет успешный исход выполнения: completed либо command_sent с логом бота.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {object} event Выполненное событие.
+ * @param {{outcome?: string, botLog?: string} | undefined} result Результат обработчика события.
+ * @returns {Promise<void>} Завершается после сохранения финального статуса и рассылки.
  */
-async function dispatchEvent(bot, event) {
+async function saveDispatchSuccess(store, onChange, event, result) {
+  const saved = result?.outcome === 'command_sent'
+    ? await store.markCommandSent(event.id, result.botLog || '')
+    : await store.markCompleted(event.id);
+  if (!saved) {
+    log.warn({ eventId: event.id }, 'Внешнее действие завершилось после удаления или изменения события; результат не сохранён');
+    return;
+  }
+  notifyOne(onChange, saved);
+  log.info({ eventId: event.id, status: saved.status }, 'Событие завершено');
+}
+
+/**
+ * Выбирает обработчик по виду события.
+ * @param {object} store RAM-хранилище расписания для промежуточного статуса command_sent.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} config Настройки целевого медиабота и времени ожидания ответа.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {object} event Событие со статусом processing.
+ * @returns {Promise<{outcome: string, botLog?: string}>} Итог внешнего действия.
+ * @throws {Error} Бросает ошибку для неподдерживаемого типа события или неудачи выполнения.
+ */
+async function dispatchEvent(store, bot, config, onChange, event) {
   log.trace({ eventId: event.id, kind: event.kind, raw: event }, 'Выбор обработчика события');
   if (event.kind === 'media') {
     await runMedia(bot, event);
-    return;
+    return { outcome: 'completed' };
+  }
+  if (event.kind === 'command') {
+    return runCommand(store, bot, config, onChange, event);
   }
   throw new Error(`Неподдерживаемый тип события: ${event.kind}`);
+}
+
+/**
+ * Отправляет команду целевому медиаботу в PM и обновляет статус command_sent при ответах бота.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} config Настройки mediabotName, времени ожидания и регулярных выражений ответа.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {object} event Событие-команда со статусом processing.
+ * @returns {Promise<{outcome: string, botLog: string}>} Итог ожидания (completed или command_sent) и лог ответов.
+ * @throws {Error} Если медиабот не задан, оффлайн, промолчал или вернул ошибку.
+ */
+async function runCommand(store, bot, config, onChange, event) {
+  if (!config.mediabotName) {
+    throw new Error('Целевой медиабот не задан в конфигурации (mediabot_name)');
+  }
+  const waitTimeMs = config.botResponseWaitTimeSec * 1000;
+  let progressChain = Promise.resolve();
+  let isFinished = false;
+  log.info({
+    eventId: event.id,
+    mediabotName: config.mediabotName,
+    waitTimeSec: config.botResponseWaitTimeSec,
+  }, 'Выполнение события-команды через PM целевому боту');
+  try {
+    return await bot.sendCommandPm({
+      targetBotName: config.mediabotName,
+      commandText: event.command_query,
+      timeoutMs: waitTimeMs,
+      successRegex: config.botResponseSuccessRegex,
+      errorRegex: config.botResponseErrorRegex,
+      onBotReply: (botLog) => {
+        progressChain = progressChain.then(() => (
+          isFinished ? undefined : persistCommandSentProgress(store, onChange, event.id, botLog)
+        ));
+      },
+    });
+  } finally {
+    isFinished = true;
+    await progressChain;
+  }
+}
+
+/**
+ * Переводит событие в серый статус command_sent при первом и последующих ответах медиабота.
+ * @param {object} store RAM-хранилище расписания.
+ * @param {Function} onChange Callback рассылки изменений календаря.
+ * @param {string} eventId Идентификатор события.
+ * @param {string} botLog Накопленный лог сообщений от медиабота.
+ * @returns {Promise<void>} Завершается после записи и рассылки промежуточного состояния.
+ */
+async function persistCommandSentProgress(store, onChange, eventId, botLog) {
+  try {
+    const updated = await store.markCommandSent(eventId, botLog);
+    if (updated) notifyOne(onChange, updated);
+  } catch (err) {
+    log.warn({ eventId, err }, 'Не удалось сохранить промежуточный лог command_sent');
+  }
 }
 
 /**

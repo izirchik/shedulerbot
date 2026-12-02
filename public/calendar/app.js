@@ -523,7 +523,11 @@ function applyCalendarChange(change) {
   applyMineFilter();
   if (state.selectedEvent?.id === event.id) {
     state.selectedEvent = event;
+    renderEventFormTitle(event, true);
     updateEventAction(event, event.status !== 'scheduled' || !canEditCalendar());
+    if (!eventErrorPanel.hidden && event.error_message) {
+      eventErrorPanelText.textContent = event.error_message;
+    }
   }
 }
 
@@ -555,6 +559,7 @@ function eventColor(status) {
   const colors = {
     scheduled: '#0969da',
     processing: '#bf8700',
+    command_sent: '#57606a',
     completed: '#1a7f37',
     failed: '#cf222e',
     missed: '#8250df',
@@ -613,6 +618,7 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   renderEventFormTitle(event, isEditing);
   document.querySelector('#event-title').value = event?.title || '';
   document.querySelector('#event-media-url').value = event?.media_url || '';
+  document.querySelector('#event-command-query').value = event?.command_query || '';
   document.querySelector('#event-skip-current').checked = Boolean(event?.skip_current);
   const start = event ? new Date(event.start_at) : selectedStart || getSuggestedStart();
   const end = event ? new Date(event.end_at) : selectedEnd || new Date(start.getTime() + DEFAULT_EVENT_DURATION_MS);
@@ -622,6 +628,7 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   document.querySelector('#event-kind').disabled = isEditing || isReadOnly;
   document.querySelector('#event-title').disabled = isReadOnly;
   document.querySelector('#event-media-url').disabled = isReadOnly;
+  document.querySelector('#event-command-query').disabled = isReadOnly;
   document.querySelector('#event-skip-current').disabled = isReadOnly;
   document.querySelector('#event-start').disabled = isReadOnly;
   document.querySelector('#event-end').disabled = isReadOnly;
@@ -648,20 +655,27 @@ function renderEventFormTitle(event, isEditing) {
   }
   title.append(`${event.title} — `);
   const statusLabel = document.createElement('span');
-  statusLabel.textContent = event.status === 'failed' ? 'Ошибка выполнения' : event.status;
-  if (event.status === 'failed') statusLabel.className = 'event-status-label--error';
+  if (event.status === 'failed') {
+    statusLabel.textContent = 'Ошибка выполнения';
+    statusLabel.className = 'event-status-label--error';
+  } else if (event.status === 'command_sent') {
+    statusLabel.textContent = 'Команда отправлена';
+  } else {
+    statusLabel.textContent = event.status;
+  }
   title.append(statusLabel);
 }
 
 /**
- * Показывает единственное допустимое действие выбранного события.
+ * Показывает единственное допустимое действие выбранного события и кнопку лога/ошибки.
  * @param {object | null} event Выбранная запись расписания.
  * @param {boolean} isReadOnly Признак запрета редактирования scheduled-события.
- * @returns {void} Выставляет подпись и видимость общей кнопки действия.
+ * @returns {void} Выставляет подпись, стиль и видимость кнопок действия и лога.
  */
 function updateEventAction(event, isReadOnly) {
   const eventAction = document.querySelector('#event-action');
   const errorAction = document.querySelector('#event-error-action');
+  const errorActionLabel = document.querySelector('#event-error-action-label');
   const isRoomAdmin = !isAdminCalendar && Boolean(state.actor?.canDeleteNonScheduledEvents);
   const hasAdminAction = isAdminCalendar ? Boolean(state.actor?.isAdmin) : isRoomAdmin;
   const canCancelScheduledEvent = Boolean(
@@ -677,7 +691,14 @@ function updateEventAction(event, isReadOnly) {
   );
   eventAction.hidden = !canCancelScheduledEvent && !canDeleteNonScheduledEvent;
   eventAction.textContent = event?.status === 'scheduled' ? 'Отменить событие' : 'Удалить событие';
-  errorAction.hidden = !(event?.status === 'failed' && event.error_message);
+  const isCommandSentLog = event?.status === 'command_sent' && Boolean(event.error_message);
+  const isFailedError = event?.status === 'failed' && Boolean(event.error_message);
+  errorAction.hidden = !isCommandSentLog && !isFailedError;
+  errorAction.classList.toggle('error-button', Boolean(isFailedError));
+  eventErrorPanel.classList.toggle('event-error-panel--neutral', Boolean(isCommandSentLog));
+  if (errorActionLabel) {
+    errorActionLabel.textContent = isCommandSentLog ? 'Лог бота' : 'Ошибка выполнения';
+  }
   if (errorAction.hidden) {
     eventErrorPanel.hidden = true;
     errorAction.setAttribute('aria-expanded', 'false');
@@ -737,10 +758,6 @@ function readEventForm() {
   const startAt = new Date(document.querySelector('#event-start').value);
   const endAt = new Date(document.querySelector('#event-end').value);
   const kind = document.querySelector('#event-kind').value;
-  if (kind === 'command') {
-    showEventError('Выполнение команд будет добавлено на этапе 7.');
-    return null;
-  }
   if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
     showEventError('Укажите корректные начало и окончание.');
     return null;
@@ -748,6 +765,20 @@ function readEventForm() {
   if (!state.isClockSynchronized || startAt.getTime() < getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS) {
     showEventError('Начало должно быть минимум через минуту по времени сервера.');
     return null;
+  }
+  if (kind === 'command') {
+    const commandQuery = document.querySelector('#event-command-query').value;
+    if (!commandQuery) {
+      showEventError('Введите текст команды для бота.');
+      return null;
+    }
+    return {
+      kind: 'command',
+      title: document.querySelector('#event-title').value,
+      command_query: commandQuery,
+      start_at: startAt.toISOString(),
+      end_at: endAt.toISOString(),
+    };
   }
   return {
     kind: 'media',
@@ -924,6 +955,7 @@ async function saveChangedTime(event, revert) {
       kind: existing.kind,
       title: existing.title,
       media_url: existing.media_url,
+      command_query: existing.command_query,
       start_at: event.start.toISOString(),
       end_at: event.end?.toISOString() || new Date(event.start.getTime() + DEFAULT_EVENT_DURATION_MS).toISOString(),
       skip_current: existing.skip_current,
@@ -1024,31 +1056,23 @@ function updateSkipWarning() {
 }
 
 /**
- * Переключает поля медиа и команды без разрешения произвольного чат-текста.
+ * Переключает поля медиа и команды и синхронизирует обязательность полей формы.
  * @returns {void} Показывает только раздел выбранного типа.
  */
 function updateEventKindFields() {
   const isCommand = document.querySelector('#event-kind').value === 'command';
   document.querySelector('#media-fields').hidden = isCommand;
   document.querySelector('#command-fields').hidden = !isCommand;
+  document.querySelector('#event-media-url').required = !isCommand;
+  document.querySelector('#event-command-query').required = isCommand;
 }
 
 /**
- * Заполняет выбор команд только серверным белым списком.
- * @param {Array<object>} commands Настроенные сервером команды.
- * @returns {void} Оставляет выбор отключённым при пустом списке.
+ * Обработчик серверной конфигурации (оставлен для совместимости с событием config).
+ * @returns {void} Ничего не делает в режиме прямой отправки текста в PM.
  */
-function populateCommandOptions(commands) {
-  const select = document.querySelector('#event-command');
-  select.replaceChildren();
-  if (!Array.isArray(commands) || commands.length === 0) {
-    select.add(new Option('Команды пока не настроены', ''));
-    return;
-  }
-  for (const command of commands) {
-    select.add(new Option(command.description || command.id, command.id));
-  }
-  select.disabled = isAdminCalendar;
+function populateCommandOptions() {
+  // Выбор шаблонов отключён: команда вводится в текстовое поле и уходит в PM как есть.
 }
 
 /**

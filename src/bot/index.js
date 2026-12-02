@@ -5,6 +5,7 @@ import { createRegistry } from './registry.js';
 import { createClient } from './client.js';
 import { createPlaylist } from './playlist.js';
 import { createChat } from './chat.js';
+import { createPmCommand } from './pm-command.js';
 import { createLogger } from '../logger.js';
 
 const log = createLogger('bot');
@@ -19,8 +20,9 @@ function createBot(config) {
   const client = createClient(config, registry, callbacks);
   const playlist = createPlaylist(client.getSocket, config.cytubeUser);
   const chat = createChat(client.getSocket);
+  const pmCommand = createPmCommand(client.getSocket, registry.directory, config.cytubeUser);
 
-  return buildBotApi(config, registry, client, playlist, chat, pmListeners, stateListeners);
+  return buildBotApi(config, registry, client, playlist, chat, pmCommand, pmListeners, stateListeners);
 }
 
 function createBotCallbacks(registry, pmListeners, stateListeners) {
@@ -45,7 +47,7 @@ function createBotCallbacks(registry, pmListeners, stateListeners) {
   return { onPm, onStateChange };
 }
 
-function buildBotApi(config, registry, client, playlist, chat, pmListeners, stateListeners) {
+function buildBotApi(config, registry, client, playlist, chat, pmCommand, pmListeners, stateListeners) {
   return {
     start: () => {
       log.info({ channel: config.cytubeChannel }, 'Запуск бота');
@@ -71,6 +73,7 @@ function buildBotApi(config, registry, client, playlist, chat, pmListeners, stat
     playlist,
     chat,
     sendPm: (to, msg) => client.sendPm(to, msg),
+    sendCommandPm: (options) => pmCommand.sendAndWait(options),
     onPm: (listener) => {
       log.trace({}, 'Добавлен подписчик PM бота');
       return pmListeners.push(listener);

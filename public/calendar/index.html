@@ -57,7 +57,7 @@
       <label>Тип события
         <select id="event-kind" name="kind">
           <option value="media">Ссылка на медиа</option>
-          <option value="command" disabled>Команда боту (этап 7)</option>
+          <option value="command">Команда боту</option>
         </select>
       </label>
       <section id="media-fields">
@@ -73,15 +73,10 @@
         <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван. Посторонние элементы очереди не удаляются.</p>
       </section>
       <section id="command-fields" hidden>
-        <label>Команда из списка
-          <select id="event-command" name="command_id" disabled>
-            <option value="">Команд пока нет</option>
-          </select>
+        <label>Сообщение медиаботу в PM
+          <input id="event-command-query" name="command_query" autocomplete="off">
         </label>
-        <label>Запрос
-          <input id="event-command-query" name="command_query" maxlength="200" disabled>
-        </label>
-        <p class="form-hint">Команда отправляется в плановое время; постановка может задержаться до ответа другого бота. После отправки автоматического повтора не будет. Режим станет доступен после настройки белого списка на этапе 7.</p>
+        <p class="form-hint">В назначенное время текст отправляется целевому боту в личные сообщения как есть. Ответы бота записываются в лог задачи; при ответе без ошибки выставляется статус «Команда отправлена», при совпадении с шаблоном успеха — «Выполнено».</p>
       </section>
       <div class="time-fields">
         <label>Начало
@@ -94,7 +89,7 @@
       <p id="event-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button id="event-action" class="danger-button" type="button" hidden></button>
-        <button id="event-error-action" class="error-button" type="button" aria-expanded="false" aria-controls="event-error-panel" hidden>Ошибка выполнения <span class="error-toggle-arrow" aria-hidden="true">▾</span></button>
+        <button id="event-error-action" class="error-button" type="button" aria-expanded="false" aria-controls="event-error-panel" hidden><span id="event-error-action-label">Ошибка выполнения</span> <span class="error-toggle-arrow" aria-hidden="true">▾</span></button>
         <span class="action-spacer"></span>
         <button id="close-dialog" type="button" class="secondary-button">Закрыть</button>
         <button id="save-event" type="submit">Сохранить</button>

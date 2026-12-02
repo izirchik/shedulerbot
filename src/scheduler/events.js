@@ -1,5 +1,5 @@
-// src/scheduler/events.js — валидация и изменения медиа-событий календаря.
-// Команды нельзя сохранять до этапа 7: без белого списка и исполнителя это дало бы произвольный чат-текст.
+// src/scheduler/events.js — валидация и изменения медиа-событий и событий-команд календаря.
+// События-команды передают текст целевому медиаботу в PM как есть, без модификации текста запроса.
 
 import { parseMediaLink } from './media-link.js';
 import { createLogger, short } from '../logger.js';
@@ -22,7 +22,7 @@ async function createEvent(db, can, config, now, actor, input) {
   if (log.isLevelEnabled('trace')) {
     log.trace({ actor, input: short(input), raw: { actor, input } }, 'Начата проверка нового события');
   }
-  const event = validateMediaEvent(input, config, now());
+  const event = validateScheduledEvent(input, config, now());
   if (log.isLevelEnabled('trace')) {
     log.trace({ event: short(event), raw: event }, 'Событие прошло проверку данных');
   }
@@ -36,7 +36,7 @@ async function createEvent(db, can, config, now, actor, input) {
 async function updateEvent(db, can, config, now, actor, input) {
   log.trace({ actor, eventId: input?.id, version: input?.version, raw: input }, 'Начато изменение события');
   const existing = await findEditableEvent(db, input);
-  const event = validateMediaEvent({ ...existing, ...input }, config, now());
+  const event = validateScheduledEvent({ ...existing, ...input }, config, now());
   checkPermission(can, actor, 'edit', { ...existing, ...event });
   const saved = await db.updateEvent({ ...event, id: existing.id, version: input.version });
   if (!saved) throw fail('conflict', 'Событие было изменено другим пользователем');
@@ -104,26 +104,80 @@ async function findEditableEvent(db, input) {
 }
 
 /**
+ * Выбирает проверку полей по типу события (медиа или команда боту в PM).
+ * @param {object} input Входные поля события.
+ * @param {object} config Настройки планировщика и целевого медиабота.
+ * @param {Date} currentTime Текущее время для проверок расписания.
+ * @returns {object} Проверенные поля для базы данных.
+ * @throws {Error} Бросает fail('invalid', ...) при неверных полях или ненастроенном медиаботе.
+ */
+function validateScheduledEvent(input, config, currentTime) {
+  const kind = input?.kind || 'media';
+  if (kind === 'media') return validateMediaEvent(input, config, currentTime);
+  if (kind === 'command') return validateCommandEvent(input, config, currentTime);
+  throw fail('invalid', 'Неподдерживаемый тип события', { field: 'kind', received: kind });
+}
+
+/**
  * Валидирует поля медиа-события и преобразует ссылку в CyTube type/id.
  * @param {object} input Входные поля события.
  * @param {object} config Настройки горизонта планирования.
  * @param {Date} currentTime Текущее время для проверок расписания.
  * @returns {object} Проверенные поля для базы данных.
- * @throws {Error} Бросает fail('invalid', ...) при неверном виде, названии, URL или времени.
+ * @throws {Error} Бросает fail('invalid', ...) при неверном названии, URL или времени.
  */
 function validateMediaEvent(input, config, currentTime) {
   if (log.isLevelEnabled('trace')) {
     log.trace({ input: short(input), raw: input }, 'Проверка полей медиа-события');
   }
-  if (input?.kind && input.kind !== 'media') throw fail('invalid', 'События-команды будут доступны на этапе 7', { field: 'kind', received: input.kind, rule: 'пока поддерживается только media' });
   const title = validateTitle(input?.title);
   const media = validateMediaUrl(input?.media_url);
   const time = validateTime(input, config, currentTime);
-  const event = { title, mediaUrl: media.url, mediaType: media.type, mediaId: media.id, ...time, skipCurrent: Boolean(input?.skip_current) };
+  const event = {
+    kind: 'media',
+    title,
+    mediaUrl: media.url,
+    mediaType: media.type,
+    mediaId: media.id,
+    commandId: null,
+    commandQuery: null,
+    ...time,
+    skipCurrent: Boolean(input?.skip_current),
+  };
   if (log.isLevelEnabled('trace')) {
     log.trace({ event: short(event), raw: event }, 'Нормализованы поля медиа-события');
   }
   return event;
+}
+
+/**
+ * Подготавливает поля события-команды, сохраняя текст PM-сообщения без изменений.
+ * @param {object} input Входные поля события.
+ * @param {object} config Настройки целевого медиабота и горизонта планирования.
+ * @param {Date} currentTime Текущее время для проверок расписания.
+ * @returns {object} Проверенные поля события-команды для базы данных.
+ * @throws {Error} Бросает fail('invalid', ...) при пустом тексте команды, ненастроенном боте или неверном времени.
+ */
+function validateCommandEvent(input, config, currentTime) {
+  if (!config.mediabotName) {
+    throw fail('invalid', 'Целевой медиабот не задан в настройках сервера (mediabot_name)', { field: 'mediabot_name' });
+  }
+  const title = validateTitle(input?.title);
+  if (typeof input?.command_query !== 'string' || input.command_query.length === 0) {
+    throw fail('invalid', 'Введите текст команды для бота', { field: 'command_query' });
+  }
+  const time = validateTime(input, config, currentTime);
+  return {
+    kind: 'command',
+    title,
+    mediaUrl: null,
+    mediaType: null,
+    mediaId: null,
+    commandId: 'pm',
+    commandQuery: input.command_query,
+    ...time,
+    skipCurrent: false,
+  };
 }
 
 function validateTitle(title) {

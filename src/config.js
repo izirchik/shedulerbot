@@ -16,6 +16,7 @@ function loadConfig() {
   const raw = readEnv();
   validateLoggingOptions(raw);
   validateAdminCredentials(raw);
+  attachBotResponseRegexes(raw);
   log.trace({
     port: raw.port,
     publicBaseUrl: raw.publicBaseUrl,
@@ -60,12 +61,71 @@ function readEnv() {
     misfireGraceSec:       parseInt(process.env.MISFIRE_GRACE_SEC, 10) || 300,
     maxUpcomingPerUser:    parseInt(process.env.MAX_UPCOMING_PER_USER, 10) || 10,
     maxFutureDays:         parseInt(process.env.MAX_FUTURE_DAYS, 10) || 90,
+    mediabotName:          (process.env.MEDIABOT_NAME ?? process.env.mediabot_name ?? '').trim(),
+    // Время ожидания ответа целевого медиабота в секундах; по умолчанию 30 с.
+    botResponseWaitTimeSec: parseInt(
+      process.env.BOT_RESPONSE_WAIT_TIME ?? process.env.bot_response_wait_time,
+      10,
+    ) || 30,
+    ...readBotResponsePatterns(),
     debugRegistry:         process.env.DEBUG_REGISTRY === '1',
     logLevel:              (process.env.LOG_LEVEL || 'info').trim(),
     debug:                 (process.env.DEBUG || '').trim(),
     trace:                 (process.env.TRACE || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
+}
+
+/**
+ * Читает шаблоны регулярных выражений успешного и ошибочного ответа медиабота.
+ * Поддерживает как написание bot_response_succsess_message, так и bot_response_success_message.
+ * @returns {{botResponseSuccessPattern: string, botResponseErrorPattern: string}} Сырые строки шаблонов.
+ */
+function readBotResponsePatterns() {
+  const successPattern = process.env.BOT_RESPONSE_SUCCSESS_MESSAGE
+    ?? process.env.bot_response_succsess_message
+    ?? process.env.BOT_RESPONSE_SUCCESS_MESSAGE
+    ?? process.env.bot_response_success_message
+    ?? '';
+  const errorPattern = process.env.BOT_RESPONSE_ERROR_MESSAGE
+    ?? process.env.bot_response_error_message
+    ?? '';
+  return {
+    botResponseSuccessPattern: successPattern.trim(),
+    botResponseErrorPattern: errorPattern.trim(),
+  };
+}
+
+/**
+ * Компилирует необязательные регулярные выражения ответов медиабота при старте процесса.
+ * @param {object} raw Конфигурация до заморозки.
+ * @returns {void} Добавляет скомпилированные RegExp или null в объект конфигурации.
+ */
+function attachBotResponseRegexes(raw) {
+  raw.botResponseSuccessRegex = compileOptionalRegex(
+    raw.botResponseSuccessPattern,
+    'BOT_RESPONSE_SUCCSESS_MESSAGE',
+  );
+  raw.botResponseErrorRegex = compileOptionalRegex(
+    raw.botResponseErrorPattern,
+    'BOT_RESPONSE_ERROR_MESSAGE',
+  );
+}
+
+/**
+ * Проверяет и компилирует регулярное выражение из env-переменной.
+ * @param {string} pattern Текст регулярного выражения; пустая строка отключает проверку.
+ * @param {string} variableName Имя переменной для понятного сообщения об ошибке.
+ * @returns {RegExp | null} Скомпилированное регистронезависимое выражение или null.
+ */
+function compileOptionalRegex(pattern, variableName) {
+  if (!pattern) return null;
+  try {
+    return new RegExp(pattern, 'i');
+  } catch (err) {
+    log.error({ variable: variableName, pattern, err }, 'Некорректное регулярное выражение в переменной окружения');
+    process.exit(1);
+  }
 }
 
 /**

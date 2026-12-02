@@ -157,36 +157,34 @@ function createSchedulerState({ db, now = getCurrentTime }) {
       assertInitialized(isInitialized);
       return claimNextEvent(db, events, scheduledEvents, now);
     },
-    /**
-     * Сохраняет завершение события и обновляет RAM.
-     * @param {string} id Идентификатор события.
-     * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
-     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
-     */
+    ...createTransitionApi(db, events, scheduledEvents, () => isInitialized),
+  };
+}
+
+/**
+ * Создаёт методы переходов статуса выполняемого события с обновлением RAM-кеша.
+ * @param {object} db Интерфейс SQL-операций событий.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий.
+ * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
+ * @returns {object} Методы переходов в completed, command_sent, failed и requeue.
+ */
+function createTransitionApi(db, events, scheduledEvents, isInitialized) {
+  return {
     markCompleted: (id) => {
-      assertInitialized(isInitialized);
+      assertInitialized(isInitialized());
       return saveTransition(db.markCompleted(id), events, scheduledEvents);
     },
-    /**
-     * Сохраняет неуспешный исход и обновляет RAM.
-     * @param {string} id Идентификатор события.
-     * @param {string} message Причина завершения со статусом failed.
-     * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
-     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
-     */
+    markCommandSent: (id, botLog) => {
+      assertInitialized(isInitialized());
+      return saveTransition(db.markCommandSent(id, botLog), events, scheduledEvents);
+    },
     markFailed: (id, message) => {
-      assertInitialized(isInitialized);
+      assertInitialized(isInitialized());
       return saveTransition(db.markFailed(id, message), events, scheduledEvents);
     },
-    /**
-     * Возвращает событие в очередь после подтверждённо безопасной ошибки.
-     * @param {string} id Идентификатор события.
-     * @param {string} message Причина безопасного повтора.
-     * @returns {Promise<ScheduledEvent | null>} Сохранённое событие либо null.
-     * @throws {Error} Если RAM-состояние не инициализировано или UPDATE завершился ошибкой.
-     */
     requeueEvent: (id, message) => {
-      assertInitialized(isInitialized);
+      assertInitialized(isInitialized());
       return saveTransition(db.requeueEvent(id, message), events, scheduledEvents);
     },
   };
