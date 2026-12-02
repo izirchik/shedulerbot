@@ -24,8 +24,8 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   const settings = __LOADER_SETTINGS__;
   const FRAME_ID = 'cytube-scheduler-frame';
   const FRAME_STYLE = 'width:100%;height:clamp(460px,72vh,760px);border:0;display:block;border-radius:8px;background:#0a0a0a';
-  // Feature-флаг: календарь показывается только этому пользователю CyTube, пока идёт внедрение.
-  const FEATURE_FLAG_USER_NAME = 'Deenya';
+  // Feature-флаг: календарь показывается только перечисленным пользователям CyTube, пока идёт внедрение.
+  const FEATURE_FLAG_USER_NAMES = new Set(['Deenya', 'testoviy22mod', 'testoviy11']);
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
   if (window.__cytubeSchedulerLoader) return;
@@ -110,7 +110,7 @@ const LOADER_SCRIPT_TEMPLATE = `/**
    */
   function isFeatureEnabled() {
     const client = window.CLIENT;
-    return Boolean(client) && client.name === FEATURE_FLAG_USER_NAME;
+    return Boolean(client) && FEATURE_FLAG_USER_NAMES.has(client.name);
   }
 
   /**
