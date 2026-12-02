@@ -177,7 +177,7 @@ body.embedded.compact-mode #calendar {
   min-height: 0 !important;
   max-height: none;
   padding: 0;
-  border: 1px solid #404040;
+  border: 0;
   border-radius: 8px;
   overflow: hidden;
 }

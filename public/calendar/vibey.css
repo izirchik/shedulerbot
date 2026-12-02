@@ -362,16 +362,27 @@
   color: #ff8182;
 }
 
-/* Компактный режим календаря: только сетка недели 00:00–24:00, чипсы событий и кнопка раскрытия в левом верхнем углу. */
+/* Компактный режим календаря: только сетка недели, чипсы событий и кнопка раскрытия в левом верхнем углу без бордеров. */
 :root.dark body button.expand-calendar-button {
-  border: 1px solid #404040;
+  border: 0;
   color: #d4d4d4;
-  background: #171717;
+  background: transparent;
 }
 
 :root.dark body button.expand-calendar-button:hover {
   color: #fafafa;
   background: #262626;
+}
+
+.vibey-demo.vibey-compact.fc {
+  --fc-border-color: transparent;
+}
+
+.vibey-demo.vibey-compact.fc .fc-scrollgrid,
+.vibey-demo.vibey-compact.fc .fc-scrollgrid-section > *,
+.vibey-demo.vibey-compact.fc th,
+.vibey-demo.vibey-compact.fc td {
+  border: 0 !important;
 }
 
 .vibey-demo.vibey-compact.fc .fc-scrollgrid-section-header .fc-timegrid-axis-frame {
