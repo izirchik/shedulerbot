@@ -50,19 +50,7 @@ async function main() {
   const connector = createConnector({ httpServer: web.server, auth, scheduler, bot, config });
   registerShutdown(web.server, db, bot, scheduler, connector);
 
-  bot.onPm(
-    /**
-     * Передаёт PM бота в проверку challenge авторизации.
-     * @param {string} from Имя отправителя PM.
-     * @param {string} text Текст PM.
-     * @returns {void} Ничего не возвращает.
-     */
-    (from, text) => {
-      log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
-      const result = auth.handleProof(text, from);
-      connector.notifyProof(result);
-    },
-  );
+  bot.onPm((from, text) => handleBotPm(bot, auth, connector, from, text));
 
   bot.onState(
     /**
@@ -80,6 +68,48 @@ async function main() {
   await bot.start();
   scheduler.start();
   log.info({ port: config.port }, 'Приложение запущено');
+}
+
+/**
+ * Обрабатывает входящий PM challenge, уведомляет connector и отвечает пользователю в PM.
+ * @param {object} bot Фасад CyTube-бота с методом sendPm().
+ * @param {object} auth Фасад авторизации.
+ * @param {object} connector Фасад Socket.IO connector.
+ * @param {string} from Имя отправителя PM.
+ * @param {string} text Текст PM.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleBotPm(bot, auth, connector, from, text) {
+  log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
+  const result = auth.handleProof(text, from);
+  connector.notifyProof(result);
+  replyToAuthPm(bot, auth, from, result);
+}
+
+/**
+ * Отправляет пользователю понятный ответ в PM по итогам проверки личности и прав редактирования.
+ * @param {object} bot Фасад CyTube-бота с методом sendPm().
+ * @param {object} auth Фасад авторизации с методом can().
+ * @param {string} from Имя отправителя исходного PM.
+ * @param {object} result Результат auth.handleProof().
+ * @returns {void} Ничего не возвращает; при невалидном challenge ответ не отправляется.
+ */
+function replyToAuthPm(bot, auth, from, result) {
+  if (!result?.ok || !result.actor) return;
+  const recipient = result.actor.username || from;
+  const hasEditRights = canEditCalendar(auth, result.actor);
+  const message = hasEditRights ? 'Успешно' : 'Недостаточно прав для редактирования календаря';
+  bot.sendPm(recipient, message);
+}
+
+/**
+ * Проверяет, может ли подтверждённый пользователь редактировать календарь комнаты.
+ * @param {object} auth Фасад авторизации с методом can().
+ * @param {object} actor Подтверждённый пользователь CyTube.
+ * @returns {boolean} true, если пользователь может создавать события или удалять чужие/прошедшие.
+ */
+function canEditCalendar(auth, actor) {
+  return auth.can(actor, 'create', {}).ok || auth.can(actor, 'deletePast', {}).ok;
 }
 
 /**

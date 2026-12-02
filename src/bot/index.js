@@ -70,6 +70,7 @@ function buildBotApi(config, registry, client, playlist, chat, pmListeners, stat
     directory: registry.directory,
     playlist,
     chat,
+    sendPm: (to, msg) => client.sendPm(to, msg),
     onPm: (listener) => {
       log.trace({}, 'Добавлен подписчик PM бота');
       return pmListeners.push(listener);

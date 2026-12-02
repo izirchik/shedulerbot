@@ -1,11 +1,11 @@
 // src/bot/client.js — подключение к CyTube через socket.io-client, вход, реконнект, фильтр PM
-// Принимаются только PM формата AUTH:<32 hex>; собственные сообщения игнорируются.
+// Принимаются только PM формата «Авторизация для редактирования календаря. Key: <32 hex>»; собственные сообщения игнорируются.
 
 import { io } from 'socket.io-client';
 import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('bot/client');
-const AUTH_PM_PATTERN = /^AUTH:[0-9a-f]{32}$/;
+const AUTH_PM_PATTERN = /^Авторизация для редактирования календаря\. Key: [0-9a-f]{32}$/;
 const RECONNECT_MAX_DELAY_MS = 30_000;
 const HANDLED_CYTUBE_EVENTS = [
   'connect',
@@ -52,31 +52,54 @@ function createClient(config, registry, callbacks) {
     attachHandlers(socket, config, registry, state, botNameLower, callbacks);
   }
 
-  function disconnect() {
-    state.stopped = true;
-    log.info({ isConnected: Boolean(state.socket?.connected) }, 'Отключение клиента CyTube');
-    if (state.socket) {
-      state.socket.disconnect();
-      state.socket = null;
-    }
-    registry.reset();
-    callbacks.onStateChange();
-  }
+  const disconnect = () => disconnectClient(state, registry, callbacks);
 
   async function reconnect() {
     log.warn({}, 'Перезапуск подключения к CyTube');
     disconnect();
     await connect();
   }
-
   return {
     connect,
     disconnect,
     reconnect,
+    sendPm: (to, msg) => sendPm(state, to, msg),
     getSocket: () => state.socket,
     isConnected: () => Boolean(state.socket?.connected),
     isKicked: () => state.kicked,
   };
+}
+
+/**
+ * Отключает сокет CyTube, сбрасывает реестр и уведомляет об изменении состояния.
+ * @param {{socket: object | null, stopped: boolean}} state Состояние клиента.
+ * @param {object} registry Реестр комнаты.
+ * @param {{onStateChange: () => void}} callbacks Коллбэки клиента.
+ * @returns {void} Ничего не возвращает.
+ */
+function disconnectClient(state, registry, callbacks) {
+  state.stopped = true;
+  log.info({ isConnected: Boolean(state.socket?.connected) }, 'Отключение клиента CyTube');
+  if (state.socket) {
+    state.socket.disconnect();
+    state.socket = null;
+  }
+  registry.reset();
+  callbacks.onStateChange();
+}
+
+/**
+ * Отправляет личное сообщение указанному пользователю CyTube.
+ * @param {{socket: object | null}} state Состояние клиента с текущим сокетом.
+ * @param {string} to Имя получателя PM.
+ * @param {string} msg Текст личного сообщения.
+ * @returns {void} Ничего не возвращает; при отсутствии подключения вызов игнорируется.
+ */
+function sendPm(state, to, msg) {
+  if (!state.socket?.connected || !to || !msg) return;
+  log.info({ to }, 'Отправка ответного PM пользователю');
+  log.trace({ to, raw: { to, msg } }, 'CyTube ← pm');
+  state.socket.emit('pm', { to, msg, meta: {} });
 }
 
 async function resolveSocketUrl(config) {

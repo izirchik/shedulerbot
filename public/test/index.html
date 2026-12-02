@@ -60,7 +60,7 @@
        * @returns {void} Ничего не возвращает.
        */
       function handleChallenge(data) {
-        write(`challenge: AUTH:${data.code}`);
+        write(`challenge: Авторизация для редактирования календаря. Key: ${data.code}`);
         write('Отправьте это сообщение боту в CyTube; затем здесь появится результат подтверждения.');
       }
 

@@ -101,7 +101,11 @@ const LOADER_SCRIPT_TEMPLATE = `/**
     if (!/^[0-9a-f]{32}$/.test(message.challenge)) return;
     const socket = window.socket;
     if (!socket || typeof socket.emit !== 'function') return;
-    socket.emit('pm', {to: settings.botName, msg: 'AUTH:' + message.challenge, meta: {}});
+    socket.emit('pm', {
+      to: settings.botName,
+      msg: 'Авторизация для редактирования календаря. Key: ' + message.challenge,
+      meta: {},
+    });
   });
 
   /**

@@ -140,7 +140,7 @@ function removeExpiredChallenges(challenges, currentTime) {
 }
 
 function parseChallenge(text) {
-  const match = /^AUTH:([0-9a-f]{32})$/.exec(text || '');
+  const match = /^Авторизация для редактирования календаря\. Key: ([0-9a-f]{32})$/.exec(text || '');
   return match ? match[1] : null;
 }
 
