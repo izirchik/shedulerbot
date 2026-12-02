@@ -86,6 +86,9 @@ function registerCalendarControls() {
   document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
   document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
   document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
+  window.addEventListener('resize', () => {
+    if (state.isCompactMode) notifyParentCalendarMode(true);
+  });
   document.querySelector('#close-compact-dialog').addEventListener('click', () => compactEventDialog.close());
   compactEventDialog.addEventListener('click', (event) => {
     if (event.target === compactEventDialog) compactEventDialog.close();
@@ -276,7 +279,7 @@ function formatCompactEventTime(isoTimestamp) {
 }
 
 /**
- * Сообщает родительскому loader в MOTD о смене режима для подстройки высоты iframe.
+ * Сообщает родительскому loader в MOTD о смене режима и точной высоте компактного календаря.
  * @param {boolean} compact Признак активного компактного вида.
  * @returns {void} Отправляет postMessage родительскому окну, если календарь встроен.
  */
@@ -288,7 +291,17 @@ function notifyParentCalendarMode(compact) {
   } catch {
     return;
   }
-  window.parent.postMessage({ type: 'calendar-mode', compact: Boolean(compact) }, parentOrigin);
+  const send = () => {
+    const mainElement = document.querySelector('main');
+    const measuredHeight = compact && mainElement
+      ? Math.ceil(mainElement.getBoundingClientRect().height)
+      : null;
+    window.parent.postMessage(
+      { type: 'calendar-mode', compact: Boolean(compact), height: measuredHeight },
+      parentOrigin,
+    );
+  };
+  window.requestAnimationFrame(send);
 }
 
 /**

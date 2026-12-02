@@ -123,24 +123,6 @@ button:disabled {
   display: none;
 }
 
-body.compact-mode main {
-  padding: 8px;
-}
-
-body.compact-mode .toolbar,
-body.compact-mode .bot-status {
-  display: none;
-}
-
-body.compact-mode #calendar {
-  height: auto !important;
-  min-height: 0;
-  max-height: none;
-  padding: 0;
-  border-radius: 12px;
-  overflow: hidden;
-}
-
 /* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет её без двойной прокрутки.
    !important нужен потому, что FullCalendar пишет inline height:100% на контейнер календаря. */
 body.embedded main {
@@ -165,6 +147,32 @@ body.embedded #calendar {
   min-height: 360px;
   max-height: none;
   padding: 8px;
+}
+
+/* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы и прокрутки. */
+body.compact-mode,
+body.embedded.compact-mode {
+  overflow: hidden;
+}
+
+body.compact-mode main,
+body.embedded.compact-mode main {
+  padding: 6px;
+}
+
+body.compact-mode .toolbar,
+body.compact-mode .bot-status {
+  display: none;
+}
+
+body.compact-mode #calendar,
+body.embedded.compact-mode #calendar {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 /* Разворачиваемый текст ошибки failed-события внутри формы. */

@@ -102,7 +102,11 @@ const LOADER_SCRIPT_TEMPLATE = `/**
     const message = event.data;
     if (!message || typeof message !== 'object') return;
     if (message.type === 'calendar-mode' && typeof message.compact === 'boolean') {
-      activeFrame.style.height = message.compact ? FRAME_COMPACT_HEIGHT : FRAME_FULL_HEIGHT;
+      if (message.compact && typeof message.height === 'number' && message.height >= 180 && message.height <= 460) {
+        activeFrame.style.height = Math.ceil(message.height) + 'px';
+      } else {
+        activeFrame.style.height = message.compact ? FRAME_COMPACT_HEIGHT : FRAME_FULL_HEIGHT;
+      }
       return;
     }
     if (message.type !== 'send-proof' || typeof message.challenge !== 'string') return;
