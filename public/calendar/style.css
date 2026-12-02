@@ -91,6 +91,7 @@ button:disabled {
 }
 
 .calendar-stage {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -109,14 +110,22 @@ button:disabled {
 }
 
 .expand-calendar-button {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  z-index: 10;
   display: inline-flex;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
+  width: 30px;
+  height: 30px;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 6px;
+}
+
+.expand-calendar-button svg {
+  width: 16px;
+  height: 16px;
 }
 
 .expand-calendar-button[hidden] {
@@ -149,15 +158,16 @@ body.embedded #calendar {
   padding: 8px;
 }
 
-/* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы и прокрутки. */
+/* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы, прокрутки и внешней серой рамки. */
 body.compact-mode,
 body.embedded.compact-mode {
   overflow: hidden;
+  background: #0a0a0a;
 }
 
 body.compact-mode main,
 body.embedded.compact-mode main {
-  padding: 6px;
+  padding: 0;
 }
 
 body.compact-mode .toolbar,
@@ -171,7 +181,8 @@ body.embedded.compact-mode #calendar {
   min-height: 0 !important;
   max-height: none;
   padding: 0;
-  border-radius: 12px;
+  border: 1px solid #404040;
+  border-radius: 8px;
   overflow: hidden;
 }
 

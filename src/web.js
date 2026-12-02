@@ -24,9 +24,9 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   const settings = __LOADER_SETTINGS__;
   const FRAME_ID = 'cytube-scheduler-frame';
   // Компактная и полная высоты iframe календаря в MOTD; переключаются по сообщению из iframe.
-  const FRAME_COMPACT_HEIGHT = '286px';
+  const FRAME_COMPACT_HEIGHT = '228px';
   const FRAME_FULL_HEIGHT = 'clamp(460px,72vh,760px)';
-  const FRAME_STYLE = 'width:100%;height:' + FRAME_COMPACT_HEIGHT + ';border:0;display:block;border-radius:12px;background:#0a0a0a;transition:height 160ms ease';
+  const FRAME_STYLE = 'width:100%;height:' + FRAME_COMPACT_HEIGHT + ';border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
   // Feature-флаг: календарь показывается только перечисленным пользователям CyTube, пока идёт внедрение.
   const FEATURE_FLAG_USER_NAMES = new Set(['Deenya', 'testoviy22mod', 'testoviy11']);
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
