@@ -403,7 +403,10 @@
   text-transform: capitalize;
 }
 
-.vibey-demo.vibey-compact.fc .fc-col-header-cell.fc-day-today,
+.vibey-demo.vibey-compact.fc .fc-col-header-cell.fc-day-today {
+  background: var(--bg-axis);
+}
+
 .vibey-demo.vibey-compact.fc .fc-timegrid-col.fc-day-today {
   background: var(--bg-secondary);
 }
@@ -473,13 +476,33 @@
   display: flex;
   height: 100%;
   align-items: center;
-  justify-content: center;
   padding: 0 2px;
   overflow: hidden;
 }
 
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-main-frame {
+  display: flex;
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
 .vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-time {
-  display: none;
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title {
@@ -487,7 +510,7 @@
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
-  text-align: center;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

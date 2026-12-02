@@ -137,7 +137,8 @@ function createCalendar() {
         dayHeaderFormat: {
           weekday: 'short',
         },
-        displayEventTime: false,
+        displayEventTime: true,
+        displayEventEnd: false,
         nowIndicator: true,
       },
     },
