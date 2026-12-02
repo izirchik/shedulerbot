@@ -18,10 +18,26 @@
         <span id="timezone-label"></span>
         <label class="mine-filter"><input id="mine-only" type="checkbox"> Мои события</label>
         <button id="authorize-calendar" type="button">Подтвердить права</button>
+        <button id="collapse-calendar" type="button" class="secondary-button" hidden>Свернуть</button>
       </div>
     </header>
     <p id="bot-status" class="bot-status">Состояние бота неизвестно</p>
-    <div id="calendar" aria-label="Календарь событий"></div>
+    <div class="calendar-stage">
+      <div id="calendar" aria-label="Календарь событий"></div>
+      <button
+        id="expand-calendar"
+        type="button"
+        class="expand-calendar-button"
+        title="Открыть полный календарь"
+        aria-label="Открыть полный календарь"
+        hidden
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+        </svg>
+      </button>
+    </div>
   </main>
 
   <dialog id="event-dialog">

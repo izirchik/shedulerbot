@@ -13,6 +13,12 @@ const CALENDAR_SLOT_MS = 15 * 60 * 1000;
 const INITIAL_SCROLL_LEAD_MINUTES = 60;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const isEmbeddedCalendar = new URLSearchParams(window.location.search).has('embed');
+const initialCompactMode = !isAdminCalendar && new URLSearchParams(window.location.search).get('view') !== 'full';
+const FULL_HEADER_TOOLBAR = {
+  left: 'title',
+  center: 'prev,today,next',
+  right: 'dayGridMonth,timeGridWeek,timeGridDay createEvent',
+};
 const adminApiBase = isAdminCalendar
   ? '/admin/api'
   : '';
@@ -25,6 +31,7 @@ const state = {
   pendingAuthorization: null,
   selectedEvent: null,
   isSaving: false,
+  isCompactMode: initialCompactMode,
   adminApiBase,
   serverClockOffsetMs: 0,
   isClockSynchronized: false,
@@ -74,6 +81,8 @@ async function initializeCalendarPage() {
  */
 function registerCalendarControls() {
   document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
+  document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
+  document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
@@ -93,6 +102,7 @@ function registerCalendarControls() {
 function createCalendar() {
   document.documentElement.classList.add('dark');
   document.querySelector('#calendar').classList.add('vibey-demo');
+  applyCompactModeClasses();
   const plugins = [
     FullCalendar.Interaction.default,
     FullCalendar.DayGrid.default,
@@ -104,7 +114,24 @@ function createCalendar() {
     themeSystem: 'standard',
     locale: 'ru',
     firstDay: 1,
-    initialView: 'timeGridWeek',
+    initialView: state.isCompactMode ? 'compactWeek' : 'timeGridWeek',
+    views: {
+      compactWeek: {
+        type: 'timeGridWeek',
+        slotDuration: '06:00:00',
+        slotLabelInterval: '06:00:00',
+        slotLabelFormat: {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        },
+        dayHeaderFormat: {
+          weekday: 'short',
+        },
+        displayEventTime: false,
+        nowIndicator: true,
+      },
+    },
     slotLabelFormat: {
       hour: '2-digit',
       hour12: false,
@@ -115,11 +142,7 @@ function createCalendar() {
       minute: '2-digit',
       hour12: false,
     },
-    headerToolbar: {
-      left: 'title',
-      center: 'prev,today,next',
-      right: 'dayGridMonth,timeGridWeek,timeGridDay createEvent',
-    },
+    headerToolbar: state.isCompactMode ? false : FULL_HEADER_TOOLBAR,
     customButtons: {
       createEvent: {
         text: 'Добавить событие',
@@ -131,16 +154,17 @@ function createCalendar() {
     scrollTime: resolveInitialScrollTime(),
     allDaySlot: false,
     nowIndicator: true,
-    height: '100%',
+    height: state.isCompactMode ? 'auto' : '100%',
     stickyHeaderDates: true,
-    selectable: true,
-    editable: true,
-    eventDurationEditable: true,
+    selectable: !state.isCompactMode,
+    editable: !state.isCompactMode,
+    eventDurationEditable: !state.isCompactMode,
     now: getServerNow,
     timeZone: 'local',
     // Явно сохраняет прежнее поведение: слот можно выбрать поверх события; missed не занимает интервал.
     selectOverlap: true,
-    selectAllow: (selection) => canEditCalendar()
+    selectAllow: (selection) => !state.isCompactMode
+      && canEditCalendar()
       && selection.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     /**
      * Разрешает перенос только scheduled и проверяет готовность бота и времени.
@@ -148,17 +172,69 @@ function createCalendar() {
      * @param {import('@fullcalendar/core').EventApi} draggedEvent Перемещаемое событие.
      * @returns {boolean} Признак допустимости переноса по состоянию бота и времени.
      */
-    eventAllow: (dropInfo, draggedEvent) => draggedEvent.extendedProps.status === 'scheduled'
+    eventAllow: (dropInfo, draggedEvent) => !state.isCompactMode
+      && draggedEvent.extendedProps.status === 'scheduled'
       && canEditCalendar()
       && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     select: (selection) => openEventForm(null, selection.start, selection.end),
-    eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source),
+    eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source, null, null, state.isCompactMode),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
     datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
+  notifyParentCalendarMode(state.isCompactMode);
+}
+
+/**
+ * Переключает календарь между компактным видом недели и полным режимом редактирования.
+ * @param {boolean} compact Признак включения компактного вида.
+ * @returns {void} Обновляет представление FullCalendar, кнопки и размер встроенного iframe.
+ */
+function setCompactMode(compact) {
+  if (isAdminCalendar) return;
+  state.isCompactMode = Boolean(compact);
+  applyCompactModeClasses();
+  if (state.calendar) {
+    state.calendar.setOption('headerToolbar', state.isCompactMode ? false : FULL_HEADER_TOOLBAR);
+    state.calendar.setOption('height', state.isCompactMode ? 'auto' : '100%');
+    state.calendar.changeView(state.isCompactMode ? 'compactWeek' : 'timeGridWeek');
+    if (!state.isCompactMode) {
+      state.calendar.scrollToTime(resolveInitialScrollTime());
+    }
+    state.calendar.updateSize();
+  }
+  updateCalendarEditingState();
+  applyMineFilter();
+  notifyParentCalendarMode(state.isCompactMode);
+}
+
+/**
+ * Синхронизирует CSS-классы и кнопки переключения компактного и полного режимов.
+ * @returns {void} Обновляет классы body/#calendar и видимость кнопок раскрытия и сворачивания.
+ */
+function applyCompactModeClasses() {
+  document.body.classList.toggle('compact-mode', state.isCompactMode);
+  document.querySelector('#calendar').classList.toggle('vibey-compact', state.isCompactMode);
+  document.querySelector('#expand-calendar').hidden = !state.isCompactMode;
+  document.querySelector('#collapse-calendar').hidden = state.isCompactMode || isAdminCalendar;
+}
+
+/**
+ * Сообщает родительскому loader в MOTD о смене режима для подстройки высоты iframe.
+ * @param {boolean} compact Признак активного компактного вида.
+ * @returns {void} Отправляет postMessage родительскому окну, если календарь встроен.
+ */
+function notifyParentCalendarMode(compact) {
+  if (!isEmbeddedCalendar || window.parent === window) return;
+  let parentOrigin;
+  try {
+    parentOrigin = new URL(document.referrer).origin;
+  } catch {
+    return;
+  }
+  window.parent.postMessage({ type: 'calendar-mode', compact: Boolean(compact) }, parentOrigin);
 }
 
 /**
@@ -889,7 +965,7 @@ function populateCommandOptions(commands) {
  * @returns {void} Скрывает события других авторов при включённом фильтре.
  */
 function applyMineFilter() {
-  const onlyMine = document.querySelector('#mine-only').checked;
+  const onlyMine = !state.isCompactMode && document.querySelector('#mine-only').checked;
   for (const event of state.calendar.getEvents()) {
     const isMine = String(event.extendedProps.created_by || '').toLowerCase()
       === String(state.actor?.username || '').toLowerCase();
@@ -954,13 +1030,14 @@ function getServerNow() {
  * @returns {void} Обновляет доступность создания, переноса и выбора интервала.
  */
 function updateCalendarEditingState() {
-  const canEdit = canEditCalendar();
+  const canEdit = !state.isCompactMode && canEditCalendar();
   const createEventButton = document.querySelector('#calendar .fc-createEvent-button');
   if (createEventButton) {
     createEventButton.disabled = !canEdit;
   }
   state.calendar?.setOption('editable', canEdit);
   state.calendar?.setOption('selectable', canEdit);
+  state.calendar?.setOption('eventDurationEditable', canEdit);
 }
 
 /**

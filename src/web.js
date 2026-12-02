@@ -23,7 +23,10 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   'use strict';
   const settings = __LOADER_SETTINGS__;
   const FRAME_ID = 'cytube-scheduler-frame';
-  const FRAME_STYLE = 'width:100%;height:clamp(460px,72vh,760px);border:0;display:block;border-radius:8px;background:#0a0a0a';
+  // Компактная и полная высоты iframe календаря в MOTD; переключаются по сообщению из iframe.
+  const FRAME_COMPACT_HEIGHT = '286px';
+  const FRAME_FULL_HEIGHT = 'clamp(460px,72vh,760px)';
+  const FRAME_STYLE = 'width:100%;height:' + FRAME_COMPACT_HEIGHT + ';border:0;display:block;border-radius:12px;background:#0a0a0a;transition:height 160ms ease';
   // Feature-флаг: календарь показывается только перечисленным пользователям CyTube, пока идёт внедрение.
   const FEATURE_FLAG_USER_NAMES = new Set(['Deenya', 'testoviy22mod', 'testoviy11']);
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
@@ -97,7 +100,12 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   window.addEventListener('message', (event) => {
     if (!activeFrame || event.origin !== settings.serviceOrigin || event.source !== activeFrame.contentWindow) return;
     const message = event.data;
-    if (!message || message.type !== 'send-proof' || typeof message.challenge !== 'string') return;
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'calendar-mode' && typeof message.compact === 'boolean') {
+      activeFrame.style.height = message.compact ? FRAME_COMPACT_HEIGHT : FRAME_FULL_HEIGHT;
+      return;
+    }
+    if (message.type !== 'send-proof' || typeof message.challenge !== 'string') return;
     if (!/^[0-9a-f]{32}$/.test(message.challenge)) return;
     const socket = window.socket;
     if (!socket || typeof socket.emit !== 'function') return;

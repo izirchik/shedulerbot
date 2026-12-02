@@ -347,6 +347,71 @@
   color: #ff8182;
 }
 
+/* Компактный режим календаря: только сетка недели 00:00–24:00, чипсы событий и кнопка раскрытия. */
+:root.dark body button.expand-calendar-button {
+  border: 1px solid #404040;
+  color: #fafafa;
+  background: #262626;
+}
+
+:root.dark body button.expand-calendar-button:hover {
+  background: #404040;
+}
+
+.vibey-demo.vibey-compact.fc .fc-col-header-cell-cushion {
+  padding: 10px 4px;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+.vibey-demo.vibey-compact.fc .fc-col-header-cell.fc-day-today,
+.vibey-demo.vibey-compact.fc .fc-timegrid-col.fc-day-today {
+  background: var(--bg-secondary);
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-slots tr {
+  height: 54px;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-slot-label-cushion {
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-event {
+  bottom: auto;
+  height: 24px;
+  min-height: 24px;
+  margin: 0 6px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  box-shadow: none;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  overflow: hidden;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-time {
+  display: none;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title {
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 760px) {
   .vibey-demo.fc .fc-toolbar.fc-header-toolbar {
     align-items: flex-start;
