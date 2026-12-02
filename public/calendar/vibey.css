@@ -374,6 +374,12 @@
   background: #262626;
 }
 
+.vibey-demo.vibey-compact.fc .fc-scrollgrid-section-header .fc-timegrid-axis-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .vibey-demo.vibey-compact.fc .fc-col-header-cell-cushion {
   padding: 8px 4px;
   color: var(--text-primary);

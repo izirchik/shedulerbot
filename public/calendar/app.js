@@ -132,7 +132,6 @@ function createCalendar() {
         slotLabelInterval: '06:00:00',
         slotLabelFormat: {
           hour: '2-digit',
-          minute: '2-digit',
           hour12: false,
         },
         dayHeaderFormat: {
@@ -194,6 +193,7 @@ function createCalendar() {
     datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
+  mountCompactExpandButton();
   notifyParentCalendarMode(state.isCompactMode);
 }
 
@@ -218,9 +218,29 @@ function setCompactMode(compact) {
     }
     state.calendar.updateSize();
   }
+  mountCompactExpandButton();
   updateCalendarEditingState();
   applyMineFilter();
   notifyParentCalendarMode(state.isCompactMode);
+}
+
+/**
+ * Размещает кнопку редактирования точно по центру левой верхней ячейки таблицы в компактном виде.
+ * @returns {void} Перемещает кнопку в ячейку оси заголовка либо возвращает в контейнер.
+ */
+function mountCompactExpandButton() {
+  const button = document.querySelector('#expand-calendar');
+  const stage = document.querySelector('.calendar-stage');
+  if (!button || !stage) return;
+  if (!state.isCompactMode) {
+    if (button.parentElement !== stage) stage.append(button);
+    return;
+  }
+  const cornerCell = document.querySelector('#calendar .fc-scrollgrid-section-header .fc-timegrid-axis-frame')
+    || document.querySelector('#calendar .fc-scrollgrid-section-header .fc-timegrid-axis');
+  if (cornerCell && button.parentElement !== cornerCell) {
+    cornerCell.append(button);
+  }
 }
 
 /**
@@ -323,6 +343,7 @@ function resolveInitialScrollTime() {
  * @returns {void} Обновляет месяц и число в заголовке календаря.
  */
 function updateVibeyDateBadge(dateInfo) {
+  mountCompactExpandButton();
   const toolbarChunk = document.querySelector('#calendar .fc-toolbar-chunk');
   const title = toolbarChunk?.querySelector('.fc-toolbar-title');
 

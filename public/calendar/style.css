@@ -110,13 +110,9 @@ button:disabled {
 }
 
 .expand-calendar-button {
-  position: absolute;
-  top: 4px;
-  left: 6px;
-  z-index: 10;
   display: inline-flex;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   align-items: center;
   justify-content: center;
   padding: 0;
