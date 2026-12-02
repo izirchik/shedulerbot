@@ -335,6 +335,21 @@
   background: #171717;
 }
 
+:root.dark .compact-event-time {
+  color: #a3a3a3;
+}
+
+:root.dark body button.compact-event-close {
+  border-color: transparent;
+  color: #a3a3a3;
+  background: transparent;
+}
+
+:root.dark body button.compact-event-close:hover {
+  color: #fafafa;
+  background: #262626;
+}
+
 :root.dark #event-form input:not([type="checkbox"]),
 :root.dark #event-form select {
   border-color: #404040;

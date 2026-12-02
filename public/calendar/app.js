@@ -40,6 +40,9 @@ const state = {
 const statusElement = document.querySelector('#calendar-status');
 const botStatusElement = document.querySelector('#bot-status');
 const calendarDialog = document.querySelector('#event-dialog');
+const compactEventDialog = document.querySelector('#compact-event-dialog');
+const compactEventTime = document.querySelector('#compact-event-time');
+const compactEventText = document.querySelector('#compact-event-text');
 const eventErrorPanel = document.querySelector('#event-error-panel');
 const eventErrorPanelText = document.querySelector('#event-error-panel-text');
 const eventForm = document.querySelector('#event-form');
@@ -83,6 +86,10 @@ function registerCalendarControls() {
   document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
   document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
   document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
+  document.querySelector('#close-compact-dialog').addEventListener('click', () => compactEventDialog.close());
+  compactEventDialog.addEventListener('click', (event) => {
+    if (event.target === compactEventDialog) compactEventDialog.close();
+  });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
@@ -177,7 +184,7 @@ function createCalendar() {
       && canEditCalendar()
       && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     select: (selection) => openEventForm(null, selection.start, selection.end),
-    eventClick: (clickInfo) => openEventForm(clickInfo.event.extendedProps.source, null, null, state.isCompactMode),
+    eventClick: (clickInfo) => handleCalendarEventClick(clickInfo.event.extendedProps.source),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
@@ -195,6 +202,9 @@ function createCalendar() {
 function setCompactMode(compact) {
   if (isAdminCalendar) return;
   state.isCompactMode = Boolean(compact);
+  if (!state.isCompactMode && compactEventDialog.open) {
+    compactEventDialog.close();
+  }
   applyCompactModeClasses();
   if (state.calendar) {
     state.calendar.setOption('headerToolbar', state.isCompactMode ? false : FULL_HEADER_TOOLBAR);
@@ -219,6 +229,50 @@ function applyCompactModeClasses() {
   document.querySelector('#calendar').classList.toggle('vibey-compact', state.isCompactMode);
   document.querySelector('#expand-calendar').hidden = !state.isCompactMode;
   document.querySelector('#collapse-calendar').hidden = state.isCompactMode || isAdminCalendar;
+}
+
+/**
+ * Открывает краткое всплывающее окно в компактном виде или полную карточку события.
+ * @param {object} event Сохранённое событие календаря.
+ * @returns {void} Показывает соответствующий диалог.
+ */
+function handleCalendarEventClick(event) {
+  if (state.isCompactMode) {
+    openCompactEventPopup(event);
+    return;
+  }
+  openEventForm(event);
+}
+
+/**
+ * Показывает короткое всплывающее окно чипса: дата/время, «название by username» и крестик закрытия.
+ * @param {object} event Сохранённое событие календаря.
+ * @returns {void} Заполняет и открывает компактный диалог.
+ */
+function openCompactEventPopup(event) {
+  if (!event) return;
+  state.selectedEvent = event;
+  compactEventTime.textContent = formatCompactEventTime(event.start_at);
+  compactEventText.textContent = `${event.title} by ${event.created_by || '—'}`;
+  if (compactEventDialog.open) compactEventDialog.close();
+  compactEventDialog.showModal();
+}
+
+/**
+ * Форматирует дату и время начала события для компактного всплывающего окна.
+ * @param {string} isoTimestamp Время начала события в ISO UTC.
+ * @returns {string} Локальная дата и время в формате ru-RU (24 часа).
+ */
+function formatCompactEventTime(isoTimestamp) {
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
 }
 
 /**
@@ -424,6 +478,7 @@ function applyCalendarChange(change) {
     if (state.selectedEvent?.id === event.id) {
       state.selectedEvent = null;
       if (calendarDialog.open) calendarDialog.close();
+      if (compactEventDialog.open) compactEventDialog.close();
     }
     return;
   }

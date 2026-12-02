@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="деплой на рендер, доработка карточек попап календаря" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="компактный вид календаря" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -71,7 +71,7 @@
       <updated>1796070666445</updated>
       <workItem from="1796070666788" duration="1081000" />
       <workItem from="1796112453540" duration="11787000" />
-      <workItem from="1796198046029" duration="3524000" />
+      <workItem from="1796198046029" duration="4500000" />
     </task>
     <task id="LOCAL-00001" summary="render">
       <option name="closed" value="true" />
@@ -145,7 +145,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796206047807</updated>
     </task>
-    <option name="localTasksCounter" value="10" />
+    <task id="LOCAL-00010" summary="компактный вид календаря">
+      <option name="closed" value="true" />
+      <created>1796209751264</created>
+      <option name="number" value="00010" />
+      <option name="presentableId" value="LOCAL-00010" />
+      <option name="project" value="LOCAL" />
+      <updated>1796209751266</updated>
+    </task>
+    <option name="localTasksCounter" value="11" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -161,7 +169,8 @@
     <MESSAGE value="debug action  error message in calendar popup card button message and toggler" />
     <MESSAGE value="debug action  error message in calendar popup red text" />
     <MESSAGE value="деплой на рендер, доработка карточек попап календаря" />
-    <option name="LAST_COMMIT_MESSAGE" value="деплой на рендер, доработка карточек попап календаря" />
+    <MESSAGE value="компактный вид календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="компактный вид календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
