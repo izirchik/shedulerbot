@@ -344,6 +344,7 @@ function resolveInitialScrollTime() {
  */
 function updateVibeyDateBadge(dateInfo) {
   mountCompactExpandButton();
+  if (state.isCompactMode) notifyParentCalendarMode(true);
   const toolbarChunk = document.querySelector('#calendar .fc-toolbar-chunk');
   const title = toolbarChunk?.querySelector('.fc-toolbar-title');
 

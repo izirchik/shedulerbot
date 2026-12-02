@@ -404,6 +404,10 @@
   background: var(--bg-secondary);
 }
 
+.vibey-demo.vibey-compact.fc .fc-timegrid-body {
+  padding-bottom: 23px;
+}
+
 .vibey-demo.vibey-compact.fc .fc-timegrid-slots tr,
 .vibey-demo.vibey-compact.fc .fc-timegrid-slot {
   height: 23px;
@@ -414,7 +418,33 @@
   line-height: 1;
 }
 
-/* В компактном виде все 24 часовые строки (00–23) помещаются целиком без внутренней прокрутки. */
+.vibey-demo.vibey-compact.fc .fc-timegrid-slot-label {
+  padding-top: 3px;
+  vertical-align: top;
+}
+
+/* Седьмая строка со значением 23 внизу оси: даёт место вечерним чипсам (20:00–23:59), чтобы они не обрезались. */
+.vibey-demo.vibey-compact.fc .fc-timegrid-cols .fc-timegrid-axis {
+  position: relative;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-cols .fc-timegrid-axis::after {
+  content: '23';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  height: 23px;
+  padding: 3px 8px 0;
+  color: var(--text-quaternary);
+  font-size: 0.75rem;
+  line-height: 1;
+  text-align: right;
+  pointer-events: none;
+}
+
+/* В компактном виде вся сетка недели помещается целиком без внутренней прокрутки. */
 .vibey-demo.vibey-compact.fc .fc-scroller {
   overflow: hidden !important;
 }
@@ -429,8 +459,8 @@
   bottom: auto;
   height: 19px;
   min-height: 19px;
-  margin: 1px 4px;
-  padding: 0 8px;
+  margin: 1px 2px;
+  padding: 0 6px;
   border-radius: 9999px;
   box-shadow: none;
 }
