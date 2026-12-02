@@ -4,15 +4,8 @@
     <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="debug action  error message in calendar popup red text">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/context.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/context.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/technical-specifications.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/technical-specifications.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/admin/admin.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/admin.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development-steps.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development-steps.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/readme.md" beforeDir="false" afterPath="$PROJECT_DIR$/readme.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/connector/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/connector/index.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/db.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/db.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/events.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/events.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/index.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/state.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/state.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -34,21 +27,21 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
-    "git-widget-placeholder": "izirchik-combine-logging-state",
-    "node.js.detected.package.eslint": "true",
-    "node.js.selected.package.eslint": "(autodetect)",
-    "nodejs_package_manager_path": "npm",
-    "npm.start:trace.executor": "Run",
-    "settings.editor.selected.configurable": "org.jetbrains.plugins.github.ui.GithubSettingsConfigurable"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;izirchik-combine-logging-state&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;npm.start:trace.executor&quot;: &quot;Run&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;org.jetbrains.plugins.github.ui.GithubSettingsConfigurable&quot;
   }
-}]]></component>
+}</component>
   <component name="RunManager">
     <configuration name="start:trace" type="js.build_tools.npm" temporary="true" nameIsGenerated="true">
       <package-json value="$PROJECT_DIR$/package.json" />
@@ -83,6 +76,7 @@
       <updated>1796070666445</updated>
       <workItem from="1796070666788" duration="1081000" />
       <workItem from="1796112453540" duration="11787000" />
+      <workItem from="1796198046029" duration="1087000" />
     </task>
     <task id="LOCAL-00001" summary="render">
       <option name="closed" value="true" />
