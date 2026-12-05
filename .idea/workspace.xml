@@ -1,14 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="команды для кинобота">
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="фикс переключения видео">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/AGENTS.md" beforeDir="false" afterPath="$PROJECT_DIR$/AGENTS.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/STYLE-EXAMPLE.md" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/context.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/context.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/readme.md" beforeDir="false" afterPath="$PROJECT_DIR$/readme.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/bot/client.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/client.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/bot/playlist.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/playlist.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -82,7 +76,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="722000" />
+      <workItem from="1796473109438" duration="2688000" />
     </task>
     <task id="LOCAL-00001" summary="render">
       <option name="closed" value="true" />
@@ -260,7 +254,23 @@
       <option name="project" value="LOCAL" />
       <updated>1796230665585</updated>
     </task>
-    <option name="localTasksCounter" value="23" />
+    <task id="LOCAL-00023" summary="фикс переключения видео">
+      <option name="closed" value="true" />
+      <created>1796474783234</created>
+      <option name="number" value="00023" />
+      <option name="presentableId" value="LOCAL-00023" />
+      <option name="project" value="LOCAL" />
+      <updated>1796474783234</updated>
+    </task>
+    <task id="LOCAL-00024" summary="фикс переключения видео">
+      <option name="closed" value="true" />
+      <created>1796477454556</created>
+      <option name="number" value="00024" />
+      <option name="presentableId" value="LOCAL-00024" />
+      <option name="project" value="LOCAL" />
+      <updated>1796477454557</updated>
+    </task>
+    <option name="localTasksCounter" value="25" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -279,7 +289,8 @@
     <MESSAGE value="компактный вид календаря" />
     <MESSAGE value="не вести контекст постоянно" />
     <MESSAGE value="команды для кинобота" />
-    <option name="LAST_COMMIT_MESSAGE" value="команды для кинобота" />
+    <MESSAGE value="фикс переключения видео" />
+    <option name="LAST_COMMIT_MESSAGE" value="фикс переключения видео" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

@@ -64,12 +64,11 @@
         <label>Ссылка
           <input id="event-media-url" name="media_url" type="url" maxlength="2000" placeholder="https://…" required>
         </label>
-        <p class="form-hint">Принимаются ссылки HTTP(S) с любых сайтов. Неизвестные CyTube типы передаются как прямые ссылки; воспроизведение зависит от поддержки CyTube. Сервер не загружает ссылку для проверки.</p>
         <label class="checkbox-label">
           <input id="event-skip-current" name="skip_current" type="checkbox">
           Прервать текущий элемент и запустить событие сразу
         </label>
-        <p class="form-hint">Без этого флага видео будет добавлено следующим после текущего элемента и запустится по его завершении.</p>
+        <p class="form-hint">Без этого флага видео будет добавлено следующим.</p>
         <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван. Посторонние элементы очереди не удаляются.</p>
       </section>
       <section id="command-fields" hidden>
