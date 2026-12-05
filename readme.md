@@ -141,7 +141,7 @@
 Поведение при запуске:
 
 - <code>skip_current = false</code>: медиа добавляется в конец плейлиста (<code>pos: "end"</code>). Фактическое начало воспроизведения зависит от элементов, которые стоят впереди.
-- <code>skip_current = true</code>: медиа добавляется следующим (<code>pos: "next"</code>), затем бот ожидает подтверждение с <code>uid</code> и вызывает <code>playlistJump</code> для этого элемента. Посторонние элементы плейлиста не удаляются.
+- <code>skip_current = true</code>: медиа добавляется следующим (<code>pos: "next"</code>), затем бот ожидает подтверждение с <code>uid</code> и вызывает <code>jumpTo</code> для этого элемента. Посторонние элементы плейлиста не удаляются.
 
 Добавляемые элементы временные (<code>temp: true</code>).
 
@@ -230,7 +230,7 @@ PM используется только как подтверждение ли�
 - При старте незавершённое <code>processing</code> переводится в <code>failed</code> без повтора. Таймаут после отправки запроса также считается неопределённым результатом и не повторяется: CyTube мог выполнить действие, даже если подтверждение не дошло.
 - Повтор зависшего события должен быть осознанным действием администратора.
 
-CyTube не принимает idempotency key для <code>queue</code> и <code>playlistJump</code>, поэтому exactly-once гарантировать нельзя. Durable marker предотвращает автоматический повтор после сбоя, но сбой между сохранением marker и отправкой команды может привести к пропуску действия; сбой после внешнего эффекта, но до сохранения <code>completed</code>, оставляет неопределённый результат.
+CyTube не принимает idempotency key для <code>queue</code> и <code>jumpTo</code>, поэтому exactly-once гарантировать нельзя. Durable marker предотвращает автоматический повтор после сбоя, но сбой между сохранением marker и отправкой команды может привести к пропуску действия; сбой после внешнего эффекта, но до сохранения <code>completed</code>, оставляет неопределённый результат.
 
 При готовом боте целевое отклонение времени запуска — не более трёх секунд.
 
@@ -265,7 +265,7 @@ CyTube не принимает idempotency key для <code>queue</code> и <cod
 | Операция | Сообщение от клиента | Подтверждение или результат |
 |---|---|---|
 | Добавить медиа | <code>queue</code> с <code>id</code>, <code>type</code>, <code>pos</code>, <code>temp</code> | <code>queue</code> с объектом <code>item</code>, содержащим <code>uid</code> и <code>queueby</code>, либо <code>queueFail</code> |
-| Перейти к элементу | <code>playlistJump</code> с <code>uid</code> | <code>setCurrent</code> с соответствующим <code>uid</code>, затем <code>changeMedia</code> |
+| Перейти к элементу | <code>jumpTo</code> с <code>uid</code> | <code>setCurrent</code> с соответствующим <code>uid</code>, затем <code>changeMedia</code> |
 | Отправить сообщение в чат | <code>chatMsg</code> с <code>msg</code> и <code>meta</code> | <code>chatMsg</code> с <code>username</code>, <code>msg</code>, временем и метаданными |
 | Отправить PM | <code>pm</code> с <code>to</code>, <code>msg</code> и <code>meta</code> | <code>pm</code> с именем отправителя в <code>username</code> |
 
@@ -572,7 +572,7 @@ Unit-тесты из <code>tests/</code> не запускаются по вре
 
 README — главная точка входа: здесь описаны назначение, пользовательские сценарии, архитектура, ограничения, запуск и текущее направление разработки.
 
-Для кода обязательны русские JSDoc-комментарии у каждой функции без исключений: публичной и внутренней, локальной и объявленной, а также у каждого callback, включая inline-функции. Для каждого параметра указывается `@param`, для результата — `@returns`, а для функций, бросающих или передающих вызывающему коду `fail(code, ...)`, — `@throws` с кодом и условием отказа. Подробные правила приведены в [техническом задании](docs/technical-specifications.md) и [AGENTS.md](AGENTS.md); примеры в [руководстве по стилю](docs/STYLE-EXAMPLE.md) также снабжены JSDoc.
+Для кода нужны русские JSDoc-комментарии, Для каждого параметра указывается `@param`, для результата — `@returns`, а для функций, бросающих или передающих вызывающему коду `fail(code, ...)`, — `@throws` с кодом и условием отказа. Подробные правила приведены в [техническом задании](docs/technical-specifications.md) и [AGENTS.md](AGENTS.md);
 
 Дополнительные документы содержат специализированные сведения:
 
@@ -581,6 +581,5 @@ README — главная точка входа: здесь описаны на�
 - [<code>docs/deployment-render.md</code>](docs/deployment-render.md) — пошаговое развёртывание на Render, проверки после деплоя и типовые ошибки;
 - [<code>docs/context.md</code>](docs/context.md) — фактическое состояние проекта и передача контекста следующему агенту;
 - [<code>docs/cytube-environment-diagnostics.md</code>](docs/cytube-environment-diagnostics.md) — результаты диагностики реального CyTube и подтверждённые протоколы;
-- [<code>docs/STYLE-EXAMPLE.md</code>](docs/STYLE-EXAMPLE.md) — примеры требуемого стиля кода;
 - [<code>AGENTS.md</code>](AGENTS.md) — обязательные инструкции по разработке, документированию, тестированию и логированию;
 - <code>.env.example</code> — шаблон переменных окружения.

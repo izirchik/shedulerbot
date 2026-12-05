@@ -29,7 +29,7 @@ const LOGGED_CYTUBE_OUTGOING_EVENTS = [
   'login',
   'channelPassword',
   'queue',
-  'playlistJump',
+  'jumpTo',
   'chatMsg',
 ];
 

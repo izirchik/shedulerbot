@@ -66,7 +66,7 @@ function createPlaylist(getSocket, botUsername) {
     log.trace({ uid }, 'Операция play поставлена в последовательную очередь');
     return enqueue(
       /**
-       * Выполняет playlistJump после завершения предыдущих операций.
+       * Выполняет jumpTo после завершения предыдущих операций.
        * @returns {Promise<number>} UID после подтверждения CyTube.
        */
       () => executePlay(getSocket(), uid),
@@ -256,7 +256,9 @@ function isMatchingQueue(data, botNameLower, media) {
 }
 
 /**
- * Отправляет playlistJump и ожидает setCurrent для выбранного UID.
+ * Отправляет jumpTo и ожидает setCurrent для выбранного UID.
+ * CyTube принимает событие jumpTo только со скалярным uid (число/строка);
+ * обёртка { uid } или имя playlistJump сервером молча игнорируются.
  * @param {object} socket Сокет CyTube.
  * @param {number} uid UID элемента плейлиста.
  * @returns {Promise<number>} UID после подтверждения перехода.
@@ -264,7 +266,7 @@ function isMatchingQueue(data, botNameLower, media) {
  */
 function executePlay(socket, uid) {
   if (!socket?.connected) {
-    log.warn({ uid }, 'PlaylistJump не выполнен: бот не подключён');
+    log.warn({ uid }, 'JumpTo не выполнен: бот не подключён');
     return Promise.reject(createOperationError('Бот отключился после добавления медиа; переход не выполнен', {
       externalEffectStarted: true,
     }));
@@ -272,18 +274,17 @@ function executePlay(socket, uid) {
 
   return new Promise(
     /**
-     * Подписывает setCurrent, отправляет playlistJump и ожидает подтверждение.
+     * Подписывает setCurrent, отправляет jumpTo и ожидает подтверждение.
      * @param {Function} resolve Завершает Promise с UID подтверждённого элемента.
      * @param {Function} reject Завершает Promise с ошибкой отправки или подтверждения.
      * @returns {void} Ничего не возвращает.
      */
     (resolve, reject) => {
       const bindTimeout = attachPlayListener(socket, uid, resolve);
-      const cleanupTimeout = startTimeout(bindTimeout, reject, 'Таймаут ожидания перехода playlistJump (10 с)');
-      const payload = { uid };
-      log.trace({ event: 'playlistJump', uid, raw: payload }, 'CyTube ← playlistJump');
+      const cleanupTimeout = startTimeout(bindTimeout, reject, 'Таймаут ожидания перехода jumpTo (10 с)');
+      log.trace({ event: 'jumpTo', uid, raw: uid }, 'CyTube ← jumpTo');
       try {
-        socket.emit('playlistJump', payload);
+        socket.emit('jumpTo', uid);
       } catch (err) {
         cleanupTimeout();
         reject(createOperationError(err.message, { externalEffectStarted: true }));
