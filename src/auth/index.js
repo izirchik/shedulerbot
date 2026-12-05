@@ -7,10 +7,10 @@ import { createLogger } from '../logger.js';
 const log = createLogger('auth');
 const CHALLENGE_TTL_MS = 60_000;
 
-function createAuth({ directory, now = () => Date.now() }) {
+function createAuth({ directory, minCreateRank, now = () => Date.now() }) {
   const challenges = new Map();
   const grants = new Map();
-  const permissions = createPermissions(directory);
+  const permissions = createPermissions(directory, { minCreateRank });
 
   log.trace({}, 'Модуль авторизации создан');
 

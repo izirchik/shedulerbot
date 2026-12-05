@@ -364,7 +364,7 @@ async function persistCommandSentProgress(store, onChange, eventId, botLog) {
 }
 
 /**
- * Добавляет медиа в очередь и при необходимости переключает воспроизведение.
+ * Добавляет медиа следующим после текущего элемента и при skip_current сразу переключает воспроизведение.
  * @param {object} bot Интерфейс операций с CyTube.
  * @param {object} event Медиа-событие со статусом processing.
  * @returns {Promise<void>} Завершается после подтверждения нужных операций.
@@ -374,14 +374,11 @@ async function runMedia(bot, event) {
   if (log.isLevelEnabled('trace')) {
     log.trace({ eventId: event.id, media: short(media), skipCurrent: event.skip_current, raw: { event, media } }, 'Выполнение медиа-события');
   }
+  const uid = await bot.playlist.queue(media, { pos: 'next', temp: true });
+  log.trace({ eventId: event.id, uid }, 'Медиа добавлено следующим элементом');
   if (event.skip_current) {
-    const uid = await bot.playlist.queue(media, { pos: 'next', temp: true });
-    log.trace({ eventId: event.id, uid }, 'Медиа добавлено следующим элементом');
     await bot.playlist.play(uid);
-    return;
   }
-  const uid = await bot.playlist.queue(media, { pos: 'end', temp: true });
-  log.trace({ eventId: event.id, uid }, 'Медиа добавлено в конец очереди');
 }
 
 /**

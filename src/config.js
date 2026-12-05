@@ -7,6 +7,8 @@ import { createLogger } from './logger.js';
 
 const log = createLogger('config');
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
+// Порог ранга CyTube по умолчанию (1.5 — младший модератор в стандартной сетке рангов CyTube).
+const DEFAULT_MIN_CREATE_RANK = 1.5;
 
 /**
  * Читает, проверяет и замораживает конфигурацию приложения.
@@ -61,6 +63,7 @@ function readEnv() {
     misfireGraceSec:       parseInt(process.env.MISFIRE_GRACE_SEC, 10) || 300,
     maxUpcomingPerUser:    parseInt(process.env.MAX_UPCOMING_PER_USER, 10) || 10,
     maxFutureDays:         parseInt(process.env.MAX_FUTURE_DAYS, 10) || 90,
+    minCreateRank:         readMinCreateRank(),
     mediabotName:          (process.env.MEDIABOT_NAME ?? process.env.mediabot_name ?? '').trim(),
     // Время ожидания ответа целевого медиабота в секундах; по умолчанию 30 с.
     botResponseWaitTimeSec: parseInt(
@@ -74,6 +77,22 @@ function readEnv() {
     trace:                 (process.env.TRACE || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
+}
+
+/**
+ * Читает минимальный ранг CyTube для создания событий и skip_current (по умолчанию 1.5).
+ * Разбирает число явно через Number(), чтобы значения 0 и -1 не заменялись дефолтом.
+ * @returns {number} Числовой порог ранга CyTube.
+ */
+function readMinCreateRank() {
+  const rawValue = (process.env.MIN_CREATE_RANK ?? process.env.min_create_rank ?? '').trim();
+  if (rawValue === '') return DEFAULT_MIN_CREATE_RANK;
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed)) {
+    log.error({ variable: 'MIN_CREATE_RANK', value: rawValue }, 'Некорректное число в MIN_CREATE_RANK');
+    process.exit(1);
+  }
+  return parsed;
 }
 
 /**

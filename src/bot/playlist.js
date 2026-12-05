@@ -91,7 +91,7 @@ function executeQueue(socket, botNameLower, media, options) {
     return Promise.reject(createOperationError('Бот не подключён к CyTube', { safeToRetry: true }));
   }
 
-  const pos = options.next ? 'next' : (options.pos || 'end');
+  const pos = options.next ? 'next' : (options.pos || 'next');
   const temp = options.temp !== undefined ? Boolean(options.temp) : true;
   const payload = { id: media.id, type: media.type, pos, temp };
 
