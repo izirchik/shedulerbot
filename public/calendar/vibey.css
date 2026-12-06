@@ -395,6 +395,7 @@
   --fc-border-color: var(--border-primary);
   border: 0;
   background: var(--bg-axis);
+  cursor: pointer;
 }
 
 /* Непрерывная внутренняя обводка поверх ячеек: не съедается overflow:hidden со скруглением и не обрезается справа. */

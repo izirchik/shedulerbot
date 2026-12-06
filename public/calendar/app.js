@@ -90,6 +90,7 @@ async function initializeCalendarPage() {
 function registerCalendarControls() {
   document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
   document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
+  document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
   window.addEventListener('resize', () => {
     if (state.isCompactMode) notifyParentCalendarMode(true);
   });
@@ -261,6 +262,19 @@ function applyCompactModeClasses() {
   document.querySelector('#calendar').classList.toggle('vibey-compact', state.isCompactMode);
   document.querySelector('#expand-calendar').hidden = !state.isCompactMode;
   document.querySelector('#collapse-calendar').hidden = state.isCompactMode || isAdminCalendar;
+}
+
+/**
+ * Раскрывает полный календарь при клике по любой области компактного вида, кроме чипсов событий.
+ * @param {MouseEvent} event DOM-событие клика внутри контейнера календаря.
+ * @returns {void} Переключает календарь в полный режим либо игнорирует клик.
+ */
+function handleCompactCalendarClick(event) {
+  if (!state.isCompactMode) return;
+  if (!(event.target instanceof Element)) return;
+  // Клик по чипсу открывает компактный попап события; кнопка раскрытия обрабатывает клик сама.
+  if (event.target.closest('.fc-event, #expand-calendar')) return;
+  setCompactMode(false);
 }
 
 /**
