@@ -109,35 +109,42 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   }
 
   /**
-   * Ищет кнопку закрытия всплывающего окна PM с настроенным ботом.
-   * @returns {HTMLButtonElement | null} Кнопка крестика окна PM бота либо null.
+   * Ищет видимую кнопку закрытия всплывающего окна PM с настроенным ботом через jQuery.
+   * @returns {object | null} jQuery-объект кнопки закрытия либо null.
    */
-  function findBotPmCloseButton() {
+  function findVisibleBotPmCloseButton() {
+    const jq = window.jQuery || window.$;
+    if (typeof jq !== 'function') return null;
     const botName = String(settings.botName || '').trim().toLowerCase();
     if (!botName) return null;
-    const headings = document.querySelectorAll('.panel-heading');
-    for (const heading of headings) {
-      if (getPmHeadingName(heading) !== botName) continue;
-      const closeButton = heading.querySelector('button.close');
-      if (closeButton) return closeButton;
-    }
-    return null;
+    let found = null;
+    jq('.panel-heading').each((_, heading) => {
+      if (getPmHeadingName(heading) !== botName) return;
+      const closeButton = jq(heading).find('button.close');
+      if (closeButton.length && closeButton.is(':visible')) {
+        found = closeButton.first();
+        return false;
+      }
+      return undefined;
+    });
+    return found;
   }
 
   /**
-   * Одноразово отслеживает появление окна PM бота после отправки challenge и закрывает его кликом по крестику.
+   * Одноразово отслеживает появление окна PM бота после отправки challenge и закрывает его через jQuery click.
    * @returns {void} Ничего не возвращает; уже открытое пользователем окно PM не трогает.
    */
   function watchChallengePmPopup() {
     if (stopChallengePmWatcher) stopChallengePmWatcher();
-    // Если окно PM с ботом уже было открыто до отправки challenge, не закрываем его.
-    if (findBotPmCloseButton()) return;
+    // Если окно PM с ботом уже видимо до отправки challenge, не закрываем его.
+    if (findVisibleBotPmCloseButton()) return;
     if (!document.body) return;
     const closeIfAppeared = () => {
-      const closeButton = findBotPmCloseButton();
+      const closeButton = findVisibleBotPmCloseButton();
       if (!closeButton) return;
       if (stopChallengePmWatcher) stopChallengePmWatcher();
-      closeButton.click();
+      // Отложенный jQuery click даёт CyTube завершить синхронную навеску обработчиков на кнопку закрытия.
+      window.setTimeout(() => closeButton.click(), 0);
     };
     const observer = new MutationObserver(closeIfAppeared);
     const timeoutId = window.setTimeout(() => {
@@ -148,7 +155,13 @@ const LOADER_SCRIPT_TEMPLATE = `/**
       window.clearTimeout(timeoutId);
       stopChallengePmWatcher = null;
     };
-    observer.observe(document.body, {childList: true, subtree: true});
+    // Следим и за style/class: CyTube может переиспользовать скрытую PM-панель вместо создания новой.
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    });
   }
 
   /**
