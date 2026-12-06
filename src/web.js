@@ -27,8 +27,6 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   const FRAME_COMPACT_HEIGHT = '198px';
   const FRAME_FULL_HEIGHT = 'clamp(460px,72vh,760px)';
   const FRAME_STYLE = 'width:100%;height:' + FRAME_COMPACT_HEIGHT + ';border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
-  // Feature-флаг: календарь показывается только перечисленным пользователям CyTube, пока идёт внедрение.
-  const FEATURE_FLAG_USER_NAMES = new Set(['Deenya', 'testoviy22mod', 'testoviy11']);
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
   // Максимальное время ожидания всплывающего окна PM после отправки challenge; единица — миллисекунды.
@@ -194,12 +192,33 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   });
 
   /**
-   * Проверяет feature-флаг по имени текущего пользователя CyTube.
+   * Извлекает список разрешённых пользователей из window.CALENDAR_USERS.
+   * @returns {Set<string> | null} Множество имён пользователей или null, если ограничение не задано.
+   */
+  function getAllowedUserNames() {
+    const rawUsers = window.CALENDAR_USERS;
+    if (rawUsers == null) return null;
+    const items = typeof rawUsers === 'string'
+      ? rawUsers.split(',')
+      : (Array.isArray(rawUsers) || rawUsers instanceof Set ? Array.from(rawUsers) : []);
+    const allowedUsers = new Set();
+    for (const item of items) {
+      if (typeof item !== 'string') continue;
+      const userName = item.trim();
+      if (userName) allowedUsers.add(userName);
+    }
+    return allowedUsers.size > 0 ? allowedUsers : null;
+  }
+
+  /**
+   * Проверяет feature-флаг по window.CALENDAR_USERS и имени текущего пользователя CyTube.
    * @returns {boolean} Признак, что календарь разрешено показывать.
    */
   function isFeatureEnabled() {
+    const allowedUsers = getAllowedUserNames();
+    if (!allowedUsers) return true;
     const client = window.CLIENT;
-    return Boolean(client) && FEATURE_FLAG_USER_NAMES.has(client.name);
+    return Boolean(client) && allowedUsers.has(client.name);
   }
 
   /**
