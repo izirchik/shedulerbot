@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="бот пытается переподключиться после того как его выкинули из комнаты">
-      <change beforePath="$PROJECT_DIR$/.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/.env.example" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/bot/client.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/client.js" afterDir="false" />
-    </list>
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="бот пытается переподключиться после того как его выкинули из комнаты" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -78,15 +74,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="18994000" />
-    </task>
-    <task id="LOCAL-00004" summary="debug action  error message in calendar popup card">
-      <option name="closed" value="true" />
-      <created>1796133623303</created>
-      <option name="number" value="00004" />
-      <option name="presentableId" value="LOCAL-00004" />
-      <option name="project" value="LOCAL" />
-      <updated>1796133623303</updated>
+      <workItem from="1796473109438" duration="19964000" />
     </task>
     <task id="LOCAL-00005" summary="debug action  error message in calendar popup card button">
       <option name="closed" value="true" />
@@ -472,7 +460,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796554330428</updated>
     </task>
-    <option name="localTasksCounter" value="53" />
+    <task id="LOCAL-00053" summary="бот пытается переподключиться после того как его выкинули из комнаты">
+      <option name="closed" value="true" />
+      <created>1796554830463</created>
+      <option name="number" value="00053" />
+      <option name="presentableId" value="LOCAL-00053" />
+      <option name="project" value="LOCAL" />
+      <updated>1796554830465</updated>
+    </task>
+    <option name="localTasksCounter" value="54" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
