@@ -17,6 +17,8 @@ const FULL_EVENT_MIN_HEIGHT_PX = 26;
 const FULL_EVENT_SHORT_HEIGHT_PX = 40;
 // Штатная минимальная высота FullCalendar для компактной недели, чтобы не менять её раскладку; единица — px.
 const COMPACT_EVENT_MIN_HEIGHT_PX = 15;
+// Порог минимального ранга для редактирования по умолчанию; сервер уточняет значение через config.
+const DEFAULT_MIN_CREATE_RANK = 1.5;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const isEmbeddedCalendar = new URLSearchParams(window.location.search).has('embed');
 const initialCompactMode = !isAdminCalendar && new URLSearchParams(window.location.search).get('view') !== 'full';
@@ -32,6 +34,7 @@ const state = {
   socket: null,
   calendar: null,
   actor: null,
+  minCreateRank: DEFAULT_MIN_CREATE_RANK,
   events: new Map(),
   botOnline: false,
   pendingAuthorization: null,
@@ -428,21 +431,18 @@ function connectCalendarSocket() {
   state.socket.on('events:list', (events) => replaceCalendarEvents(events));
   state.socket.on('events:changed', (change) => applyCalendarChange(change));
   state.socket.on('bot:state', (botState) => updateBotStatus(botState?.online));
-  state.socket.on('config', (config) => populateCommandOptions(config?.commands || []));
+  state.socket.on('config', (config) => applyServerConfig(config));
   state.socket.on('edit:challenge', (challenge) => forwardChallengeToRoom(challenge?.code));
   state.socket.on('edit:granted', (grant) => {
     state.actor = grant?.actor || null;
-    if (state.selectedEvent) {
-      updateEventAction(
-        state.selectedEvent,
-        state.selectedEvent.status !== 'scheduled' || !canEditCalendar(),
-      );
-    }
+    updateCalendarEditingState();
     setCalendarStatus('');
     resolvePendingAuthorization(null, state.actor);
     applyMineFilter();
   });
   state.socket.on('edit:denied', (denial) => {
+    state.actor = null;
+    updateCalendarEditingState();
     const message = denial?.message || 'Личность не подтверждена';
     setCalendarStatus(message);
     resolvePendingAuthorization(new Error(message));
@@ -461,7 +461,12 @@ async function loadAdminCalendar() {
     ]);
     replaceCalendarEvents(eventResult.events || []);
     updateBotStatus(status.bot?.online);
-    state.actor = { username: 'admin', isAdmin: true, canDeleteNonScheduledEvents: true };
+    state.actor = {
+      username: 'admin',
+      isAdmin: true,
+      canCreateEvents: true,
+      canDeleteNonScheduledEvents: true,
+    };
     updateCalendarEditingState();
     setCalendarStatus('');
   } catch (error) {
@@ -542,7 +547,7 @@ function applyCalendarChange(change) {
   if (state.selectedEvent?.id === event.id) {
     state.selectedEvent = event;
     renderEventFormTitle(event, true);
-    updateEventAction(event, event.status !== 'scheduled' || !canEditCalendar());
+    applyEventFormAccessState(event, false);
     if (!eventErrorPanel.hidden && event.error_message) {
       eventErrorPanelText.textContent = event.error_message;
     }
@@ -623,10 +628,6 @@ function openSelectedEventError() {
  * @returns {void} Заполняет и показывает форму.
  */
 function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly = false) {
-  const isReadOnly = readOnly
-    || !canEditCalendar()
-    || !state.isClockSynchronized
-    || (event && event.status !== 'scheduled');
   const isEditing = Boolean(event);
   state.selectedEvent = event;
   eventForm.reset();
@@ -643,6 +644,25 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   document.querySelector('#event-start').value = toLocalInputValue(start);
   document.querySelector('#event-end').value = toLocalInputValue(end);
   document.querySelector('#event-kind').value = event?.kind || 'media';
+  applyEventFormAccessState(event, readOnly);
+  updateSkipWarning();
+  updateEventKindFields();
+  if (calendarDialog.open) calendarDialog.close();
+  calendarDialog.showModal();
+}
+
+/**
+ * Переключает поля и кнопки карточки события между режимом редактирования и «только чтение».
+ * @param {object | null} event Сохранённое событие либо null при создании.
+ * @param {boolean} [forceReadOnly=false] Принудительно включает режим только для чтения.
+ * @returns {void} Обновляет disabled у всех полей формы и видимость кнопок действий.
+ */
+function applyEventFormAccessState(event, forceReadOnly = false) {
+  const isReadOnly = forceReadOnly
+    || !canEditCalendar()
+    || !state.isClockSynchronized
+    || Boolean(event && event.status !== 'scheduled');
+  const isEditing = Boolean(event);
   document.querySelector('#event-kind').disabled = isEditing || isReadOnly;
   document.querySelector('#event-title').disabled = isReadOnly;
   document.querySelector('#event-media-url').disabled = isReadOnly;
@@ -652,10 +672,6 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   document.querySelector('#event-end').disabled = isReadOnly;
   document.querySelector('#save-event').hidden = isReadOnly;
   updateEventAction(event, isReadOnly);
-  updateSkipWarning();
-  updateEventKindFields();
-  if (calendarDialog.open) calendarDialog.close();
-  calendarDialog.showModal();
 }
 
 /**
@@ -748,7 +764,7 @@ function toLocalInputValue(date) {
  * @returns {Promise<void>} Завершается после ответа сервера и обновления календаря.
  */
 async function saveFormEvent() {
-  if (state.isSaving) return;
+  if (state.isSaving || !canEditCalendar()) return;
   const input = readEventForm();
   if (!input) return;
   state.isSaving = true;
@@ -1086,6 +1102,19 @@ function updateEventKindFields() {
 }
 
 /**
+ * Применяет серверную конфигурацию календаря, включая порог MIN_CREATE_RANK.
+ * @param {{commands?: Array<object>, minCreateRank?: number} | null} config Конфигурация из события config.
+ * @returns {void} Сохраняет порог ранга и пересчитывает доступность редактирования.
+ */
+function applyServerConfig(config) {
+  if (typeof config?.minCreateRank === 'number' && Number.isFinite(config.minCreateRank)) {
+    state.minCreateRank = config.minCreateRank;
+  }
+  populateCommandOptions(config?.commands || []);
+  updateCalendarEditingState();
+}
+
+/**
  * Обработчик серверной конфигурации (оставлен для совместимости с событием config).
  * @returns {void} Ничего не делает в режиме прямой отправки текста в PM.
  */
@@ -1119,6 +1148,9 @@ function updateBotStatus(online) {
   botStatusElement.classList.toggle('online', state.botOnline);
   botStatusElement.classList.toggle('offline', !state.botOnline);
   updateCalendarEditingState();
+  if (state.botOnline && !isAdminCalendar && !state.isCompactMode && !state.actor && window.parent !== window) {
+    requestExpandAuthorization();
+  }
 }
 
 /**
@@ -1163,8 +1195,8 @@ function getServerNow() {
 }
 
 /**
- * Обновляет доступность календарной записи с учётом room-bot или admin Basic actor.
- * @returns {void} Обновляет доступность создания, переноса и выбора интервала.
+ * Обновляет доступность календарной записи и открытой карточки с учётом прав пользователя, бота и часов.
+ * @returns {void} Обновляет доступность создания, переноса, выбора интервала и полей открытой формы.
  */
 function updateCalendarEditingState() {
   const canEdit = !state.isCompactMode && canEditCalendar();
@@ -1175,16 +1207,30 @@ function updateCalendarEditingState() {
   state.calendar?.setOption('editable', canEdit);
   state.calendar?.setOption('selectable', canEdit);
   state.calendar?.setOption('eventDurationEditable', canEdit);
+  if (calendarDialog.open) {
+    applyEventFormAccessState(state.selectedEvent, false);
+  }
 }
 
 /**
- * Разрешает запись сессии Basic admin после синхронизации часов; room flow зависит от бота.
- * @returns {boolean} True при доступной авторизации и синхронизированном времени.
+ * Проверяет право пользователя на редактирование календаря по роли админа или порогу MIN_CREATE_RANK.
+ * @returns {boolean} True для администратора либо подтверждённого пользователя с рангом не ниже MIN_CREATE_RANK.
+ */
+function hasEventWriteRights() {
+  if (isAdminCalendar) return Boolean(state.actor?.isAdmin);
+  if (!state.actor) return false;
+  if (typeof state.actor.canCreateEvents === 'boolean') return state.actor.canCreateEvents;
+  return typeof state.actor.rank === 'number' && state.actor.rank >= state.minCreateRank;
+}
+
+/**
+ * Разрешает запись при наличии прав пользователя, готовности бота (в room-режиме) и синхронизированных часах.
+ * @returns {boolean} True при доступной авторизации, достаточном ранге и синхронизированном времени.
  */
 function canEditCalendar() {
   const hasRequiredAuthority = isAdminCalendar
-    ? Boolean(state.actor?.isAdmin)
-    : state.botOnline;
+    ? hasEventWriteRights()
+    : state.botOnline && hasEventWriteRights();
   return hasRequiredAuthority && state.isClockSynchronized;
 }
 

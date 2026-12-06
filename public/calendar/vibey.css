@@ -372,6 +372,15 @@
   background: #0a0a0a;
 }
 
+:root.dark #event-form input:disabled,
+:root.dark #event-form select:disabled {
+  border-color: #2e2e2e;
+  color: #a3a3a3;
+  background: #141414;
+  cursor: default;
+  opacity: 0.85;
+}
+
 :root.dark .form-warning,
 :root.dark .form-error {
   color: #ff8182;

@@ -10,7 +10,7 @@ const MAX_MESSAGE_SIZE = 10_240;
 
 function createConnector({ httpServer, auth, scheduler, bot, config }) {
   const io = new Server(httpServer, createSocketOptions(config));
-  io.on('connection', (socket) => runWithTraceId('app-socket:connection', () => handleConnection(io, socket, auth, scheduler, bot)));
+  io.on('connection', (socket) => runWithTraceId('app-socket:connection', () => handleConnection(io, socket, auth, scheduler, bot, config)));
 
   log.info({ maxMessageSize: MAX_MESSAGE_SIZE }, 'Socket.IO connector создан');
 
@@ -94,9 +94,10 @@ function buildRequestCheck(allowedOrigins) {
  * @param {object} auth Фасад авторизации.
  * @param {object} scheduler Фасад расписания.
  * @param {object} bot Фасад CyTube-бота.
+ * @param {{minCreateRank?: number}} config Конфигурация сервера.
  * @returns {Promise<void>} Завершается после загрузки и отправки начального состояния.
  */
-async function handleConnection(io, socket, auth, scheduler, bot) {
+async function handleConnection(io, socket, auth, scheduler, bot, config) {
   log.info({ socketId: socket.id, origin: socket.handshake.headers.origin }, 'Подключён браузер');
   log.trace({ socketId: socket.id, raw: socket.handshake }, 'Данные handshake браузера');
   attachEditRequest(socket, auth);
@@ -114,14 +115,17 @@ async function handleConnection(io, socket, auth, scheduler, bot) {
       }
     });
   });
-  await sendInitialState(socket, scheduler, bot);
+  await sendInitialState(socket, scheduler, bot, config);
 }
 
-async function sendInitialState(socket, scheduler, bot) {
+async function sendInitialState(socket, scheduler, bot, config) {
   try {
     const events = await scheduler.list();
     const botState = { online: bot.isReady() };
-    const clientConfig = { commands: [] };
+    const clientConfig = {
+      commands: [],
+      minCreateRank: config?.minCreateRank,
+    };
 
     if (log.isLevelEnabled('trace')) {
       log.trace({ socketId: socket.id, event: 'events:list', eventCount: events.length, payload: short(events), raw: events }, 'Socket.IO → events:list');
@@ -135,7 +139,7 @@ async function sendInitialState(socket, scheduler, bot) {
       socketId: socket.id,
       eventCount: events.length,
       botState,
-      raw: { events, botState, config: { commands: [] } },
+      raw: { events, botState, config: clientConfig },
     }, 'Начальное состояние отправлено браузеру');
   } catch (error) {
     log.error({ socketId: socket.id, err: error }, 'Не удалось отдать начальное состояние');
