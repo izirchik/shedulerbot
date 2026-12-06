@@ -17,6 +17,8 @@ const FULL_EVENT_MIN_HEIGHT_PX = 26;
 const FULL_EVENT_SHORT_HEIGHT_PX = 40;
 // Штатная минимальная высота FullCalendar для компактной недели, чтобы не менять её раскладку; единица — px.
 const COMPACT_EVENT_MIN_HEIGHT_PX = 15;
+// Ширина скользящей недели в компактном и полном календаре от текущей даты; единица — дни.
+const ROLLING_WEEK_DAYS = 7;
 // Порог минимального ранга для редактирования по умолчанию; сервер уточняет значение через config.
 const DEFAULT_MIN_CREATE_RANK = 1.5;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
@@ -134,16 +136,21 @@ function createCalendar() {
     firstDay: 1,
     initialView: state.isCompactMode ? 'compactWeek' : 'timeGridWeek',
     views: {
+      // Скользящее 7-дневное окно без привязки к понедельнику: текущая дата всегда в крайней левой колонке,
+      // при этом firstDay: 1 сохраняет привычный порядок дней в представлении месяца (dayGridMonth).
+      timeGridWeek: {
+        type: 'timeGrid',
+        duration: { days: ROLLING_WEEK_DAYS },
+        buttonText: 'Неделя',
+      },
       compactWeek: {
-        type: 'timeGridWeek',
+        type: 'timeGrid',
+        duration: { days: ROLLING_WEEK_DAYS },
         slotDuration: '04:00:00',
         slotLabelInterval: '04:00:00',
         slotLabelFormat: {
           hour: '2-digit',
           hour12: false,
-        },
-        dayHeaderFormat: {
-          weekday: 'short',
         },
         displayEventTime: true,
         displayEventEnd: false,
@@ -201,6 +208,7 @@ function createCalendar() {
     eventClick: (clickInfo) => handleCalendarEventClick(clickInfo.event.extendedProps.source),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
+    dayHeaderContent: renderDayHeaderContent,
     eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
     datesSet: updateVibeyDateBadge,
   });
@@ -226,7 +234,7 @@ function setCompactMode(compact) {
   if (state.calendar) {
     state.calendar.setOption('headerToolbar', state.isCompactMode ? false : FULL_HEADER_TOOLBAR);
     state.calendar.setOption('height', state.isCompactMode ? 'auto' : '100%');
-    state.calendar.changeView(state.isCompactMode ? 'compactWeek' : 'timeGridWeek');
+    state.calendar.changeView(state.isCompactMode ? 'compactWeek' : 'timeGridWeek', getServerNow());
     if (!state.isCompactMode) {
       state.calendar.scrollToTime(resolveInitialScrollTime());
     }
@@ -378,6 +386,23 @@ function resolveInitialScrollTime() {
   const scrollHours = String(Math.floor(scrollMinutes / 60)).padStart(2, '0');
   const scrollMinutePart = String(scrollMinutes % 60).padStart(2, '0');
   return `${scrollHours}:${scrollMinutePart}:00`;
+}
+
+/**
+ * Разделяет подпись дня недели и краткую дату в шапке колонки, чтобы уменьшить шрифт даты через CSS.
+ * @param {import('@fullcalendar/core').DayHeaderContentArg} headerArg Данные заголовка колонки FullCalendar.
+ * @returns {string | {domNodes: Array<Node>}} Исходный текст либо узлы дня недели и даты.
+ */
+function renderDayHeaderContent(headerArg) {
+  const match = /^(\S+)\s+(.+)$/.exec(headerArg.text || '');
+  if (!match) return headerArg.text;
+  const weekday = document.createElement('span');
+  weekday.className = 'fc-day-header-weekday';
+  weekday.textContent = match[1];
+  const date = document.createElement('span');
+  date.className = 'fc-day-header-date';
+  date.textContent = match[2];
+  return { domNodes: [weekday, document.createTextNode(' '), date] };
 }
 
 /**
