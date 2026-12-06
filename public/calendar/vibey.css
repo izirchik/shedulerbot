@@ -409,8 +409,10 @@
 
 :root.dark #calendar.vibey-demo.vibey-compact,
 .vibey-demo.vibey-compact.fc {
+  /* Сетка компактного вида смягчена на 50% к фону календаря (--bg-axis), чтобы не спорить с чипсами событий. */
+  --compact-grid-border: color-mix(in oklab, var(--border-primary) 50%, var(--bg-axis));
   --fc-page-bg-color: var(--bg-axis);
-  --fc-border-color: var(--border-primary);
+  --fc-border-color: var(--compact-grid-border);
   border: 0;
   background: var(--bg-axis);
   cursor: pointer;
@@ -422,7 +424,7 @@
   position: absolute;
   inset: 0;
   z-index: 4;
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--compact-grid-border);
   border-radius: 8px;
   pointer-events: none;
 }
@@ -433,7 +435,7 @@
 }
 
 .vibey-demo.vibey-compact.fc .fc-scrollgrid-section > * {
-  border-color: var(--border-primary);
+  border-color: var(--compact-grid-border);
   border-right-width: 0;
 }
 
@@ -479,7 +481,7 @@
 
 /* Разделитель между строкой 20 и дополнительной 23px-строкой «23» внизу: в FullCalendar у слотов border-bottom: 0, а у таблицы body border-bottom-style: hidden. */
 .vibey-demo.vibey-compact.fc .fc-timegrid-slots table {
-  border-bottom: 1px solid var(--border-primary);
+  border-bottom: 1px solid var(--compact-grid-border);
 }
 
 .vibey-demo.vibey-compact.fc .fc-timegrid-slots tr,
