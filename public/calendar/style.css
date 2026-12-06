@@ -17,7 +17,7 @@ body {
 main {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 18px;
+  padding: 18px 1px 1px;
 }
 
 .toolbar,
@@ -31,6 +31,7 @@ main {
 .toolbar {
   justify-content: space-between;
   margin-bottom: 12px;
+  padding: 0 11px;
 }
 
 h1 {
@@ -87,6 +88,7 @@ button:disabled {
 
 .bot-status {
   margin: 0 0 12px;
+  padding: 0 11px;
   color: #57606a;
 }
 
@@ -128,11 +130,17 @@ button:disabled {
   display: none;
 }
 
-/* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет её без двойной прокрутки.
+/* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет оставшееся место до 1px снизу без двойной прокрутки.
    !important нужен потому, что FullCalendar пишет inline height:100% на контейнер календаря. */
 body.embedded main {
   max-width: none;
-  padding: 8px;
+}
+
+body.embedded:not(.compact-mode) main {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 8px 1px 1px;
 }
 
 body.embedded h1 {
@@ -141,17 +149,25 @@ body.embedded h1 {
 
 body.embedded .toolbar {
   margin-bottom: 8px;
+  padding: 0 7px;
 }
 
 body.embedded .bot-status {
   margin-bottom: 8px;
+  padding: 0 7px;
 }
 
-body.embedded #calendar {
-  height: calc(100vh - 100px) !important;
+body.embedded:not(.compact-mode) .calendar-stage {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+body.embedded:not(.compact-mode) #calendar {
+  height: 100% !important;
   min-height: 360px;
   max-height: none;
-  padding: 8px;
+  padding: 0;
 }
 
 /* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы, прокрутки и внешней серой рамки. */
@@ -356,7 +372,7 @@ dialog::backdrop {
   main {
     width: 100%;
     max-width: 100%;
-    padding: 10px;
+    padding: 10px 1px 1px;
   }
 
   .toolbar {
