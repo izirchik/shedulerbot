@@ -31,10 +31,13 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   const FEATURE_FLAG_USER_NAMES = new Set(['Deenya', 'testoviy22mod', 'testoviy11']);
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
+  // Максимальное время ожидания всплывающего окна PM после отправки challenge; единица — миллисекунды.
+  const CHALLENGE_PM_CLOSE_TIMEOUT_MS = 5000;
   if (window.__cytubeSchedulerLoader) return;
   window.__cytubeSchedulerLoader = true;
   let activeFrame = null;
   let syncScheduled = false;
+  let stopChallengePmWatcher = null;
 
   /**
    * Создаёт iframe календаря с текущими настройками.
@@ -93,6 +96,62 @@ const LOADER_SCRIPT_TEMPLATE = `/**
     scheduleSync();
   }
   /**
+   * Извлекает имя собеседника из заголовка PM-панели без текста дочерних кнопок.
+   * @param {Element} heading Элемент .panel-heading окна PM.
+   * @returns {string} Имя пользователя в заголовке в нижнем регистре.
+   */
+  function getPmHeadingName(heading) {
+    let text = '';
+    for (const node of heading.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) text += node.textContent || '';
+    }
+    return text.trim().toLowerCase();
+  }
+
+  /**
+   * Ищет кнопку закрытия всплывающего окна PM с настроенным ботом.
+   * @returns {HTMLButtonElement | null} Кнопка крестика окна PM бота либо null.
+   */
+  function findBotPmCloseButton() {
+    const botName = String(settings.botName || '').trim().toLowerCase();
+    if (!botName) return null;
+    const headings = document.querySelectorAll('.panel-heading');
+    for (const heading of headings) {
+      if (getPmHeadingName(heading) !== botName) continue;
+      const closeButton = heading.querySelector('button.close');
+      if (closeButton) return closeButton;
+    }
+    return null;
+  }
+
+  /**
+   * Одноразово отслеживает появление окна PM бота после отправки challenge и закрывает его кликом по крестику.
+   * @returns {void} Ничего не возвращает; уже открытое пользователем окно PM не трогает.
+   */
+  function watchChallengePmPopup() {
+    if (stopChallengePmWatcher) stopChallengePmWatcher();
+    // Если окно PM с ботом уже было открыто до отправки challenge, не закрываем его.
+    if (findBotPmCloseButton()) return;
+    if (!document.body) return;
+    const closeIfAppeared = () => {
+      const closeButton = findBotPmCloseButton();
+      if (!closeButton) return;
+      if (stopChallengePmWatcher) stopChallengePmWatcher();
+      closeButton.click();
+    };
+    const observer = new MutationObserver(closeIfAppeared);
+    const timeoutId = window.setTimeout(() => {
+      if (stopChallengePmWatcher) stopChallengePmWatcher();
+    }, CHALLENGE_PM_CLOSE_TIMEOUT_MS);
+    stopChallengePmWatcher = () => {
+      observer.disconnect();
+      window.clearTimeout(timeoutId);
+      stopChallengePmWatcher = null;
+    };
+    observer.observe(document.body, {childList: true, subtree: true});
+  }
+
+  /**
    * Проверяет origin, источник и challenge перед отправкой единственного разрешённого PM.
    * @param {MessageEvent} event Сообщение от iframe календаря.
    * @returns {void} Отправляет AUTH challenge только аккаунту настроенного бота.
@@ -113,6 +172,7 @@ const LOADER_SCRIPT_TEMPLATE = `/**
     if (!/^[0-9a-f]{32}$/.test(message.challenge)) return;
     const socket = window.socket;
     if (!socket || typeof socket.emit !== 'function') return;
+    watchChallengePmPopup();
     socket.emit('pm', {
       to: settings.botName,
       msg: 'Авторизация для редактирования календаря. Key: ' + message.challenge,
