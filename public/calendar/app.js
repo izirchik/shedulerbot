@@ -233,8 +233,8 @@ function setCompactMode(compact) {
 }
 
 /**
- * Размещает кнопку редактирования точно по центру левой верхней ячейки таблицы в компактном виде.
- * @returns {void} Перемещает кнопку в ячейку оси заголовка либо возвращает в контейнер.
+ * Размещает кнопку раскрытия в правом верхнем углу заголовка последнего дня недели в компактном виде.
+ * @returns {void} Перемещает кнопку в ячейку последнего дня недели либо возвращает в контейнер.
  */
 function mountCompactExpandButton() {
   const button = document.querySelector('#expand-calendar');
@@ -244,10 +244,11 @@ function mountCompactExpandButton() {
     if (button.parentElement !== stage) stage.append(button);
     return;
   }
-  const cornerCell = document.querySelector('#calendar .fc-scrollgrid-section-header .fc-timegrid-axis-frame')
-    || document.querySelector('#calendar .fc-scrollgrid-section-header .fc-timegrid-axis');
-  if (cornerCell && button.parentElement !== cornerCell) {
-    cornerCell.append(button);
+  const headerCells = document.querySelectorAll('#calendar .fc-scrollgrid-section-header .fc-col-header-cell');
+  const lastDayCell = headerCells[headerCells.length - 1];
+  const cornerContainer = lastDayCell?.querySelector('.fc-scrollgrid-sync-inner') || lastDayCell;
+  if (cornerContainer && button.parentElement !== cornerContainer) {
+    cornerContainer.append(button);
   }
 }
 

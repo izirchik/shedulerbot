@@ -113,17 +113,23 @@ button:disabled {
 
 .expand-calendar-button {
   display: inline-flex;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.expand-calendar-button:hover {
+  background: transparent;
 }
 
 .expand-calendar-button svg {
-  width: 16px;
-  height: 16px;
+  width: 22.4px;
+  height: 22.4px;
 }
 
 .expand-calendar-button[hidden] {
