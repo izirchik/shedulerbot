@@ -301,7 +301,22 @@
 }
 
 .vibey-demo.fc .fc-event {
+  min-height: 24px;
   border-radius: 6px;
+}
+
+/* В полном календаре короткие события не должны сжиматься ниже одной строки текста. */
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event {
+  min-height: 26px;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event .fc-event-main {
+  padding: 2px 5px;
+  line-height: 1.25;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event-short .fc-event-main-frame {
+  align-items: center;
 }
 
 .vibey-demo.fc .fc-now-indicator-line {

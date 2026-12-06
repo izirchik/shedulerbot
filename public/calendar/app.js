@@ -11,11 +11,17 @@ const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
 const CALENDAR_SLOT_MS = 15 * 60 * 1000;
 // Отступ начальной прокрутки: текущее время сервера попадает примерно на треть видимой сетки; единица — минуты.
 const INITIAL_SCROLL_LEAD_MINUTES = 60;
+// Минимальная высота события в полном календаре, чтобы одна строка текста не обрезалась; единица — px.
+const FULL_EVENT_MIN_HEIGHT_PX = 26;
+// Порог однострочного отображения события (время и название в ряд); две строки требуют ~40px; единица — px.
+const FULL_EVENT_SHORT_HEIGHT_PX = 40;
+// Штатная минимальная высота FullCalendar для компактной недели, чтобы не менять её раскладку; единица — px.
+const COMPACT_EVENT_MIN_HEIGHT_PX = 15;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const isEmbeddedCalendar = new URLSearchParams(window.location.search).has('embed');
 const initialCompactMode = !isAdminCalendar && new URLSearchParams(window.location.search).get('view') !== 'full';
 const FULL_HEADER_TOOLBAR = {
-  left: 'title',
+  left: '',
   center: 'prev,today,next',
   right: 'dayGridMonth,timeGridWeek,timeGridDay createEvent',
 };
@@ -56,9 +62,8 @@ const eventError = document.querySelector('#event-error');
 async function initializeCalendarPage() {
   document.body.classList.toggle('embedded', isEmbeddedCalendar);
   document.querySelector('#timezone-label').textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
-  setCalendarStatus(isAdminCalendar ? 'Загрузка календаря администратора…' : 'Подключение к серверу…');
+  setCalendarStatus('');
   registerCalendarControls();
-  updateAuthorizationControl();
   try {
     await synchronizeServerClock();
   } catch (error) {
@@ -83,7 +88,6 @@ async function initializeCalendarPage() {
  * @returns {void} Подключает обработчики кнопок и полей.
  */
 function registerCalendarControls() {
-  document.querySelector('#authorize-calendar').addEventListener('click', () => void authorizeCalendarUser());
   document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
   document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
   window.addEventListener('resize', () => {
@@ -140,6 +144,7 @@ function createCalendar() {
         displayEventTime: true,
         displayEventEnd: false,
         nowIndicator: true,
+        eventMinHeight: COMPACT_EVENT_MIN_HEIGHT_PX,
       },
     },
     slotLabelFormat: {
@@ -161,6 +166,8 @@ function createCalendar() {
     },
     slotDuration: '01:00:00',
     snapDuration: '00:15:00',
+    eventMinHeight: FULL_EVENT_MIN_HEIGHT_PX,
+    eventShortHeight: FULL_EVENT_SHORT_HEIGHT_PX,
     scrollTime: resolveInitialScrollTime(),
     allDaySlot: false,
     nowIndicator: true,
@@ -345,11 +352,12 @@ function resolveInitialScrollTime() {
  */
 function updateVibeyDateBadge(dateInfo) {
   mountCompactExpandButton();
-  if (state.isCompactMode) notifyParentCalendarMode(true);
+  if (state.isCompactMode) {
+    notifyParentCalendarMode(true);
+    return;
+  }
   const toolbarChunk = document.querySelector('#calendar .fc-toolbar-chunk');
-  const title = toolbarChunk?.querySelector('.fc-toolbar-title');
-
-  if (!toolbarChunk || !title) {
+  if (!toolbarChunk) {
     return;
   }
 
@@ -383,7 +391,7 @@ function updateVibeyDateBadge(dateInfo) {
  */
 function connectCalendarSocket() {
   state.socket = window.io();
-  state.socket.on('connect', () => setCalendarStatus('Календарь подключён; просмотр доступен без авторизации.'));
+  state.socket.on('connect', () => setCalendarStatus(''));
   state.socket.on('connect_error', (error) => setCalendarStatus(`Ошибка подключения: ${error.message}`));
   state.socket.on('events:list', (events) => replaceCalendarEvents(events));
   state.socket.on('events:changed', (change) => applyCalendarChange(change));
@@ -392,14 +400,13 @@ function connectCalendarSocket() {
   state.socket.on('edit:challenge', (challenge) => forwardChallengeToRoom(challenge?.code));
   state.socket.on('edit:granted', (grant) => {
     state.actor = grant?.actor || null;
-    updateAuthorizationControl();
     if (state.selectedEvent) {
       updateEventAction(
         state.selectedEvent,
         state.selectedEvent.status !== 'scheduled' || !canEditCalendar(),
       );
     }
-    setCalendarStatus(`Редактирование подтверждено${state.actor?.username ? `: ${state.actor.username}` : ''}.`);
+    setCalendarStatus('');
     resolvePendingAuthorization(null, state.actor);
     applyMineFilter();
   });
@@ -423,32 +430,11 @@ async function loadAdminCalendar() {
     replaceCalendarEvents(eventResult.events || []);
     updateBotStatus(status.bot?.online);
     state.actor = { username: 'admin', isAdmin: true, canDeleteNonScheduledEvents: true };
-    updateAuthorizationControl();
     updateCalendarEditingState();
-    setCalendarStatus('Администраторский календарь готов к редактированию.');
+    setCalendarStatus('');
   } catch (error) {
     setCalendarStatus(`Не удалось загрузить календарь: ${error.message}`);
   }
-}
-
-/**
- * Запускает существующее подтверждение личности через CyTube PM.
- * @returns {Promise<void>} Завершается после подтверждения actor либо отображения отказа.
- */
-async function authorizeCalendarUser() {
-  try {
-    await requestAuthorization();
-  } catch (error) {
-    setCalendarStatus(error.message);
-  }
-}
-
-/**
- * Скрывает управляющую авторизацией кнопку после получения actor.
- * @returns {void} Обновляет видимость кнопки подтверждения.
- */
-function updateAuthorizationControl() {
-  document.querySelector('#authorize-calendar').hidden = isAdminCalendar || Boolean(state.actor);
 }
 
 /**
@@ -741,7 +727,7 @@ async function saveFormEvent() {
       : await createEvent(input);
     applyCalendarChange({ type: 'upsert', event: saved });
     calendarDialog.close();
-    setCalendarStatus(`Событие сохранено: ${saved.title}`);
+    setCalendarStatus('');
   } catch (error) {
     showEventError(error.message);
   } finally {
@@ -892,7 +878,7 @@ function requestAuthorization() {
     state.pendingAuthorizationReject = reject;
     state.socket.emit('edit:request', (result) => {
       if (!result?.ok) resolvePendingAuthorization(new Error(result?.message || 'Не удалось запросить подтверждение'));
-      else setCalendarStatus('Отправьте боту подтверждение в CyTube PM…');
+      else setCalendarStatus('');
     });
   });
   return state.pendingAuthorization;
@@ -986,7 +972,7 @@ async function cancelSelectedEvent() {
     }
     applyCalendarChange({ type: 'remove', event: deleted });
     calendarDialog.close();
-    setCalendarStatus('Событие удалено.');
+    setCalendarStatus('');
   } catch (error) {
     showEventError(error.message);
   }
@@ -1028,7 +1014,7 @@ async function deleteSelectedEvent() {
       : await writeWithAuthorization('event:deletePast', { id: event.id });
     applyCalendarChange({ type: 'remove', event: deleted });
     calendarDialog.close();
-    setCalendarStatus('Событие удалено.');
+    setCalendarStatus('');
   } catch (error) {
     showEventError(error.message);
   }
@@ -1089,25 +1075,27 @@ function applyMineFilter() {
 }
 
 /**
- * Отображает состояние CyTube-бота и доступность редактирования.
+ * Отображает ошибку доступности CyTube-бота; когда бот готов, скрывает статус.
  * @param {boolean} online Признак готовности бота.
  * @returns {void} Обновляет индикатор состояния.
  */
 function updateBotStatus(online) {
   state.botOnline = Boolean(online);
-  botStatusElement.textContent = getBotStatusMessage(state.botOnline);
+  const message = getBotStatusMessage(state.botOnline);
+  botStatusElement.textContent = message;
+  botStatusElement.hidden = !message;
   botStatusElement.classList.toggle('online', state.botOnline);
   botStatusElement.classList.toggle('offline', !state.botOnline);
   updateCalendarEditingState();
 }
 
 /**
- * Формирует подсказку о боте, не ограничивая admin CRUD при его отключении.
+ * Формирует текст ошибки недоступности бота; при готовности возвращает пустую строку.
  * @param {boolean} online Признак готовности бота.
- * @returns {string} Состояние бота и влияние на режим текущего календаря.
+ * @returns {string} Текст ошибки или пустая строка, если бот готов.
  */
 function getBotStatusMessage(online) {
-  if (online) return 'Бот в комнате и готов';
+  if (online) return '';
   if (isAdminCalendar) return 'Бот недоступен: расписание можно менять, выполнение ждёт подключения';
   return 'Бот недоступен: календарь доступен только для чтения';
 }
@@ -1127,8 +1115,10 @@ async function synchronizeServerClock() {
   if (!Number.isFinite(serverTimeMs)) throw new Error('В ответе сервера отсутствует корректное время');
   const requestDurationMs = performance.now() - performanceStartedAt;
   const clientMidpointMs = requestStartedAt + requestDurationMs / 2;
+  const wasSynchronized = state.isClockSynchronized;
   state.serverClockOffsetMs = serverTimeMs - clientMidpointMs;
   state.isClockSynchronized = true;
+  if (!wasSynchronized) setCalendarStatus('');
   updateCalendarEditingState();
 }
 
@@ -1186,12 +1176,14 @@ function showEventError(message) {
 }
 
 /**
- * Обновляет краткий статус календаря.
- * @param {string} message Текст состояния.
+ * Показывает ошибку статуса календаря; при пустом сообщении скрывает блок.
+ * @param {string} message Текст ошибки либо пустая строка для очистки.
  * @returns {void} Обновляет область role=status.
  */
 function setCalendarStatus(message) {
-  statusElement.textContent = message;
+  const text = message || '';
+  statusElement.textContent = text;
+  statusElement.hidden = !text;
 }
 
 void initializeCalendarPage();

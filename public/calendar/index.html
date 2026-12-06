@@ -12,16 +12,15 @@
     <header class="toolbar">
       <div>
         <h1>Расписание комнаты</h1>
-        <p id="calendar-status" role="status">Подключение…</p>
+        <p id="calendar-status" role="status" hidden></p>
       </div>
       <div class="toolbar-actions">
         <span id="timezone-label"></span>
         <label class="mine-filter"><input id="mine-only" type="checkbox"> Мои события</label>
-        <button id="authorize-calendar" type="button">Подтвердить права</button>
         <button id="collapse-calendar" type="button" class="secondary-button" hidden>Свернуть</button>
       </div>
     </header>
-    <p id="bot-status" class="bot-status">Состояние бота неизвестно</p>
+    <p id="bot-status" class="bot-status" hidden></p>
     <div class="calendar-stage">
       <div id="calendar" aria-label="Календарь событий"></div>
       <button
