@@ -260,9 +260,9 @@
   background: var(--bg-hover);
 }
 
-/* В Vibey колонка «сегодня» в week/day не заливается: сегодня видно по подписи в заголовке. */
+/* Колонка «сегодня» в week/day подсвечивается тем же фоном, что и в компактной версии. */
 .vibey-demo.fc .fc-timegrid-col.fc-day-today {
-  background: transparent;
+  background: var(--bg-secondary);
 }
 
 /* В Vibey заголовок «сегодня» не заливается, а выделяется светлой подписью. */
