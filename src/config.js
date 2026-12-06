@@ -9,6 +9,8 @@ const log = createLogger('config');
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 // Порог ранга CyTube по умолчанию (1.5 — младший модератор в стандартной сетке рангов CyTube).
 const DEFAULT_MIN_CREATE_RANK = 1.5;
+// По умолчанию бот пытается повторно войти в комнату CyTube без ограничения числа попыток.
+const DEFAULT_CYTUBE_RECONNECT_ATTEMPTS = Infinity;
 
 /**
  * Читает, проверяет и замораживает конфигурацию приложения.
@@ -51,6 +53,7 @@ function readEnv() {
     cytubePassword:        process.env.CYTUBE_PASSWORD || '',
     cytubeOrigin:          process.env.CYTUBE_ORIGIN || process.env.CYTUBE_HOST || '',
     cytubeSocketUrl:       process.env.CYTUBE_SOCKET_URL || '',
+    cytubeReconnectAttempts: readCytubeReconnectAttempts(),
 
     adminUser:             process.env.ADMIN_USER || '',
     adminPassword:         process.env.ADMIN_PASSWORD || '',
@@ -77,6 +80,29 @@ function readEnv() {
     trace:                 (process.env.TRACE || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
   };
+}
+
+/**
+ * Читает лимит попыток повторного входа бота в комнату CyTube (пусто или -1 = бесконечно).
+ * Значение 0 отключает повторы, положительное целое ограничивает число попыток.
+ * @returns {number} Неотрицательное число попыток или Infinity для постоянного переподключения.
+ */
+function readCytubeReconnectAttempts() {
+  const rawValue = (
+    process.env.CYTUBE_RECONNECT_ATTEMPTS
+    ?? process.env.cytube_reconnect_attempts
+    ?? ''
+  ).trim();
+  if (rawValue === '' || rawValue === '-1') return DEFAULT_CYTUBE_RECONNECT_ATTEMPTS;
+  const parsed = Number(rawValue);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    log.error(
+      { variable: 'CYTUBE_RECONNECT_ATTEMPTS', value: rawValue },
+      'Некорректное целое число в CYTUBE_RECONNECT_ATTEMPTS',
+    );
+    process.exit(1);
+  }
+  return parsed;
 }
 
 /**

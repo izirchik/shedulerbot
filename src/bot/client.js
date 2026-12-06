@@ -1,12 +1,20 @@
-// src/bot/client.js — подключение к CyTube через socket.io-client, вход, реконнект, фильтр PM
-// Принимаются только PM формата «Авторизация для редактирования календаря. Key: <32 hex>»; собственные сообщения игнорируются.
+// src/bot/client.js — подключение к CyTube через socket.io-client, вход в комнату, переподключение и фильтр PM.
+// Общается с внешним сокетом CyTube, обновляет registry и вызывает коллбэки фасада bot/.
+// Не знает о БД и планировщике; принимает только авторизационные PM по шаблону AUTH_PM_PATTERN.
 
 import { io } from 'socket.io-client';
 import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('bot/client');
 const AUTH_PM_PATTERN = /^Авторизация для редактирования календаря\. Key: [0-9a-f]{32}$/;
-const RECONNECT_MAX_DELAY_MS = 30_000;
+// По умолчанию число попыток повторного входа не ограничено (постоянный повтор раз в минуту).
+const DEFAULT_RECONNECT_ATTEMPTS = Infinity;
+// Пауза между попытками повторного входа в комнату — 1 минута (60 000 мс).
+const RECONNECT_DELAY_MS = 60_000;
+// Таймаут установки WebSocket-соединения с сервером CyTube в миллисекундах.
+const SOCKET_CONNECT_TIMEOUT_MS = 15_000;
+// Таймаут полного входа в комнату (login + userlist + permissions) после connect в миллисекундах.
+const ROOM_JOIN_TIMEOUT_MS = 15_000;
 const HANDLED_CYTUBE_EVENTS = [
   'connect',
   'needPassword',
@@ -33,64 +41,124 @@ const LOGGED_CYTUBE_OUTGOING_EVENTS = [
   'chatMsg',
 ];
 
-/** Создаёт клиент подключения к CyTube. */
+/**
+ * @typedef {Object} ClientState
+ * @property {object | null} socket Активный экземпляр сокета CyTube или null.
+ * @property {boolean} kicked Признак того, что бот был исключён из комнаты.
+ * @property {boolean} stopped Признак ручной остановки клиента.
+ * @property {number} reconnectAttempt Номер текущей серии повторных попыток входа в комнату.
+ * @property {NodeJS.Timeout | null} reconnectTimer Таймер отложенной попытки переподключения.
+ * @property {NodeJS.Timeout | null} joinTimer Таймер ожидания полной синхронизации комнаты.
+ * @property {number} generation Счётчик поколений подключения для отсечения устаревших асинхронных шагов.
+ */
+
+/**
+ * @typedef {Object} ClientSession
+ * @property {object} config Конфигурация подключения CyTube.
+ * @property {object} registry Реестр пользователей и прав комнаты.
+ * @property {{onPm: (from: string, text: string) => void, onStateChange: () => void}} callbacks Коллбэки фасада бота.
+ * @property {string} botNameLower Имя учётной записи бота в нижнем регистре.
+ * @property {ClientState} state Текущее состояние подключения и таймеров.
+ */
+
+// Конвейер клиента: connectClient → resolveSocketUrl → openSocket → вход в комнату (joinChannel + login + реестр) → при обрыве или kick отложенный повтор через scheduleReconnect.
+/**
+ * Создаёт клиент подключения к комнате CyTube с ограниченным числом попыток повторного входа.
+ * @param {object} config Конфигурация CyTube и лимита попыток переподключения.
+ * @param {object} registry Реестр состояния комнаты CyTube.
+ * @param {{onPm: (from: string, text: string) => void, onStateChange: () => void}} callbacks Коллбэки событий бота.
+ * @returns {object} Публичный интерфейс клиента CyTube.
+ */
 function createClient(config, registry, callbacks) {
-  const botNameLower = config.cytubeUser.toLowerCase();
-  const state = { socket: null, kicked: false, stopped: false };
+  const session = {
+    config,
+    registry,
+    callbacks,
+    botNameLower: config.cytubeUser.toLowerCase(),
+    state: makeInitialState(),
+  };
 
-  async function connect() {
-    state.stopped = false;
-    state.kicked = false;
-    const socketUrl = await resolveSocketUrl(config);
-    if (state.stopped) return;
-    const socket = io(socketUrl, {
-      transports: ['websocket'],
-      reconnection: true,
-      reconnectionDelayMax: RECONNECT_MAX_DELAY_MS,
-    });
-    state.socket = socket;
-    attachHandlers(socket, config, registry, state, botNameLower, callbacks);
-  }
-
-  const disconnect = () => disconnectClient(state, registry, callbacks);
-
-  async function reconnect() {
-    log.warn({}, 'Перезапуск подключения к CyTube');
-    disconnect();
-    await connect();
-  }
   return {
-    connect,
-    disconnect,
-    reconnect,
-    sendPm: (to, msg) => sendPm(state, to, msg),
-    getSocket: () => state.socket,
-    isConnected: () => Boolean(state.socket?.connected),
-    isKicked: () => state.kicked,
+    connect: () => connectClient(session),
+    disconnect: () => disconnectClient(session),
+    reconnect: () => reconnectClient(session),
+    sendPm: (to, msg) => sendPm(session.state, to, msg),
+    getSocket: () => session.state.socket,
+    isConnected: () => Boolean(session.state.socket?.connected),
+    isKicked: () => session.state.kicked,
   };
 }
 
 /**
- * Отключает сокет CyTube, сбрасывает реестр и уведомляет об изменении состояния.
- * @param {{socket: object | null, stopped: boolean}} state Состояние клиента.
- * @param {object} registry Реестр комнаты.
- * @param {{onStateChange: () => void}} callbacks Коллбэки клиента.
+ * Создаёт начальное состояние клиента до открытия соединения.
+ * @returns {ClientState} Пустое состояние подключения и таймеров.
+ */
+function makeInitialState() {
+  return {
+    socket: null,
+    kicked: false,
+    stopped: false,
+    reconnectAttempt: 0,
+    reconnectTimer: null,
+    joinTimer: null,
+    generation: 0,
+  };
+}
+
+/**
+ * Открывает подключение к CyTube; при недоступности socketconfig переходит к отложенным попыткам.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @returns {Promise<void>} Завершается после создания сокета или постановки повтора в очередь.
+ */
+async function connectClient(session) {
+  const { config, state } = session;
+  state.stopped = false;
+  state.kicked = false;
+  state.reconnectAttempt = 0;
+  clearTimers(state);
+  closeSocket(state);
+  const generation = nextGeneration(state);
+  try {
+    const socketUrl = await resolveSocketUrl(config);
+    if (state.stopped || state.generation !== generation) return;
+    openSocket(session, socketUrl);
+  } catch (err) {
+    if (state.stopped || state.generation !== generation) return;
+    log.warn({ err }, 'Не удалось получить адрес сокета при старте подключения, переход к повторам');
+    failConnectionAttempt(session, 'socketconfig_error');
+  }
+}
+
+/**
+ * Останавливает сокет и таймеры переподключения, сбрасывает реестр и уведомляет подписчиков.
+ * @param {ClientSession} session Сессия клиента CyTube.
  * @returns {void} Ничего не возвращает.
  */
-function disconnectClient(state, registry, callbacks) {
+function disconnectClient(session) {
+  const { state, registry, callbacks } = session;
   state.stopped = true;
+  nextGeneration(state);
   log.info({ isConnected: Boolean(state.socket?.connected) }, 'Отключение клиента CyTube');
-  if (state.socket) {
-    state.socket.disconnect();
-    state.socket = null;
-  }
+  clearTimers(state);
+  closeSocket(state);
   registry.reset();
   callbacks.onStateChange();
 }
 
 /**
+ * Принудительно перезапускает подключение к CyTube с новым лимитом попыток.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @returns {Promise<void>} Завершается после инициации нового подключения.
+ */
+async function reconnectClient(session) {
+  log.warn({}, 'Перезапуск подключения к CyTube');
+  disconnectClient(session);
+  await connectClient(session);
+}
+
+/**
  * Отправляет личное сообщение указанному пользователю CyTube.
- * @param {{socket: object | null}} state Состояние клиента с текущим сокетом.
+ * @param {ClientState} state Состояние клиента с текущим сокетом.
  * @param {string} to Имя получателя PM.
  * @param {string} msg Текст личного сообщения.
  * @returns {void} Ничего не возвращает; при отсутствии подключения вызов игнорируется.
@@ -102,6 +170,12 @@ function sendPm(state, to, msg) {
   state.socket.emit('pm', { to, msg, meta: {} });
 }
 
+/**
+ * Запрашивает актуальный WebSocket-адрес канала в socketconfig или берёт резервный URL из конфига.
+ * @param {object} config Конфигурация CyTube-хоста и канала.
+ * @returns {Promise<string>} URL Socket.IO-сервера для подключения.
+ * @throws {Error} Если socketconfig недоступен и не задан CYTUBE_SOCKET_URL.
+ */
 async function resolveSocketUrl(config) {
   const endpoint = `${config.cytubeHost.replace(/\/$/, '')}/socketconfig/${config.cytubeChannel}.json`;
   log.trace({ endpoint }, 'Запрос socketconfig');
@@ -129,6 +203,11 @@ async function resolveSocketUrl(config) {
   return config.cytubeSocketUrl;
 }
 
+/**
+ * Выбирает предпочтительный защищённый сервер из ответа socketconfig.
+ * @param {object} data Разобранный JSON-ответ socketconfig.
+ * @returns {string | null} Адрес сервера или null при пустом списке.
+ */
 function pickServerUrl(data) {
   const servers = data?.servers;
   if (!Array.isArray(servers) || servers.length === 0) return null;
@@ -136,11 +215,44 @@ function pickServerUrl(data) {
   return (secure || servers[0]).url || null;
 }
 
-function attachHandlers(socket, config, registry, state, botNameLower, callbacks) {
+// Встроенный reconnection Socket.IO отключён: он не срабатывает при kick и io server disconnect,
+// не перечитывает socketconfig и не учитывает фактический вход в комнату (registry.isFresh()).
+/**
+ * Создаёт новый экземпляр сокета без встроенного автоповтора и привязывает обработчики.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {string} socketUrl Адрес сервера Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function openSocket(session, socketUrl) {
+  const socket = io(socketUrl, {
+    transports: ['websocket'],
+    reconnection: false,
+    timeout: SOCKET_CONNECT_TIMEOUT_MS,
+  });
+  session.state.socket = socket;
+  attachHandlers(session, socket);
+}
+
+/**
+ * Регистрирует обработчики жизненного цикла, реестра, PM и трассировки на сокете.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Экземпляр сокета Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachHandlers(session, socket) {
   log.trace({}, 'Регистрация обработчиков CyTube-сокета');
-  attachLifecycleHandlers(socket, config, registry, state, callbacks);
-  attachRegistryHandlers(socket, registry, callbacks);
-  attachPmHandler(socket, botNameLower, callbacks);
+  attachLifecycleHandlers(session, socket);
+  attachRegistryHandlers(session, socket);
+  attachPmHandler(session, socket);
+  attachTraceHandlers(socket);
+}
+
+/**
+ * Подключает трассировку входящих и исходящих событий, не покрытых основными обработчиками.
+ * @param {object} socket Экземпляр сокета Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachTraceHandlers(socket) {
   socket.onAny((eventName, ...args) => {
     if (HANDLED_CYTUBE_EVENTS.includes(eventName) || !log.isLevelEnabled('trace')) return;
     runWithTraceId(`cytube:${eventName}`, () => {
@@ -156,8 +268,16 @@ function attachHandlers(socket, config, registry, state, botNameLower, callbacks
   });
 }
 
-function attachLifecycleHandlers(socket, config, registry, state, callbacks) {
-  onCyTubeEvent(socket, 'connect', () => {
+/**
+ * Регистрирует обработчики установки соединения, входа в комнату, ошибок, разрыва и кика.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Экземпляр сокета Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachLifecycleHandlers(session, socket) {
+  const { config } = session;
+  onCyTubeEvent(session, socket, 'connect', () => {
+    startJoinTimer(session, socket);
     log.info({ socketId: socket.id, channel: config.cytubeChannel }, 'Socket.IO подключён, отправляется вход в канал');
     const joinPayload = { name: config.cytubeChannel };
     log.trace({ event: 'joinChannel', raw: joinPayload }, 'CyTube ← joinChannel');
@@ -167,24 +287,29 @@ function attachLifecycleHandlers(socket, config, registry, state, callbacks) {
     socket.emit('login', loginPayload);
   });
 
-  onCyTubeEvent(socket, 'needPassword', () => {
-    const password = config.cytubeChannelPassword;
-    log.trace({ event: 'channelPassword', raw: password }, 'CyTube запросил пароль комнаты');
-    socket.emit('channelPassword', password);
+  onCyTubeEvent(session, socket, 'needPassword', (wrongPassword) => {
+    handleNeedPassword(session, socket, wrongPassword);
   });
-
-  onCyTubeEvent(socket, 'login', (data) => {
+  onCyTubeEvent(session, socket, 'login', (data) => {
     log.trace({ event: 'login', raw: data }, 'CyTube → login');
-    handleLoginResult(data, registry, callbacks);
+    handleLoginResult(session, data);
   });
-  onCyTubeEvent(socket, 'disconnect', (reason) => handleDisconnect(reason, registry, callbacks));
-  onCyTubeEvent(socket, 'kick', (data) => handleKick(data, socket, state, registry, callbacks));
-  onCyTubeEvent(socket, 'connect_error', (err) => log.warn({ err }, 'Ошибка подключения к CyTube'));
+  onCyTubeEvent(session, socket, 'disconnect', (reason) => handleDisconnect(session, reason));
+  onCyTubeEvent(session, socket, 'kick', (data) => handleKick(session, data));
+  onCyTubeEvent(session, socket, 'connect_error', (err) => handleConnectError(session, err));
 }
 
-
-function onCyTubeEvent(socket, eventName, handler) {
+/**
+ * Оборачивает обработчик входящего события CyTube в traceId и отсекает устаревшие сокеты.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Сокет, на который подписан обработчик.
+ * @param {string} eventName Имя события Socket.IO.
+ * @param {Function} handler Функция обработки события.
+ * @returns {Function} Зарегистрированный обёрнутый обработчик.
+ */
+function onCyTubeEvent(session, socket, eventName, handler) {
   const tracedHandler = (...args) => runWithTraceId(`cytube:${eventName}`, () => {
+    if (session.state.socket !== socket) return undefined;
     if (log.isLevelEnabled('trace')) {
       log.trace({ direction: 'in', eventName, payload: short(args), raw: args }, 'CyTube event handler');
     }
@@ -194,86 +319,324 @@ function onCyTubeEvent(socket, eventName, handler) {
   return tracedHandler;
 }
 
-function handleLoginResult(data, registry, callbacks) {
+/**
+ * Запускает таймер контроля полного входа в комнату после открытия WebSocket.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Текущий сокет попытки входа.
+ * @returns {void} Ничего не возвращает.
+ */
+function startJoinTimer(session, socket) {
+  clearJoinTimer(session.state);
+  session.state.joinTimer = setTimeout(() => {
+    runWithTraceId('cytube:join_timeout', () => {
+      if (session.state.socket !== socket || session.state.stopped || session.registry.isFresh()) return;
+      log.warn(
+        { timeoutMs: ROOM_JOIN_TIMEOUT_MS, attempt: session.state.reconnectAttempt },
+        'Таймаут входа в комнату CyTube',
+      );
+      failConnectionAttempt(session, 'join_timeout');
+    });
+  }, ROOM_JOIN_TIMEOUT_MS);
+}
+
+/**
+ * Отправляет пароль комнаты или фиксирует отказ, если CyTube отклонил уже отправленный пароль.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Текущий сокет CyTube.
+ * @param {boolean} wrongPassword Признак повторного запроса после неверного пароля комнаты.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleNeedPassword(session, socket, wrongPassword) {
+  if (wrongPassword) {
+    log.error({ channel: session.config.cytubeChannel }, 'CyTube отклонил пароль комнаты');
+    failConnectionAttempt(session, 'invalid_channel_password');
+    return;
+  }
+  const password = session.config.cytubeChannelPassword;
+  log.trace({ event: 'channelPassword', raw: password }, 'CyTube запросил пароль комнаты');
+  socket.emit('channelPassword', password);
+}
+
+/**
+ * Обрабатывает ответ CyTube на попытку авторизации учётной записи бота.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} data Ответ события login от CyTube.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleLoginResult(session, data) {
   if (!data?.success) {
     log.error({ error: data?.error || 'unknown' }, 'CyTube отклонил вход бота');
     if (log.isLevelEnabled('trace')) {
       log.trace({ raw: data }, 'Полный ответ CyTube на неудачный вход');
     }
+    failConnectionAttempt(session, 'login_failed');
     return;
   }
   log.info({ username: data.name }, 'Бот вошёл в CyTube');
   if (log.isLevelEnabled('trace')) {
     log.trace({ raw: data }, 'Полный ответ CyTube на успешный вход');
   }
-  registry.setLoggedIn(true);
+  session.registry.setLoggedIn(true);
+  notifyAndCompleteEntry(session);
+}
+
+// Счётчик попыток сбрасывается только после полной синхронизации комнаты (login + userlist + permissions):
+// сброс на раннем событии connect привёл бы к бесконечному циклу при мгновенном kick после joinChannel.
+/**
+ * Фиксирует успешный вход в комнату при готовности реестра и уведомляет подписчиков состояния.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @returns {void} Ничего не возвращает.
+ */
+function notifyAndCompleteEntry(session) {
+  const { state, registry, callbacks } = session;
+  if (registry.isFresh()) {
+    clearJoinTimer(state);
+    const completedAttempt = state.reconnectAttempt;
+    state.reconnectAttempt = 0;
+    state.kicked = false;
+    if (completedAttempt > 0) {
+      log.info({ attempt: completedAttempt }, 'Вход в комнату CyTube восстановлен после переподключения');
+    }
+  }
   callbacks.onStateChange();
 }
 
-function handleDisconnect(reason, registry, callbacks) {
-  log.warn({ reason }, 'Соединение с CyTube разорвано');
-  registry.reset();
-  callbacks.onStateChange();
+/**
+ * Обрабатывает разрыв транспортного или серверного соединения с CyTube.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {string} reason Причина отключения сокета.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleDisconnect(session, reason) {
+  log.warn({ reason, attempt: session.state.reconnectAttempt }, 'Соединение с CyTube разорвано');
+  failConnectionAttempt(session, 'disconnect');
 }
 
-function handleKick(data, socket, state, registry, callbacks) {
+/**
+ * Обрабатывает исключение бота из комнаты и запускает серию попыток возврата.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} data Payload события kick от CyTube.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleKick(session, data) {
   log.error({ reason: data?.reason || 'unknown' }, 'Бот исключён из комнаты CyTube');
   if (log.isLevelEnabled('trace')) {
     log.trace({ raw: data }, 'Полный payload события kick');
   }
-  state.kicked = true;
-  socket.disconnect();
-  registry.reset();
-  callbacks.onStateChange();
+  session.state.kicked = true;
+  failConnectionAttempt(session, 'kick');
 }
 
-function attachRegistryHandlers(socket, registry, callbacks) {
-  onCyTubeEvent(socket, 'userlist', (list) => {
+/**
+ * Обрабатывает ошибку установки соединения с сервером CyTube.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {Error} err Ошибка подключения Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleConnectError(session, err) {
+  log.warn({ err, attempt: session.state.reconnectAttempt }, 'Ошибка подключения к CyTube');
+  failConnectionAttempt(session, 'connect_error');
+}
+
+/**
+ * Закрывает текущую сессию сокета, сбрасывает реестр и планирует следующую попытку входа.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {string} trigger Причина завершения текущей попытки.
+ * @returns {void} Ничего не возвращает.
+ */
+function failConnectionAttempt(session, trigger) {
+  closeSocket(session.state);
+  session.registry.reset();
+  session.callbacks.onStateChange();
+  scheduleReconnect(session, trigger);
+}
+
+/**
+ * Планирует очередную попытку входа в комнату через 1 минуту (по умолчанию без лимита попыток).
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {string} trigger Событие, вызвавшее переподключение.
+ * @returns {void} Ничего не возвращает.
+ */
+function scheduleReconnect(session, trigger) {
+  const { config, state } = session;
+  if (state.stopped || state.reconnectTimer) return;
+  const maxAttempts = config.cytubeReconnectAttempts ?? DEFAULT_RECONNECT_ATTEMPTS;
+  if (state.reconnectAttempt >= maxAttempts) {
+    log.error(
+      { attempts: state.reconnectAttempt, maxAttempts, trigger },
+      'Исчерпаны попытки повторного входа в комнату CyTube',
+    );
+    return;
+  }
+  const attempt = state.reconnectAttempt + 1;
+  state.reconnectAttempt = attempt;
+  const delayMs = config.cytubeReconnectDelayMs ?? RECONNECT_DELAY_MS;
+  const maxAttemptsLabel = formatMaxAttempts(maxAttempts);
+  const generation = nextGeneration(state);
+  log.warn(
+    { attempt, maxAttempts: maxAttemptsLabel, delayMs, trigger },
+    'Запланирована попытка повторного входа в комнату CyTube',
+  );
+  state.reconnectTimer = setTimeout(() => {
+    state.reconnectTimer = null;
+    runWithTraceId(`cytube:reconnect:${attempt}`, () => (
+      runReconnectAttempt(session, generation, attempt, maxAttemptsLabel)
+    ));
+  }, delayMs);
+}
+
+/**
+ * Преобразует лимит попыток в читаемое поле лога без потери Infinity при JSON-сериализации.
+ * @param {number} maxAttempts Числовой лимит попыток или Infinity.
+ * @returns {number | string} Конечное число попыток или строка 'unlimited'.
+ */
+function formatMaxAttempts(maxAttempts) {
+  return Number.isFinite(maxAttempts) ? maxAttempts : 'unlimited';
+}
+
+/**
+ * Выполняет отложенную попытку повторного входа в комнату CyTube.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {number} generation Номер поколения подключения на момент постановки таймера.
+ * @param {number} attempt Номер текущей попытки (начиная с 1).
+ * @param {number | string} maxAttempts Числовой лимит попыток или 'unlimited' для логов.
+ * @returns {Promise<void>} Завершается после открытия сокета или планирования следующего повтора.
+ */
+async function runReconnectAttempt(session, generation, attempt, maxAttempts) {
+  const { config, state } = session;
+  if (state.stopped || state.generation !== generation) return;
+  log.info({ attempt, maxAttempts, channel: config.cytubeChannel }, 'Попытка повторного входа в комнату CyTube');
+  try {
+    const socketUrl = await resolveSocketUrl(config);
+    if (state.stopped || state.generation !== generation) return;
+    openSocket(session, socketUrl);
+  } catch (err) {
+    if (state.stopped || state.generation !== generation) return;
+    log.warn({ err, attempt, maxAttempts }, 'Не удалось получить адрес сокета при переподключении');
+    scheduleReconnect(session, 'socketconfig_error');
+  }
+}
+
+// Слушатели снимаются до socket.disconnect(), чтобы синхронное событие disconnect
+// закрываемого сокета не вызывало повторный сброс реестра и лишний шаг переподключения.
+/**
+ * Безопасно отсоединяет и закрывает текущий экземпляр сокета без побочных событий.
+ * @param {ClientState} state Состояние клиента.
+ * @returns {void} Ничего не возвращает.
+ */
+function closeSocket(state) {
+  clearJoinTimer(state);
+  const socket = state.socket;
+  if (!socket) return;
+  state.socket = null;
+  socket.offAny();
+  socket.offAnyOutgoing();
+  socket.removeAllListeners();
+  socket.disconnect();
+}
+
+/**
+ * Очищает таймеры ожидания входа в комнату и отложенного переподключения.
+ * @param {ClientState} state Состояние клиента.
+ * @returns {void} Ничего не возвращает.
+ */
+function clearTimers(state) {
+  clearReconnectTimer(state);
+  clearJoinTimer(state);
+}
+
+/**
+ * Отменяет запланированный таймер повторного подключения.
+ * @param {ClientState} state Состояние клиента.
+ * @returns {void} Ничего не возвращает.
+ */
+function clearReconnectTimer(state) {
+  if (!state.reconnectTimer) return;
+  clearTimeout(state.reconnectTimer);
+  state.reconnectTimer = null;
+}
+
+/**
+ * Отменяет таймер ожидания синхронизации комнаты.
+ * @param {ClientState} state Состояние клиента.
+ * @returns {void} Ничего не возвращает.
+ */
+function clearJoinTimer(state) {
+  if (!state.joinTimer) return;
+  clearTimeout(state.joinTimer);
+  state.joinTimer = null;
+}
+
+/**
+ * Увеличивает счётчик поколений подключения для инвалидации прежних асинхронных операций.
+ * @param {ClientState} state Состояние клиента.
+ * @returns {number} Новый номер поколения.
+ */
+function nextGeneration(state) {
+  state.generation += 1;
+  return state.generation;
+}
+
+/**
+ * Подписывает реестр комнаты на события списка пользователей, рангов, прав и настроек канала.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Экземпляр сокета Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachRegistryHandlers(session, socket) {
+  const { registry } = session;
+  onCyTubeEvent(session, socket, 'userlist', (list) => {
     if (log.isLevelEnabled('trace')) {
       log.trace({ userCount: Array.isArray(list) ? list.length : null, users: short(list), raw: list }, 'CyTube → userlist');
     }
     registry.applyUserlist(list);
-    callbacks.onStateChange();
+    notifyAndCompleteEntry(session);
   });
-  onCyTubeEvent(socket, 'addUser', (user) => {
+  onCyTubeEvent(session, socket, 'addUser', (user) => {
     log.trace({ raw: user }, 'CyTube → addUser');
     registry.applyAddUser(user);
   });
-  onCyTubeEvent(socket, 'userLeave', (user) => {
+  onCyTubeEvent(session, socket, 'userLeave', (user) => {
     log.trace({ raw: user }, 'CyTube → userLeave');
     registry.applyUserLeave(user);
   });
-  onCyTubeEvent(socket, 'setUserRank', (data) => {
+  onCyTubeEvent(session, socket, 'setUserRank', (data) => {
     log.trace({ raw: data }, 'CyTube → setUserRank');
     registry.applySetUserRank(data);
   });
-  onCyTubeEvent(socket, 'setPermissions', (perms) => {
+  onCyTubeEvent(session, socket, 'setPermissions', (perms) => {
     log.trace({ permissionCount: Object.keys(perms || {}).length, raw: perms }, 'CyTube → setPermissions');
     registry.applySetPermissions(perms);
-    callbacks.onStateChange();
+    notifyAndCompleteEntry(session);
   });
-  onCyTubeEvent(socket, 'setPlaylistLocked', (locked) => {
+  onCyTubeEvent(session, socket, 'setPlaylistLocked', (locked) => {
     log.trace({ raw: locked }, 'CyTube → setPlaylistLocked');
     registry.applyPlaylistLocked(locked);
   });
-  onCyTubeEvent(socket, 'channelOpts', (options) => {
+  onCyTubeEvent(session, socket, 'channelOpts', (options) => {
     log.trace({ raw: options }, 'CyTube → channelOpts');
     registry.applyChannelOptions(options);
   });
-  onCyTubeEvent(socket, 'setChannelOpts', (options) => {
+  onCyTubeEvent(session, socket, 'setChannelOpts', (options) => {
     log.trace({ raw: options }, 'CyTube → setChannelOpts');
     registry.applyChannelOptions(options);
   });
 }
 
-function attachPmHandler(socket, botNameLower, callbacks) {
-  onCyTubeEvent(socket, 'pm', (data) => {
+/**
+ * Подписывает клиент на входящие PM и пропускает только сообщения подтверждения личности.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Экземпляр сокета Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachPmHandler(session, socket) {
+  onCyTubeEvent(session, socket, 'pm', (data) => {
     log.trace({ sender: data?.username, raw: data }, 'CyTube → pm');
     const sender = (data?.username || '').toLowerCase();
-    if (!sender || sender === botNameLower) return;
+    if (!sender || sender === session.botNameLower) return;
     if (!AUTH_PM_PATTERN.test(data?.msg || '')) return;
     log.info({ sender }, 'Получен PM challenge от пользователя');
-    callbacks.onPm(sender, data.msg);
+    session.callbacks.onPm(sender, data.msg);
   });
 }
 
