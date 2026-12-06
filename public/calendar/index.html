@@ -65,12 +65,6 @@
         <label>Ссылка
           <input id="event-media-url" name="media_url" type="url" maxlength="2000" placeholder="https://…">
         </label>
-        <br>
-        <label class="checkbox-label">
-          <input id="event-skip-current" name="skip_current" type="checkbox">
-          Прервать текущее видео и запустить видео сразу
-        </label>
-        <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван.</p>
       </section>
       <section id="command-fields">
         <label>Команда киноботу в PM
@@ -90,6 +84,11 @@
         </div>
 
       </section>
+      <label class="checkbox-label">
+        <input id="event-skip-current" name="skip_current" type="checkbox">
+        Прервать текущее видео и запустить видео сразу
+      </label>
+      <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван.</p>
       <div class="time-fields">
         <label>Начало
           <input id="event-start" name="start_at" type="datetime-local" step="60" required>

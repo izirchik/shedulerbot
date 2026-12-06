@@ -66,7 +66,10 @@ function checkPermission(directory, minCreateRank, actor, action, event) {
 function checkCreatePermission(directory, minCreateRank, actor, event) {
   const actorResult = checkActorMinRank(actor, minCreateRank);
   if (!actorResult.ok) return actorResult;
-  if (event?.kind === 'command') return allow();
+  if (event?.kind === 'command') {
+    if (!shouldSkipCurrent(event)) return allow();
+    return checkBotPlaylistPermission(directory, 'playlistjump');
+  }
 
   const addResult = checkBotPlaylistPermission(directory, 'playlistadd');
   if (!addResult.ok) return addResult;

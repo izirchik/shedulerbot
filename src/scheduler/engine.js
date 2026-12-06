@@ -9,6 +9,8 @@ const log = createLogger('scheduler/engine');
 const MAX_ATTEMPTS = 3;
 // Максимум таймера Node.js; большие интервалы разбиваются безопасным повторным расчётом.
 const MAX_TIMER_DELAY_MS = 2_147_000_000;
+// Запас ожидания события queue от медиабота после его ответа об успехе при skip_current (5 с в мс).
+const COMMAND_SKIP_QUEUE_WAIT_MS = 5_000;
 
 /**
  * Возвращает текущее локальное время для расчёта ближайшего запуска.
@@ -306,14 +308,15 @@ async function dispatchEvent(store, bot, config, onChange, event) {
 }
 
 /**
- * Отправляет команду целевому медиаботу в PM и обновляет статус command_sent при ответах бота.
+ * Отправляет команду целевому медиаботу в PM, обновляет статус command_sent при ответах
+ * и при skip_current переключает воспроизведение на первый добавленный медиаботом элемент.
  * @param {object} store RAM-хранилище расписания.
  * @param {object} bot Интерфейс операций с CyTube.
  * @param {object} config Настройки mediabotName, времени ожидания и регулярных выражений ответа.
  * @param {Function} onChange Callback рассылки изменений календаря.
  * @param {object} event Событие-команда со статусом processing.
- * @returns {Promise<{outcome: string, botLog: string}>} Итог ожидания (completed или command_sent) и лог ответов.
- * @throws {Error} Если медиабот не задан, оффлайн, промолчал или вернул ошибку.
+ * @returns {Promise<{outcome: string, botLog: string, queuedUid?: number | null}>} Итог ожидания (completed или command_sent) и лог ответов.
+ * @throws {Error} Если медиабот не задан, оффлайн, промолчал, вернул ошибку или не удалось переключить элемент.
  */
 async function runCommand(store, bot, config, onChange, event) {
   if (!config.mediabotName) {
@@ -326,9 +329,11 @@ async function runCommand(store, bot, config, onChange, event) {
     eventId: event.id,
     mediabotName: config.mediabotName,
     waitTimeSec: config.botResponseWaitTimeSec,
+    skipCurrent: Boolean(event.skip_current),
   }, 'Выполнение события-команды через PM целевому боту');
+  let result;
   try {
-    return await bot.sendCommandPm({
+    result = await bot.sendCommandPm({
       targetBotName: config.mediabotName,
       commandText: event.command_query,
       timeoutMs: waitTimeMs,
@@ -344,6 +349,38 @@ async function runCommand(store, bot, config, onChange, event) {
     isFinished = true;
     await progressChain;
   }
+  if (event.skip_current) {
+    await playQueuedCommandMedia(bot, config, event, result);
+  }
+  return result;
+}
+
+/**
+ * Переключает воспроизведение на первый элемент, добавленный целевым медиаботом при skip_current.
+ * Если успешный PM пришёл чуть раньше события queue, ждёт queue короткое окно COMMAND_SKIP_QUEUE_WAIT_MS.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} config Настройки целевого медиабота.
+ * @param {object} event Событие-команда со включённым skip_current.
+ * @param {{outcome: string, queuedUid?: number | null}} result Результат отправки PM-команды.
+ * @returns {Promise<void>} Завершается после jumpTo либо предупреждения, если элемент не поступил.
+ * @throws {Error} Пробрасывает ошибку bot.playlist.play, если переключение не удалось.
+ */
+async function playQueuedCommandMedia(bot, config, event, result) {
+  let uid = result?.queuedUid ?? null;
+  if (uid === null && result?.outcome === 'completed' && bot.chat?.waitQueueBy) {
+    try {
+      uid = await bot.chat.waitQueueBy(config.mediabotName, COMMAND_SKIP_QUEUE_WAIT_MS);
+    } catch (err) {
+      log.warn({ eventId: event.id, mediabotName: config.mediabotName, err }, 'skip_current не выполнен: элемент от медиабота не появился в плейлисте');
+      return;
+    }
+  }
+  if (uid === null) {
+    log.warn({ eventId: event.id, mediabotName: config.mediabotName, outcome: result?.outcome }, 'skip_current не выполнен: медиабот не добавил элемент за время ожидания');
+    return;
+  }
+  log.info({ eventId: event.id, uid }, 'Переключение воспроизведения на элемент, добавленный медиаботом');
+  await bot.playlist.play(uid);
 }
 
 /**

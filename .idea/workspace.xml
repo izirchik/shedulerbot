@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="дата в бейдже календаря" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="дата в бейдже календаря">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/index.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/auth/permissions.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/auth/permissions.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/bot/pm-command.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/pm-command.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/scheduler/engine.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/engine.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/scheduler/events.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/events.js" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -74,15 +82,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="20819000" />
-    </task>
-    <task id="LOCAL-00008" summary="деплой на рендер, доработка карточек попап календаря">
-      <option name="closed" value="true" />
-      <created>1796199249751</created>
-      <option name="number" value="00008" />
-      <option name="presentableId" value="LOCAL-00008" />
-      <option name="project" value="LOCAL" />
-      <updated>1796199249752</updated>
+      <workItem from="1796473109438" duration="22889000" />
     </task>
     <task id="LOCAL-00009" summary="деплой на рендер, доработка карточек попап календаря">
       <option name="closed" value="true" />
@@ -468,7 +468,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796559888330</updated>
     </task>
-    <option name="localTasksCounter" value="57" />
+    <task id="LOCAL-00057" summary="дата в бейдже календаря">
+      <option name="closed" value="true" />
+      <created>1796560834736</created>
+      <option name="number" value="00057" />
+      <option name="presentableId" value="LOCAL-00057" />
+      <option name="project" value="LOCAL" />
+      <updated>1796560834739</updated>
+    </task>
+    <option name="localTasksCounter" value="58" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">

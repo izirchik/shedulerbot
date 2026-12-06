@@ -10,10 +10,10 @@ const DEFAULT_WAIT_MS = 30_000;
 
 /**
  * Создаёт исполнитель PM-команд для целевого медиабота поверх сокета и реестра комнаты.
- * @param {() => object | null} getSocket Возвращает текущий сокет CyTube-клиента.
+ * @param {() => object | null} getSocket Возвращает текущее Socket.IO-соединение CyTube-клиента.
  * @param {object} directory Реестр пользователей комнаты для проверки онлайна медиабота.
  * @param {string} selfBotName Имя собственного аккаунта бота для фильтрации эхо-сообщений.
- * @returns {{sendAndWait: (options: object) => Promise<{outcome: string, botLog: string}>}} Фасад отправки PM-команды.
+ * @returns {{sendAndWait: (options: object) => Promise<{outcome: string, botLog: string, queuedUid: number | null}>}} Фасад отправки PM-команды.
  */
 function createPmCommand(getSocket, directory, selfBotName) {
   const selfBotLower = String(selfBotName || '').toLowerCase();
@@ -21,7 +21,7 @@ function createPmCommand(getSocket, directory, selfBotName) {
   /**
    * Проверяет онлайн целевого бота, отправляет команду в PM и отслеживает ответы.
    * @param {object} options Параметры отправки, таймаут, регулярные выражения и callback прогресса.
-   * @returns {Promise<{outcome: string, botLog: string}>} Итог выполнения (completed или command_sent) и лог бота.
+   * @returns {Promise<{outcome: string, botLog: string, queuedUid: number | null}>} Итог выполнения (completed или command_sent), лог бота и UID первого добавленного элемента.
    * @throws {Error} Если наш бот оффлайн, целевой бот отсутствует, промолчал, прислал ошибку или оборвалась связь.
    */
   function sendAndWait(options) {
@@ -39,7 +39,7 @@ function createPmCommand(getSocket, directory, selfBotName) {
  * @param {object} directory Реестр участников комнаты.
  * @param {string} selfBotLower Имя нашего бота в нижнем регистре.
  * @param {object} options Настройки целевого бота, текста команды, таймаута и регулярок.
- * @returns {Promise<{outcome: string, botLog: string}>} Результат выполнения и собранный лог сообщений.
+ * @returns {Promise<{outcome: string, botLog: string, queuedUid: number | null}>} Результат выполнения, лог сообщений и UID первого добавленного элемента.
  * @throws {Error} safeToRetry-ошибка при оффлайне нашего бота или постоянная ошибка при отсутствии медиабота.
  */
 function executePmCommand(socket, directory, selfBotLower, options) {
@@ -57,58 +57,83 @@ function executePmCommand(socket, directory, selfBotLower, options) {
 }
 
 /**
- * Подписывается на PM и чат целевого бота, отправляет команду и собирает ответы до успеха, ошибки или таймаута.
+ * Подписывается на PM, чат и queue целевого бота, отправляет команду и собирает ответы до успеха, ошибки или таймаута.
+ * Почему так: подписка на queue создаётся до отправки PM, чтобы не потерять первый добавленный элемент при skip_current.
  * @param {object} socket Подключённый сокет CyTube.
  * @param {string} selfBotLower Имя нашего бота в нижнем регистре.
  * @param {object} session Параметры ожидания (targetBotName, commandText, timeoutMs, waitSeconds, successRegex, errorRegex, onBotReply).
- * @returns {Promise<{outcome: string, botLog: string}>} Итоговый статус и лог ответов целевого бота.
+ * @returns {Promise<{outcome: string, botLog: string, queuedUid: number | null}>} Итоговый статус, лог ответов и UID первого добавленного элемента.
  */
 function collectTargetBotSession(socket, selfBotLower, session) {
   const targetLower = session.targetBotName.toLowerCase();
-  const logEntries = [];
+  const state = { logEntries: [], firstQueuedUid: null };
 
   return new Promise((resolve, reject) => {
     const handleIncoming = (sourceLabel, data) => {
       const plainText = matchBotMessage(data, selfBotLower, targetLower, sourceLabel);
       if (!plainText) return;
-      logEntries.push(formatLogLine(sourceLabel, plainText));
-      evaluateIncomingReply(session, logEntries, plainText, cleanup, resolve, reject);
+      state.logEntries.push(formatLogLine(sourceLabel, plainText));
+      evaluateIncomingReply(session, state, plainText, cleanup, resolve, reject);
+    };
+    const handleQueue = (data) => {
+      captureFirstQueuedUid(data, targetLower, session.targetBotName, state);
     };
     const onPm = (...args) => runWithTraceId('cytube:pm-command', () => handleIncoming('PM', ...args));
     const onChat = (...args) => runWithTraceId('cytube:chat-command', () => handleIncoming('чат', ...args));
+    const onQueue = (...args) => runWithTraceId('cytube:queue-command', () => handleQueue(...args));
     const onDisconnect = (reason) => {
       cleanup();
-      reject(buildDisconnectError(session.targetBotName, reason, logEntries));
+      reject(buildDisconnectError(session.targetBotName, reason, state.logEntries));
     };
     const timer = setTimeout(() => {
       cleanup();
-      finishOnTimeout(session, logEntries, resolve, reject);
+      finishOnTimeout(session, state, resolve, reject);
     }, session.timeoutMs);
     function cleanup() {
       clearTimeout(timer);
       socket.off('pm', onPm);
       socket.off('chatMsg', onChat);
+      socket.off('queue', onQueue);
       socket.off('disconnect', onDisconnect);
     }
     socket.on('pm', onPm);
     socket.on('chatMsg', onChat);
+    socket.on('queue', onQueue);
     socket.on('disconnect', onDisconnect);
     emitCommandPm(socket, session.targetBotName, session.commandText, session.waitSeconds);
   });
 }
 
 /**
+ * Запоминает UID первого элемента плейлиста, добавленного целевым медиаботом во время сессии.
+ * @param {object} data Payload события queue от CyTube.
+ * @param {string} targetLower Имя целевого медиабота в нижнем регистре.
+ * @param {string} targetBotName Отображаемое имя целевого медиабота.
+ * @param {{firstQueuedUid: number | null}} state Изменяемое состояние текущей сессии команды.
+ * @returns {void} Ничего не возвращает.
+ */
+function captureFirstQueuedUid(data, targetLower, targetBotName, state) {
+  if (state.firstQueuedUid !== null) return;
+  const queueby = String(data?.item?.queueby || '').toLowerCase();
+  if (queueby !== targetLower) return;
+  const uid = data?.item?.uid;
+  if (uid === undefined || uid === null) return;
+  state.firstQueuedUid = uid;
+  log.info({ targetBotName, uid }, 'Зафиксирован первый элемент плейлиста от целевого медиабота');
+}
+
+/**
  * Оценивает очередное сообщение от целевого бота по регулярным выражениям ошибки и успеха.
  * @param {object} session Настройки регулярных выражений и callback прогресса.
- * @param {Array<string>} logEntries Накопленные строки лога сообщений бота.
+ * @param {{logEntries: Array<string>, firstQueuedUid: number | null}} state Накопленные ответы и первый UID элемента.
  * @param {string} plainText Текст только что полученного сообщения.
  * @param {() => void} cleanup Снимает подписки и таймер при финальном исходе.
  * @param {Function} resolve Завершает сессию успехом или command_sent.
  * @param {Function} reject Завершает сессию ошибкой выполнения.
  * @returns {void} Ничего не возвращает.
  */
-function evaluateIncomingReply(session, logEntries, plainText, cleanup, resolve, reject) {
-  const botLog = logEntries.join('\n');
+function evaluateIncomingReply(session, state, plainText, cleanup, resolve, reject) {
+  const botLog = state.logEntries.join('\n');
   if (session.errorRegex && session.errorRegex.test(plainText)) {
     cleanup();
     log.warn({ targetBotName: session.targetBotName, matchedReply: short(plainText) }, 'Целевой медиабот вернул сообщение об ошибке');
@@ -118,7 +143,7 @@ function evaluateIncomingReply(session, logEntries, plainText, cleanup, resolve,
   if (session.successRegex && session.successRegex.test(plainText)) {
     cleanup();
     log.info({ targetBotName: session.targetBotName }, 'Целевой медиабот подтвердил успешное выполнение');
-    resolve({ outcome: 'completed', botLog });
+    resolve({ outcome: 'completed', botLog, queuedUid: state.firstQueuedUid });
     return;
   }
   session.onBotReply?.(botLog);
@@ -127,13 +152,13 @@ function evaluateIncomingReply(session, logEntries, plainText, cleanup, resolve,
 /**
  * Завершает сессию по истечении BOT_RESPONSE_WAIT_TIME: без ответов — ошибка, с ответами без ошибок — command_sent.
  * @param {object} session Настройки целевого бота и времени ожидания.
- * @param {Array<string>} logEntries Собранные сообщения от целевого бота.
+ * @param {{logEntries: Array<string>, firstQueuedUid: number | null}} state Собранные сообщения и первый UID элемента.
  * @param {Function} resolve Разрешает Promise со статусом command_sent.
  * @param {Function} reject Отклоняет Promise при полном молчании бота.
  * @returns {void} Ничего не возвращает.
  */
-function finishOnTimeout(session, logEntries, resolve, reject) {
-  if (logEntries.length === 0) {
+function finishOnTimeout(session, state, resolve, reject) {
+  if (state.logEntries.length === 0) {
     log.warn({ targetBotName: session.targetBotName, waitSeconds: session.waitSeconds }, 'Целевой медиабот не ответил за отведённое время');
     const silentError = new Error(
       `Целевой бот ${session.targetBotName} не ответил за ${session.waitSeconds} с; повторная отправка запрещена`,
@@ -143,8 +168,8 @@ function finishOnTimeout(session, logEntries, resolve, reject) {
     reject(silentError);
     return;
   }
-  log.info({ targetBotName: session.targetBotName, messageCount: logEntries.length }, 'Ожидание завершено со статусом command_sent');
-  resolve({ outcome: 'command_sent', botLog: logEntries.join('\n') });
+  log.info({ targetBotName: session.targetBotName, messageCount: state.logEntries.length }, 'Ожидание завершено со статусом command_sent');
+  resolve({ outcome: 'command_sent', botLog: state.logEntries.join('\n'), queuedUid: state.firstQueuedUid });
 }
 
 /**

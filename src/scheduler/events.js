@@ -176,7 +176,7 @@ function validateCommandEvent(input, config, currentTime) {
     commandId: 'pm',
     commandQuery: input.command_query,
     ...time,
-    skipCurrent: false,
+    skipCurrent: Boolean(input?.skip_current),
   };
 }
 

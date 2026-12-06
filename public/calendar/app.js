@@ -819,6 +819,7 @@ function readEventForm() {
       command_query: commandQuery,
       start_at: startAt.toISOString(),
       end_at: endAt.toISOString(),
+      skip_current: document.querySelector('#event-skip-current').checked,
     };
   }
   return {
