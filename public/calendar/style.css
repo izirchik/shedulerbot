@@ -185,7 +185,7 @@ body.embedded.compact-mode {
 
 body.compact-mode main,
 body.embedded.compact-mode main {
-  padding: 0;
+  padding: 1px;
 }
 
 body.compact-mode .toolbar,
@@ -195,10 +195,12 @@ body.compact-mode .bot-status {
 
 body.compact-mode #calendar,
 body.embedded.compact-mode #calendar {
+  position: relative;
   height: auto !important;
   min-height: 0 !important;
   max-height: none;
   padding: 0;
+  border: 0;
   border-radius: 8px;
   overflow: hidden;
 }
