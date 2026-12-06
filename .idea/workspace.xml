@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="описание карточки сбытия">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="бордеры в компактном виде календаря">
       <change beforePath="$PROJECT_DIR$/public/calendar/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/index.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -79,7 +76,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="6152000" />
+      <workItem from="1796473109438" duration="9609000" />
     </task>
     <task id="LOCAL-00001" summary="render">
       <option name="closed" value="true" />
@@ -289,7 +286,71 @@
       <option name="project" value="LOCAL" />
       <updated>1796478595010</updated>
     </task>
-    <option name="localTasksCounter" value="27" />
+    <task id="LOCAL-00027" summary="визуальные доработки календаря">
+      <option name="closed" value="true" />
+      <created>1796540612545</created>
+      <option name="number" value="00027" />
+      <option name="presentableId" value="LOCAL-00027" />
+      <option name="project" value="LOCAL" />
+      <updated>1796540612545</updated>
+    </task>
+    <task id="LOCAL-00028" summary="уменьшен бордер календаря">
+      <option name="closed" value="true" />
+      <created>1796541107468</created>
+      <option name="number" value="00028" />
+      <option name="presentableId" value="LOCAL-00028" />
+      <option name="project" value="LOCAL" />
+      <updated>1796541107470</updated>
+    </task>
+    <task id="LOCAL-00029" summary="подсветка текущего дня недели в полном календаре">
+      <option name="closed" value="true" />
+      <created>1796541393763</created>
+      <option name="number" value="00029" />
+      <option name="presentableId" value="LOCAL-00029" />
+      <option name="project" value="LOCAL" />
+      <updated>1796541393763</updated>
+    </task>
+    <task id="LOCAL-00030" summary="подсветка текущего дня недели в полном календаре">
+      <option name="closed" value="true" />
+      <created>1796541521593</created>
+      <option name="number" value="00030" />
+      <option name="presentableId" value="LOCAL-00030" />
+      <option name="project" value="LOCAL" />
+      <updated>1796541521593</updated>
+    </task>
+    <task id="LOCAL-00031" summary="подсветка текущего дня недели в полном календаре">
+      <option name="closed" value="true" />
+      <created>1796542279252</created>
+      <option name="number" value="00031" />
+      <option name="presentableId" value="LOCAL-00031" />
+      <option name="project" value="LOCAL" />
+      <updated>1796542279254</updated>
+    </task>
+    <task id="LOCAL-00032" summary="бордеры в компактном виде календаря">
+      <option name="closed" value="true" />
+      <created>1796542910964</created>
+      <option name="number" value="00032" />
+      <option name="presentableId" value="LOCAL-00032" />
+      <option name="project" value="LOCAL" />
+      <updated>1796542910964</updated>
+    </task>
+    <task id="LOCAL-00033" summary="бордеры в компактном виде календаря">
+      <option name="closed" value="true" />
+      <created>1796543332667</created>
+      <option name="number" value="00033" />
+      <option name="presentableId" value="LOCAL-00033" />
+      <option name="project" value="LOCAL" />
+      <updated>1796543332667</updated>
+    </task>
+    <task id="LOCAL-00034" summary="бордеры в компактном виде календаря">
+      <option name="closed" value="true" />
+      <created>1796544469535</created>
+      <option name="number" value="00034" />
+      <option name="presentableId" value="LOCAL-00034" />
+      <option name="project" value="LOCAL" />
+      <updated>1796544469535</updated>
+    </task>
+    <option name="localTasksCounter" value="35" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -310,7 +371,11 @@
     <MESSAGE value="команды для кинобота" />
     <MESSAGE value="фикс переключения видео" />
     <MESSAGE value="описание карточки сбытия" />
-    <option name="LAST_COMMIT_MESSAGE" value="описание карточки сбытия" />
+    <MESSAGE value="визуальные доработки календаря" />
+    <MESSAGE value="уменьшен бордер календаря" />
+    <MESSAGE value="подсветка текущего дня недели в полном календаре" />
+    <MESSAGE value="бордеры в компактном виде календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="бордеры в компактном виде календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
