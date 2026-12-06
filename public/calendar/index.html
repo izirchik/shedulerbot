@@ -73,10 +73,19 @@
         <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван.</p>
       </section>
       <section id="command-fields" hidden>
-        <label>Сообщение медиаботу в PM
+        <label>Команда киноботу в PM
           <input id="event-command-query" name="command_query" autocomplete="off">
         </label>
-        <p class="form-hint">В назначенное время текст отправляется целевому боту в личные сообщения как есть. Ответы бота записываются в лог задачи; при ответе без ошибки выставляется статус «Команда отправлена», при совпадении с шаблоном успеха — «Выполнено».</p>
+        <p class="form-hint">В назначенное время команда отправляется киноботу. Примеры команд:<br>
+
+          !film ссылка_на_фильм [озвучка] — добавить фильм, озвучку можно не указывать<br>
+
+          Пример: !film https://hdrezka720dhh.org/films/western/3329-gorbataya-gora-2005.html закадр<br>
+
+
+          !ser ссылка_на_сериал; Дубл, LostFilm, Ориг; s01; e01,02,03,04 — добавить до 4 эпизодов сериала с указанными озвучками<br>
+
+          Пример: !ser https://hdrezka720dhh.org/cartoons/comedy/1760-yuzhny-park-1997-latest.html; гоблин, Paramount; S01; E02,03,04</p>
       </section>
       <div class="time-fields">
         <label>Начало
