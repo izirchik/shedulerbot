@@ -208,11 +208,13 @@ function createCalendar() {
 
 /**
  * Переключает календарь между компактным видом недели и полным режимом редактирования.
+ * При раскрытии компактного вида запускает проверку прав через challenge.
  * @param {boolean} compact Признак включения компактного вида.
- * @returns {void} Обновляет представление FullCalendar, кнопки и размер встроенного iframe.
+ * @returns {void} Обновляет представление FullCalendar, кнопки, размер встроенного iframe и инициирует авторизацию при раскрытии.
  */
 function setCompactMode(compact) {
   if (isAdminCalendar) return;
+  const wasCompact = state.isCompactMode;
   state.isCompactMode = Boolean(compact);
   if (!state.isCompactMode && compactEventDialog.open) {
     compactEventDialog.close();
@@ -231,6 +233,21 @@ function setCompactMode(compact) {
   updateCalendarEditingState();
   applyMineFilter();
   notifyParentCalendarMode(state.isCompactMode);
+  if (wasCompact && !state.isCompactMode) {
+    requestExpandAuthorization();
+  }
+}
+
+/**
+ * Запускает проверку прав через challenge при раскрытии компактного календаря.
+ * @returns {void} Инициирует auth-flow в фоне и выводит ошибку статуса при отказе.
+ */
+function requestExpandAuthorization() {
+  // Без подключённого сокета и готового бота challenge не сможет быть подтверждён через PM и зависнет до таймаута.
+  if (!state.socket?.connected || !state.botOnline) return;
+  void requestAuthorization().catch((error) => {
+    setCalendarStatus(error.message);
+  });
 }
 
 /**
