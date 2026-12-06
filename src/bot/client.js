@@ -7,10 +7,12 @@ import { createLogger, runWithTraceId, short } from '../logger.js';
 
 const log = createLogger('bot/client');
 const AUTH_PM_PATTERN = /^Авторизация для редактирования календаря\. Key: [0-9a-f]{32}$/;
-// По умолчанию число попыток повторного входа не ограничено (постоянный повтор раз в минуту).
+// По умолчанию число попыток повторного входа не ограничено.
 const DEFAULT_RECONNECT_ATTEMPTS = Infinity;
-// Пауза между попытками повторного входа в комнату — 1 минута (60 000 мс).
-const RECONNECT_DELAY_MS = 60_000;
+// Ступени задержек перед первыми 4 попытками переподключения (сразу, 3 с, 20 с, 40 с) в миллисекундах.
+const RECONNECT_SCHEDULE_MS = [0, 3_000, 20_000, 40_000];
+// Пауза между последующими попытками повторного входа (с 5-й и далее) — 60 секунд в миллисекундах.
+const RECONNECT_STEADY_DELAY_MS = 60_000;
 // Таймаут установки WebSocket-соединения с сервером CyTube в миллисекундах.
 const SOCKET_CONNECT_TIMEOUT_MS = 15_000;
 // Таймаут полного входа в комнату (login + userlist + permissions) после connect в миллисекундах.
@@ -452,7 +454,7 @@ function failConnectionAttempt(session, trigger) {
 }
 
 /**
- * Планирует очередную попытку входа в комнату через 1 минуту (по умолчанию без лимита попыток).
+ * Планирует очередную попытку входа в комнату по ступенчатому расписанию (0, 3, 20, 40, далее 60 с).
  * @param {ClientSession} session Сессия клиента CyTube.
  * @param {string} trigger Событие, вызвавшее переподключение.
  * @returns {void} Ничего не возвращает.
@@ -470,7 +472,7 @@ function scheduleReconnect(session, trigger) {
   }
   const attempt = state.reconnectAttempt + 1;
   state.reconnectAttempt = attempt;
-  const delayMs = config.cytubeReconnectDelayMs ?? RECONNECT_DELAY_MS;
+  const delayMs = getReconnectDelayMs(config, attempt);
   const maxAttemptsLabel = formatMaxAttempts(maxAttempts);
   const generation = nextGeneration(state);
   log.warn(
@@ -483,6 +485,17 @@ function scheduleReconnect(session, trigger) {
       runReconnectAttempt(session, generation, attempt, maxAttemptsLabel)
     ));
   }, delayMs);
+}
+
+/**
+ * Возвращает задержку перед попыткой с номером attempt (1-я — 0 мс, 2-я — 3 с, 3-я — 20 с, 4-я — 40 с, далее — 60 с).
+ * @param {object} config Конфигурация с необязательным переопределением задержки.
+ * @param {number} attempt Порядковый номер попытки (начиная с 1).
+ * @returns {number} Задержка перед попыткой в миллисекундах.
+ */
+function getReconnectDelayMs(config, attempt) {
+  if (config.cytubeReconnectDelayMs !== undefined) return config.cytubeReconnectDelayMs;
+  return RECONNECT_SCHEDULE_MS[attempt - 1] ?? RECONNECT_STEADY_DELAY_MS;
 }
 
 /**
