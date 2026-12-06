@@ -383,7 +383,7 @@ function resolveInitialScrollTime() {
 /**
  * Показывает дату активного представления в компактном Vibey date badge.
  * @param {import('@fullcalendar/core').DatesSetArg} dateInfo Данные текущего диапазона FullCalendar.
- * @returns {void} Обновляет месяц и число в заголовке календаря.
+ * @returns {void} Обновляет месяц, число и год в заголовке календаря.
  */
 function updateVibeyDateBadge(dateInfo) {
   mountCompactExpandButton();
@@ -406,18 +406,22 @@ function updateVibeyDateBadge(dateInfo) {
     monthLabel.className = 'vibey-date-badge-month';
     const dayLabel = document.createElement('span');
     dayLabel.className = 'vibey-date-badge-day';
-    dateBadge.append(monthLabel, dayLabel);
+    const yearLabel = document.createElement('span');
+    yearLabel.className = 'vibey-date-badge-year';
+    dateBadge.append(monthLabel, dayLabel, yearLabel);
     toolbarChunk.prepend(dateBadge);
   }
 
   const currentDate = dateInfo.view.calendar.getDate();
   const monthLabel = dateBadge.querySelector('.vibey-date-badge-month');
   const dayLabel = dateBadge.querySelector('.vibey-date-badge-day');
+  const yearLabel = dateBadge.querySelector('.vibey-date-badge-year');
   monthLabel.textContent = new Intl.DateTimeFormat('ru-RU', { month: 'short' })
     .format(currentDate)
     .replace('.', '')
     .toLocaleUpperCase('ru-RU');
   dayLabel.textContent = String(currentDate.getDate());
+  yearLabel.textContent = String(currentDate.getFullYear());
 }
 
 /**
