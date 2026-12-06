@@ -377,7 +377,7 @@
   color: #ff8182;
 }
 
-/* Компактный режим календаря: только сетка недели, чипсы событий и иконка раскрытия в правом верхнем углу без бордеров. */
+/* Компактный режим календаря: сетка недели со штатными бордерами FullCalendar, чипсы событий и иконка раскрытия без рамки в правом верхнем углу. */
 :root.dark body button.expand-calendar-button {
   border: 0;
   color: #d4d4d4;
@@ -392,15 +392,13 @@
 :root.dark #calendar.vibey-demo.vibey-compact,
 .vibey-demo.vibey-compact.fc {
   --fc-page-bg-color: var(--bg-axis);
-  --fc-border-color: transparent;
+  --fc-border-color: var(--border-primary);
   background: var(--bg-axis);
 }
 
 .vibey-demo.vibey-compact.fc .fc-scrollgrid,
-.vibey-demo.vibey-compact.fc .fc-scrollgrid-section > *,
-.vibey-demo.vibey-compact.fc th,
-.vibey-demo.vibey-compact.fc td {
-  border: 0 !important;
+.vibey-demo.vibey-compact.fc .fc-scrollgrid-section > * {
+  border-color: var(--border-primary);
 }
 
 .vibey-demo.vibey-compact.fc .fc-col-header-cell,
