@@ -265,9 +265,9 @@
   background: var(--bg-secondary);
 }
 
-/* В Vibey заголовок «сегодня» не заливается, а выделяется светлой подписью. */
+/* Заголовок «сегодня» в полном виде заливается тем же фоном, что и колонка дня. */
 .vibey-demo.fc .fc-col-header-cell.fc-day-today {
-  background: var(--bg-primary);
+  background: var(--bg-secondary);
 }
 
 .vibey-demo.fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {
