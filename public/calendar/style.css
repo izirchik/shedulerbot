@@ -176,7 +176,7 @@ body.embedded:not(.compact-mode) #calendar {
   padding: 0;
 }
 
-/* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы, прокрутки и внешней серой рамки. */
+/* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы и прокрутки. */
 body.compact-mode,
 body.embedded.compact-mode {
   overflow: hidden;
@@ -199,7 +199,6 @@ body.embedded.compact-mode #calendar {
   min-height: 0 !important;
   max-height: none;
   padding: 0;
-  border: 0;
   border-radius: 8px;
   overflow: hidden;
 }
