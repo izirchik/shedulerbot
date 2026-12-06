@@ -647,7 +647,7 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   const end = event ? new Date(event.end_at) : selectedEnd || new Date(start.getTime() + DEFAULT_EVENT_DURATION_MS);
   document.querySelector('#event-start').value = toLocalInputValue(start);
   document.querySelector('#event-end').value = toLocalInputValue(end);
-  document.querySelector('#event-kind').value = event?.kind || 'media';
+  document.querySelector('#event-kind').value = isEditing ? (event.kind || 'media') : 'command';
   applyEventFormAccessState(event, readOnly);
   updateSkipWarning();
   updateEventKindFields();

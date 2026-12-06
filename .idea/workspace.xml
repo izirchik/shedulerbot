@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="бот пытается переподключиться после того как его выкинули из комнаты" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="дата в бейдже календаря" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -74,31 +74,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="19964000" />
-    </task>
-    <task id="LOCAL-00005" summary="debug action  error message in calendar popup card button">
-      <option name="closed" value="true" />
-      <created>1796134146935</created>
-      <option name="number" value="00005" />
-      <option name="presentableId" value="LOCAL-00005" />
-      <option name="project" value="LOCAL" />
-      <updated>1796134146939</updated>
-    </task>
-    <task id="LOCAL-00006" summary="debug action  error message in calendar popup card button message and toggler">
-      <option name="closed" value="true" />
-      <created>1796134631129</created>
-      <option name="number" value="00006" />
-      <option name="presentableId" value="LOCAL-00006" />
-      <option name="project" value="LOCAL" />
-      <updated>1796134631129</updated>
-    </task>
-    <task id="LOCAL-00007" summary="debug action  error message in calendar popup red text">
-      <option name="closed" value="true" />
-      <created>1796135127501</created>
-      <option name="number" value="00007" />
-      <option name="presentableId" value="LOCAL-00007" />
-      <option name="project" value="LOCAL" />
-      <updated>1796135127502</updated>
+      <workItem from="1796473109438" duration="20819000" />
     </task>
     <task id="LOCAL-00008" summary="деплой на рендер, доработка карточек попап календаря">
       <option name="closed" value="true" />
@@ -468,7 +444,31 @@
       <option name="project" value="LOCAL" />
       <updated>1796554830465</updated>
     </task>
-    <option name="localTasksCounter" value="54" />
+    <task id="LOCAL-00054" summary="бот пытается переподключиться после того как его выкинули из комнаты">
+      <option name="closed" value="true" />
+      <created>1796556203265</created>
+      <option name="number" value="00054" />
+      <option name="presentableId" value="LOCAL-00054" />
+      <option name="project" value="LOCAL" />
+      <updated>1796556203266</updated>
+    </task>
+    <task id="LOCAL-00055" summary="тест">
+      <option name="closed" value="true" />
+      <created>1796556219513</created>
+      <option name="number" value="00055" />
+      <option name="presentableId" value="LOCAL-00055" />
+      <option name="project" value="LOCAL" />
+      <updated>1796556219513</updated>
+    </task>
+    <task id="LOCAL-00056" summary="дата в бейдже календаря">
+      <option name="closed" value="true" />
+      <created>1796559888329</created>
+      <option name="number" value="00056" />
+      <option name="presentableId" value="LOCAL-00056" />
+      <option name="project" value="LOCAL" />
+      <updated>1796559888330</updated>
+    </task>
+    <option name="localTasksCounter" value="57" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -499,7 +499,9 @@
     <MESSAGE value="неактивные жлементы для незарегистрированного пользователя" />
     <MESSAGE value="неактивные элементы для незарегистрированного пользователя" />
     <MESSAGE value="бот пытается переподключиться после того как его выкинули из комнаты" />
-    <option name="LAST_COMMIT_MESSAGE" value="бот пытается переподключиться после того как его выкинули из комнаты" />
+    <MESSAGE value="тест" />
+    <MESSAGE value="дата в бейдже календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="дата в бейдже календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

@@ -57,13 +57,13 @@
       </label>
       <label>Тип события
         <select id="event-kind" name="kind">
+          <option value="command" selected>Команда боту</option>
           <option value="media">Ссылка на медиа</option>
-          <option value="command">Команда боту</option>
         </select>
       </label>
-      <section id="media-fields">
+      <section id="media-fields" hidden>
         <label>Ссылка
-          <input id="event-media-url" name="media_url" type="url" maxlength="2000" placeholder="https://…" required>
+          <input id="event-media-url" name="media_url" type="url" maxlength="2000" placeholder="https://…">
         </label>
         <br>
         <label class="checkbox-label">
@@ -72,9 +72,9 @@
         </label>
         <p id="skip-warning" class="form-warning" hidden>Текущий элемент будет прерван.</p>
       </section>
-      <section id="command-fields" hidden>
+      <section id="command-fields">
         <label>Команда киноботу в PM
-          <input id="event-command-query" name="command_query" autocomplete="off">
+          <input id="event-command-query" name="command_query" required autocomplete="off">
         </label>
         <div>Примеры команд:</div>
         <div>
