@@ -675,7 +675,7 @@ function applyEventFormAccessState(event, forceReadOnly = false) {
 }
 
 /**
- * Показывает заголовок формы: для failed-события статус заменяется красным «Ошибка выполнения».
+ * Показывает заголовок формы с русским названием статуса; для failed выделяет его красным.
  * @param {object | null} event Выбранное событие или null при создании.
  * @param {boolean} isEditing Признак открытия существующего события.
  * @returns {void} Ничего не возвращает.
@@ -687,15 +687,18 @@ function renderEventFormTitle(event, isEditing) {
     title.textContent = 'Новое событие';
     return;
   }
+  const statusLabels = {
+    scheduled: 'Запланировано',
+    command_sent: 'Команда отправлена',
+    completed: 'Выполнено',
+    failed: 'Ошибка выполнения',
+    missed: 'Пропущено',
+  };
   title.append(`${event.title} — `);
   const statusLabel = document.createElement('span');
+  statusLabel.textContent = statusLabels[event.status] || event.status;
   if (event.status === 'failed') {
-    statusLabel.textContent = 'Ошибка выполнения';
     statusLabel.className = 'event-status-label--error';
-  } else if (event.status === 'command_sent') {
-    statusLabel.textContent = 'Команда отправлена';
-  } else {
-    statusLabel.textContent = event.status;
   }
   title.append(statusLabel);
 }
