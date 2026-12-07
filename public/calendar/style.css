@@ -136,8 +136,12 @@ button:disabled {
   display: none;
 }
 
-/* Стрелки слайдера компактного календаря снаружи сетки высотой в две строки слотов (2 × 23px). */
 .compact-week-nav {
+  display: none;
+}
+
+/* Стрелки слайдера малого календаря снаружи блока высотой в две строки слотов (2 × 23px). */
+body.compact-mode .compact-week-nav {
   display: inline-flex;
   flex: 0 0 22px;
   width: 22px;
@@ -153,17 +157,17 @@ button:disabled {
   transition: opacity 140ms ease;
 }
 
-.compact-week-nav:hover,
-.compact-week-nav:focus-visible {
+body.compact-mode .compact-week-nav:hover,
+body.compact-mode .compact-week-nav:focus-visible {
   background: transparent;
   opacity: 0.85;
 }
 
-.compact-week-nav:active {
+body.compact-mode .compact-week-nav:active {
   opacity: 1;
 }
 
-.compact-week-nav svg {
+body.compact-mode .compact-week-nav svg {
   display: block;
   width: 18px;
   height: 46px;

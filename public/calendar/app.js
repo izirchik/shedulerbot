@@ -50,6 +50,13 @@ const state = {
 
 const statusElement = document.querySelector('#calendar-status');
 const botStatusElement = document.querySelector('#bot-status');
+const calendarStage = document.querySelector('.calendar-stage');
+const compactPrevWeekButton = document.querySelector('#compact-prev-week');
+const compactNextWeekButton = document.querySelector('#compact-next-week');
+// Ссылка на кнопку раскрытия хранится вне DOM-запросов: при сдвиге недели FullCalendar пересоздаёт ячейки шапки
+// и отсоединяет вложенную кнопку от document; повторный querySelector вернул бы null и сорвал раскрытие календаря.
+const expandCalendarButton = document.querySelector('#expand-calendar');
+const collapseCalendarButton = document.querySelector('#collapse-calendar');
 const calendarDialog = document.querySelector('#event-dialog');
 const compactEventDialog = document.querySelector('#compact-event-dialog');
 const compactEventTime = document.querySelector('#compact-event-time');
@@ -93,10 +100,10 @@ async function initializeCalendarPage() {
  * @returns {void} Подключает обработчики кнопок и полей.
  */
 function registerCalendarControls() {
-  document.querySelector('#compact-prev-week').addEventListener('click', () => shiftCompactCalendar(-ROLLING_WEEK_DAYS));
-  document.querySelector('#compact-next-week').addEventListener('click', () => shiftCompactCalendar(ROLLING_WEEK_DAYS));
-  document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
-  document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
+  compactPrevWeekButton.addEventListener('click', () => shiftCompactCalendar(-ROLLING_WEEK_DAYS));
+  compactNextWeekButton.addEventListener('click', () => shiftCompactCalendar(ROLLING_WEEK_DAYS));
+  expandCalendarButton.addEventListener('click', () => setCompactMode(false));
+  collapseCalendarButton.addEventListener('click', () => setCompactMode(true));
   document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
   window.addEventListener('resize', () => {
     if (state.isCompactMode) notifyParentCalendarMode(true);
@@ -232,6 +239,7 @@ function setCompactMode(compact) {
   if (!state.isCompactMode && compactEventDialog.open) {
     compactEventDialog.close();
   }
+  mountCompactExpandButton();
   applyCompactModeClasses();
   if (state.calendar) {
     state.calendar.setOption('headerToolbar', state.isCompactMode ? false : FULL_HEADER_TOOLBAR);
@@ -268,18 +276,16 @@ function requestExpandAuthorization() {
  * @returns {void} Перемещает кнопку в ячейку последнего дня недели либо возвращает в контейнер.
  */
 function mountCompactExpandButton() {
-  const button = document.querySelector('#expand-calendar');
-  const stage = document.querySelector('.calendar-stage');
-  if (!button || !stage) return;
+  if (!expandCalendarButton || !calendarStage) return;
   if (!state.isCompactMode) {
-    if (button.parentElement !== stage) stage.append(button);
+    if (expandCalendarButton.parentElement !== calendarStage) calendarStage.append(expandCalendarButton);
     return;
   }
   const headerCells = document.querySelectorAll('#calendar .fc-scrollgrid-section-header .fc-col-header-cell');
   const lastDayCell = headerCells[headerCells.length - 1];
   const cornerContainer = lastDayCell?.querySelector('.fc-scrollgrid-sync-inner') || lastDayCell;
-  if (cornerContainer && button.parentElement !== cornerContainer) {
-    cornerContainer.append(button);
+  if (cornerContainer && expandCalendarButton.parentElement !== cornerContainer) {
+    cornerContainer.append(expandCalendarButton);
   }
 }
 
@@ -290,10 +296,10 @@ function mountCompactExpandButton() {
 function applyCompactModeClasses() {
   document.body.classList.toggle('compact-mode', state.isCompactMode);
   document.querySelector('#calendar').classList.toggle('vibey-compact', state.isCompactMode);
-  document.querySelector('#compact-prev-week').hidden = !state.isCompactMode;
-  document.querySelector('#compact-next-week').hidden = !state.isCompactMode;
-  document.querySelector('#expand-calendar').hidden = !state.isCompactMode;
-  document.querySelector('#collapse-calendar').hidden = state.isCompactMode || isAdminCalendar;
+  compactPrevWeekButton.hidden = !state.isCompactMode;
+  compactNextWeekButton.hidden = !state.isCompactMode;
+  expandCalendarButton.hidden = !state.isCompactMode;
+  collapseCalendarButton.hidden = state.isCompactMode || isAdminCalendar;
 }
 
 /**
@@ -303,7 +309,12 @@ function applyCompactModeClasses() {
  */
 function shiftCompactCalendar(dayOffset) {
   if (!state.isCompactMode || !state.calendar) return;
+  // Возвращаем кнопку раскрытия в контейнер до смены недели, чтобы Preact не удалил её вместе со старой ячейкой шапки.
+  if (expandCalendarButton && calendarStage && expandCalendarButton.parentElement !== calendarStage) {
+    calendarStage.append(expandCalendarButton);
+  }
   state.calendar.incrementDate({ days: dayOffset });
+  mountCompactExpandButton();
 }
 
 /**
