@@ -1,5 +1,5 @@
 // src/bot/client.js — подключение к CyTube через socket.io-client, вход в комнату, переподключение и фильтр PM.
-// Общается с внешним сокетом CyTube, обновляет registry и вызывает коллбэки фасада bot/.
+// Общается с внешним сокетом CyTube, обновляет registry (включая копию плейлиста) и вызывает коллбэки фасада bot/.
 // Не знает о БД и планировщике; принимает только авторизационные PM по шаблону AUTH_PM_PATTERN.
 
 import { io } from 'socket.io-client';
@@ -17,6 +17,8 @@ const RECONNECT_STEADY_DELAY_MS = 60_000;
 const SOCKET_CONNECT_TIMEOUT_MS = 15_000;
 // Таймаут полного входа в комнату (login + userlist + permissions) после connect в миллисекундах.
 const ROOM_JOIN_TIMEOUT_MS = 15_000;
+// Длительность по умолчанию для медиа без длительности (live-трансляции, seconds <= 0): 1 час в секундах.
+const DEFAULT_MEDIA_SECONDS = 3600;
 const HANDLED_CYTUBE_EVENTS = [
   'connect',
   'needPassword',
@@ -33,6 +35,13 @@ const HANDLED_CYTUBE_EVENTS = [
   'channelOpts',
   'setChannelOpts',
   'pm',
+  'playlist',
+  'queue',
+  'delete',
+  'moveVideo',
+  'setTemp',
+  'setCurrent',
+  'changeMedia',
 ];
 const LOGGED_CYTUBE_OUTGOING_EVENTS = [
   'joinChannel',
@@ -55,10 +64,27 @@ const LOGGED_CYTUBE_OUTGOING_EVENTS = [
  */
 
 /**
+ * @typedef {Object} MediaChange
+ * @property {string} title Название медиа из changeMedia.
+ * @property {string} type Тип медиа CyTube (yt, vi, fi и т. п.).
+ * @property {string} id Идентификатор медиа CyTube.
+ * @property {number} seconds Длительность в секундах (3600, если CyTube прислал <= 0).
+ * @property {number | null} uid uid текущего элемента локальной копии плейлиста или null.
+ * @property {string} queueby Ник добавившего элемент из локальной копии плейлиста или ''.
+ */
+
+/**
+ * @typedef {Object} ClientCallbacks
+ * @property {(from: string, text: string) => void} onPm Получен авторизационный PM.
+ * @property {() => void} onStateChange Изменилось состояние подключения или реестра.
+ * @property {(media: MediaChange) => void} onMedia В комнате началось новое медиа (changeMedia).
+ */
+
+/**
  * @typedef {Object} ClientSession
  * @property {object} config Конфигурация подключения CyTube.
  * @property {object} registry Реестр пользователей и прав комнаты.
- * @property {{onPm: (from: string, text: string) => void, onStateChange: () => void}} callbacks Коллбэки фасада бота.
+ * @property {ClientCallbacks} callbacks Коллбэки фасада бота.
  * @property {string} botNameLower Имя учётной записи бота в нижнем регистре.
  * @property {ClientState} state Текущее состояние подключения и таймеров.
  */
@@ -68,7 +94,7 @@ const LOGGED_CYTUBE_OUTGOING_EVENTS = [
  * Создаёт клиент подключения к комнате CyTube с ограниченным числом попыток повторного входа.
  * @param {object} config Конфигурация CyTube и лимита попыток переподключения.
  * @param {object} registry Реестр состояния комнаты CyTube.
- * @param {{onPm: (from: string, text: string) => void, onStateChange: () => void}} callbacks Коллбэки событий бота.
+ * @param {ClientCallbacks} callbacks Коллбэки событий бота.
  * @returns {object} Публичный интерфейс клиента CyTube.
  */
 function createClient(config, registry, callbacks) {
@@ -245,6 +271,7 @@ function attachHandlers(session, socket) {
   log.trace({}, 'Регистрация обработчиков CyTube-сокета');
   attachLifecycleHandlers(session, socket);
   attachRegistryHandlers(session, socket);
+  attachPlaylistHandlers(session, socket);
   attachPmHandler(session, socket);
   attachTraceHandlers(socket);
 }
@@ -634,6 +661,74 @@ function attachRegistryHandlers(session, socket) {
     log.trace({ raw: options }, 'CyTube → setChannelOpts');
     registry.applyChannelOptions(options);
   });
+}
+
+/**
+ * Синхронизирует локальную копию плейлиста по событиям CyTube и сообщает о смене медиа.
+ * Очистка копии при разрыве выполняется через registry.reset() в failConnectionAttempt/disconnectClient.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} socket Экземпляр сокета Socket.IO.
+ * @returns {void} Ничего не возвращает.
+ */
+function attachPlaylistHandlers(session, socket) {
+  const { playlist } = session.registry;
+  onCyTubeEvent(session, socket, 'playlist', (items) => playlist.applyPlaylist(items));
+  onCyTubeEvent(session, socket, 'queue', (data) => playlist.applyQueue(data));
+  onCyTubeEvent(session, socket, 'delete', (data) => playlist.applyDelete(data));
+  onCyTubeEvent(session, socket, 'moveVideo', (data) => playlist.applyMoveVideo(data));
+  onCyTubeEvent(session, socket, 'setTemp', (data) => playlist.applySetTemp(data));
+  onCyTubeEvent(session, socket, 'setCurrent', (uid) => playlist.applySetCurrent(uid));
+  onCyTubeEvent(session, socket, 'changeMedia', (data) => handleChangeMedia(session, data));
+}
+
+/**
+ * Собирает описание нового медиа и передаёт его в коллбэк onMedia.
+ * @param {ClientSession} session Сессия клиента CyTube.
+ * @param {object} data Payload события changeMedia.
+ * @returns {void} Ничего не возвращает.
+ */
+function handleChangeMedia(session, data) {
+  if (!data?.type || !data?.id) {
+    log.warn({}, 'Пропущено событие changeMedia без type/id');
+    return;
+  }
+  const media = buildMediaChange(data, session.registry.directory);
+  log.info({ type: media.type, id: media.id, uid: media.uid, seconds: media.seconds }, 'В комнате сменилось медиа');
+  session.callbacks.onMedia(media);
+}
+
+/**
+ * Формирует MediaChange из changeMedia и текущего элемента локальной копии плейлиста.
+ * CyTube шлёт setCurrent перед changeMedia, поэтому currentUid обычно уже актуален;
+ * если текущий элемент не совпадает по type/id, ищем элемент с тем же медиа в очереди.
+ * @param {object} data Payload события changeMedia.
+ * @param {object} directory Справочник реестра с методами чтения плейлиста.
+ * @returns {MediaChange} Описание нового медиа.
+ */
+function buildMediaChange(data, directory) {
+  const playlistItem = findPlaylistItemForMedia(data, directory);
+  const seconds = Number(data.seconds);
+  return {
+    title: typeof data.title === 'string' ? data.title : '',
+    type: String(data.type),
+    id: String(data.id),
+    seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_MEDIA_SECONDS,
+    uid: playlistItem?.uid ?? null,
+    queueby: playlistItem?.queueby || '',
+  };
+}
+
+/**
+ * Находит элемент плейлиста, соответствующий медиа из changeMedia.
+ * @param {object} data Payload события changeMedia.
+ * @param {object} directory Справочник реестра с методами чтения плейлиста.
+ * @returns {object | null} Элемент плейлиста или null, если копия пуста или медиа в ней нет.
+ */
+function findPlaylistItemForMedia(data, directory) {
+  const isSameMedia = (item) => item?.media?.type === data.type && String(item?.media?.id) === String(data.id);
+  const currentItem = directory.getCurrentItem();
+  if (isSameMedia(currentItem)) return currentItem;
+  return directory.getPlaylist().items.find(isSameMedia) || null;
 }
 
 /**

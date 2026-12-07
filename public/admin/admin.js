@@ -1,13 +1,14 @@
-// public/admin/admin.js — отображение состояния сервисов и административные действия.
-// Общается с Basic-защищённым admin API; значения сервера выводит через textContent.
+// public/admin/admin.js — отображение состояния сервисов, настроек исключений и административные действия.
+// Общается с Basic-защищённым admin API; значения сервера выводит через textContent и свойства полей.
 
 // Интервал обновления статуса и событий — 15 секунд для умеренной нагрузки на административную страницу.
 const ADMIN_REFRESH_INTERVAL_MS = 15_000;
 const adminApiBase = '/admin/api';
 let currentEvents = [];
+let isWatchedExclusionsDirty = false;
 
 /**
- * Настраивает вкладки и кнопки, затем загружает состояние админки.
+ * Настраивает вкладки, кнопки и форму настроек, затем загружает состояние админки.
  * @returns {void} Запускает начальное обновление и последующие refresh.
  */
 function initializeAdminPage() {
@@ -15,10 +16,12 @@ function initializeAdminPage() {
   for (const button of document.querySelectorAll('[data-tab]')) {
     button.addEventListener('click', () => showAdminTab(button.dataset.tab));
   }
-  document.querySelector('#refresh-admin').addEventListener('click', () => void refreshAdminPage());
+  document.querySelector('#refresh-admin').addEventListener('click', () => void refreshAdminPage(true));
   document.querySelector('#reconnect-bot').addEventListener('click', () => void reconnectBot());
   document.querySelector('#event-status-filter').addEventListener('change', renderAdminEvents);
-  void refreshAdminPage();
+  document.querySelector('#watched-exclusions-input').addEventListener('input', handleWatchedExclusionsInput);
+  document.querySelector('#save-watched-exclusions').addEventListener('click', () => void saveWatchedExclusions());
+  void refreshAdminPage(true);
   window.setInterval(() => void refreshAdminPage(), ADMIN_REFRESH_INTERVAL_MS);
 }
 
@@ -37,18 +40,21 @@ function showAdminTab(tabName) {
 }
 
 /**
- * Загружает состояние системы и список событий через защищённый API.
+ * Загружает состояние системы, список событий и URL-исключения через защищённый API.
+ * @param {boolean} [forceReloadSettings=false] Принудительно перезаписывает поле исключений при ручном обновлении.
  * @returns {Promise<void>} Завершается после обновления всех разделов.
  */
-async function refreshAdminPage() {
+async function refreshAdminPage(forceReloadSettings = false) {
   try {
-    const [status, events] = await Promise.all([
+    const [status, events, exclusions] = await Promise.all([
       fetchAdminApi('/status'),
       fetchAdminApi('/events'),
+      fetchAdminApi('/settings/watched-exclusions'),
     ]);
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
     renderAdminEvents();
+    renderWatchedExclusions(exclusions?.urls, forceReloadSettings);
     document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
       .map((entry) => JSON.stringify(entry))
@@ -366,6 +372,84 @@ async function runEventAction(resource, body, method = 'POST') {
     error.textContent = actionError.message;
     error.hidden = false;
   }
+}
+
+/**
+ * Отмечает поле URL-исключений изменённым, чтобы фоновый refresh не затёр несохранённый ввод.
+ * @returns {void} Сбрасывает прошлый статус сохранения и ошибку.
+ */
+function handleWatchedExclusionsInput() {
+  isWatchedExclusionsDirty = true;
+  document.querySelector('#watched-exclusions-status').textContent = '';
+  document.querySelector('#watched-exclusions-error').hidden = true;
+}
+
+/**
+ * Заполняет textarea текущим списком URL-исключений, если администратор сейчас не редактирует поле.
+ * @param {Array<string> | undefined} urls Массив URL-исключений с сервера.
+ * @param {boolean} [forceOverwrite=false] Перезаписывает поле даже при несохранённых правках.
+ * @returns {void} Обновляет значение поля через разделитель «, ».
+ */
+function renderWatchedExclusions(urls, forceOverwrite = false) {
+  const input = document.querySelector('#watched-exclusions-input');
+  if (!forceOverwrite && (isWatchedExclusionsDirty || document.activeElement === input)) {
+    return;
+  }
+  input.value = formatWatchedExclusions(urls);
+  isWatchedExclusionsDirty = false;
+}
+
+// Конвейер сохранения исключений: parseWatchedExclusionsInput → PUT /settings/watched-exclusions → formatWatchedExclusions.
+/**
+ * Сохраняет список URL-исключений автозаписи просмотров через защищённый admin API.
+ * @returns {Promise<void>} Завершается после ответа сервера и обновления поля нормализованным списком.
+ */
+async function saveWatchedExclusions() {
+  const input = document.querySelector('#watched-exclusions-input');
+  const saveButton = document.querySelector('#save-watched-exclusions');
+  const statusElement = document.querySelector('#watched-exclusions-status');
+  const errorElement = document.querySelector('#watched-exclusions-error');
+  const urls = parseWatchedExclusionsInput(input.value);
+  saveButton.disabled = true;
+  statusElement.textContent = '';
+  errorElement.hidden = true;
+  try {
+    const result = await fetchAdminApi('/settings/watched-exclusions', {
+      method: 'PUT',
+      body: JSON.stringify({ urls }),
+    });
+    const savedUrls = Array.isArray(result.urls) ? result.urls : urls;
+    input.value = formatWatchedExclusions(savedUrls);
+    isWatchedExclusionsDirty = false;
+    statusElement.textContent = `Сохранено (${savedUrls.length})`;
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
+/**
+ * Разбирает строку исключений по запятой, обрезает пробелы и отбрасывает пустые элементы.
+ * @param {string} rawValue Содержимое textarea.
+ * @returns {Array<string>} Очищенный список URL-исключений для отправки на сервер.
+ */
+function parseWatchedExclusionsInput(rawValue) {
+  return String(rawValue || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+/**
+ * Соединяет массив URL-исключений в строку для отображения в textarea.
+ * @param {Array<string> | undefined} urls Список URL-исключений с сервера.
+ * @returns {string} Строка значений, разделённых запятой с пробелом.
+ */
+function formatWatchedExclusions(urls) {
+  if (!Array.isArray(urls)) return '';
+  return urls.join(', ');
 }
 
 /**

@@ -1,7 +1,9 @@
-// src/bot/registry.js — реестр пользователей, рангов, permissions и блокировки плейлиста
+// src/bot/registry.js — реестр пользователей, рангов, permissions, блокировки и локальной копии плейлиста
 // Имена хранятся в нижнем регистре; fresh = вошёл && userlist && permissions.
+// Копия плейлиста (bot/playlist-state.js) очищается вместе с реестром при любом разрыве соединения.
 
 import { createLogger } from '../logger.js';
+import { createPlaylistState } from './playlist-state.js';
 
 const log = createLogger('bot/registry');
 
@@ -9,6 +11,7 @@ const log = createLogger('bot/registry');
 function createRegistry(selfUsername) {
   const selfNameLower = (selfUsername || '').toLowerCase();
   const state = makeEmptyState();
+  const playlistState = createPlaylistState();
   const isFresh = () => state.loggedIn && state.hasUserlist && state.hasPermissions;
 
   log.info({ username: selfNameLower }, 'Реестр комнаты создан');
@@ -35,11 +38,13 @@ function createRegistry(selfUsername) {
       log.info({ playlistLocked: state.playlistLocked }, 'Изменена блокировка плейлиста');
     },
     applyChannelOptions: (options) => applyChannelOptions(state, options),
+    playlist: playlistState,
     reset: () => {
       log.warn({ previousUserCount: state.users.size }, 'Сброс реестра комнаты');
       resetState(state);
+      playlistState.reset();
     },
-    directory: buildDirectory(state, selfNameLower, isFresh),
+    directory: buildDirectory(state, selfNameLower, isFresh, playlistState),
   };
 }
 
@@ -115,8 +120,11 @@ function resetState(state) {
   state.hasPermissions = false;
 }
 
-function buildDirectory(state, selfNameLower, isFresh) {
+function buildDirectory(state, selfNameLower, isFresh, playlistState) {
   return {
+    getPlaylist: () => playlistState.getPlaylist(),
+    getCurrentItem: () => playlistState.getCurrentItem(),
+    getItemByUid: (uid) => playlistState.getItemByUid(uid),
     getUser: (name) => (name ? state.users.get(String(name).toLowerCase()) || null : null),
     getPermissions: () => ({ ...state.permissions }),
     isLocked: () => state.playlistLocked,

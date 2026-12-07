@@ -1,10 +1,19 @@
-// src/scheduler/events.js — валидация и изменения медиа-событий и событий-команд календаря.
+// src/scheduler/events.js — валидация и изменения медиа-событий, событий-команд и записей просмотра (watched).
 // События-команды передают текст целевому медиаботу в PM как есть, без модификации текста запроса.
+// Записи watched создаются только из changeMedia бота: их нельзя менять/отменять, удаление — как у прошедших событий.
 
 import { parseMediaLink } from './media-link.js';
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/events');
+// Максимум URL-исключений автозаписи просмотров: защита от раздувания JSONB и O(n) проверки на каждом changeMedia.
+const MAX_WATCHED_EXCLUSIONS = 500;
+// Максимальная длина одного URL-исключения в символах, как у media_url событий.
+const MAX_EXCLUSION_LENGTH = 2000;
+// Полная ссылка Кинопоиска в title: хранится целиком в kpid.
+const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
+// Ник после " by " в самом конце title (символы ника CyTube: буквы, цифры, _ и -).
+const TITLE_AUTHOR_PATTERN = / by ([\w-]{1,20})\s*$/;
 
 function createEvents({ db, can, config, now = () => new Date() }) {
   log.trace({ maxUpcomingPerUser: config.maxUpcomingPerUser, maxFutureDays: config.maxFutureDays }, 'Модуль событий создан');
@@ -13,6 +22,9 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     update: (actor, input) => updateEvent(db, can, config, now, actor, input),
     cancel: (actor, input) => cancelEvent(db, can, actor, input),
     deletePast: (actor, input) => deletePastEvent(db, can, actor, input),
+    recordWatched: (media) => recordWatchedMedia(db, now, media),
+    getWatchedExclusions: () => db.getWatchedExclusions(),
+    saveWatchedExclusions: (urls) => saveWatchedExclusions(db, urls),
     list: () => db.listCalendarEvents(),
     listAdmin: () => db.listAdminEvents(),
   };
@@ -98,9 +110,161 @@ async function findEditableEvent(db, input) {
   if (!input?.id || !Number.isInteger(input.version)) throw fail('invalid', 'Нужны id и version события', { fields: { id: input?.id, version: input?.version }, rule: 'id обязателен, version должен быть целым числом' });
   const event = await db.findEvent(input.id);
   if (!event) throw fail('not_found', 'Событие не найдено', { eventId: input.id });
+  if (event.status === 'watched') throw fail('locked', 'Запись о просмотре нельзя изменить или отменить', { eventId: event.id, receivedStatus: event.status });
   if (event.status !== 'scheduled') throw fail('locked', 'Можно менять только запланированное событие', { eventId: event.id, receivedStatus: event.status, rule: 'status должен быть scheduled' });
   log.trace({ eventId: event.id, status: event.status, version: event.version, raw: event }, 'Найдено редактируемое событие');
   return event;
+}
+
+// Конвейер записи просмотра: buildMediaUrl → isUrlExcluded → findUnfinishedWatchedEvent (дубль) →
+// parseWatchedTitle → buildWatchedEvent → db.insertEvent (БД + RAM).
+/**
+ * Создаёт запись просмотра (status = 'watched') для нового медиа комнаты.
+ * @param {object} db RAM-состояние планировщика с write-through в PostgreSQL.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {{title: string, type: string, id: string, seconds: number, uid: number | null, queueby: string}} media Описание медиа из changeMedia.
+ * @returns {Promise<object | null>} Сохранённая запись либо null, если медиа исключено или уже записано.
+ * @throws {Error} Передаёт ошибку INSERT или неинициализированного RAM-состояния.
+ */
+async function recordWatchedMedia(db, now, media) {
+  if (!media?.type || !media?.id) {
+    log.warn({}, 'Запись просмотра пропущена: нет type/id медиа');
+    return null;
+  }
+  const mediaUrl = buildMediaUrl(media.type, media.id);
+  if (isUrlExcluded(mediaUrl, db.getWatchedExclusions())) {
+    log.info({ mediaUrl }, 'Запись просмотра пропущена: URL в списке исключений');
+    return null;
+  }
+  // При каждом (пере)входе в комнату CyTube повторно шлёт changeMedia для текущего медиа.
+  // Без этой проверки каждый reconnect создавал бы дубль записи просмотра.
+  const duplicate = db.findUnfinishedWatchedEvent(media.type, media.id);
+  if (duplicate) {
+    log.debug({ eventId: duplicate.id, mediaUrl }, 'Запись просмотра пропущена: медиа уже записано и ещё идёт');
+    return null;
+  }
+  const titleInfo = parseWatchedTitle(media.title, media.queueby);
+  const event = buildWatchedEvent(media, mediaUrl, titleInfo, now());
+  const saved = await db.insertEvent(event);
+  log.info({ eventId: saved.id, mediaUrl, createdBy: saved.created_by, kpid: saved.kpid }, 'Записан просмотр медиа');
+  return saved;
+}
+
+// Обратное преобразование type/id CyTube в URL. Для типов, где CyTube хранит в id сам URL
+// (fi, cm, hl, rt и т. п.), берём id как есть. Неизвестный тип даёт "type:id": media_url NOT NULL,
+// а без значения запись упала бы на CHECK, и просмотр потерялся бы.
+/**
+ * Восстанавливает URL медиа по type/id CyTube.
+ * @param {string} type Тип медиа CyTube.
+ * @param {string} id Идентификатор медиа CyTube.
+ * @returns {string} URL медиа или "type:id" для неизвестных типов.
+ */
+function buildMediaUrl(type, id) {
+  const urlBuilders = {
+    yt: () => `https://www.youtube.com/watch?v=${id}`,
+    yp: () => `https://www.youtube.com/playlist?list=${id}`,
+    vi: () => `https://vimeo.com/${id}`,
+    dm: () => `https://www.dailymotion.com/video/${id}`,
+    tw: () => `https://www.twitch.tv/${id}`,
+    tv: () => `https://www.twitch.tv/videos/${id.replace(/^v/, '')}`,
+    tc: () => `https://clips.twitch.tv/${id}`,
+    gd: () => `https://docs.google.com/file/d/${id}`,
+    sb: () => `https://streamable.com/${id}`,
+    im: () => `https://imgur.com/a/${id}`,
+  };
+  if (urlBuilders[type]) return urlBuilders[type]();
+  if (/^https?:\/\//i.test(id)) return id;
+  return `${type}:${id}`;
+}
+
+/**
+ * Проверяет, совпадает ли URL с элементом списка исключений или содержит его.
+ * @param {string} mediaUrl URL медиа.
+ * @param {Array<string>} exclusions Список URL-исключений.
+ * @returns {boolean} true, если запись просмотра делать не нужно.
+ */
+function isUrlExcluded(mediaUrl, exclusions) {
+  return exclusions.some((exclusion) => exclusion.length > 0 && mediaUrl.includes(exclusion));
+}
+
+/**
+ * Извлекает из title ссылку Кинопоиска и автора.
+ * Автор: 1) ник после " by " в конце title, 2) queueby из локального плейлиста, 3) ''.
+ * Ограничение: название, оканчивающееся на " by Слово" (например, "Stand by Me"), даст ник "Me".
+ * @param {string} title Название медиа из changeMedia.
+ * @param {string} queueby Ник добавившего элемент из локального плейлиста.
+ * @returns {{kpid: string | null, createdBy: string}} Полный URL Кинопоиска (или null) и автор.
+ */
+function parseWatchedTitle(title, queueby) {
+  const text = typeof title === 'string' ? title : '';
+  const kinopoiskMatch = text.match(KINOPOISK_URL_PATTERN);
+  const authorMatch = text.match(TITLE_AUTHOR_PATTERN);
+  return {
+    kpid: kinopoiskMatch ? kinopoiskMatch[0] : null,
+    createdBy: authorMatch?.[1] || queueby || '',
+  };
+}
+
+/**
+ * Формирует поля записи просмотра для insertEvent.
+ * @param {{title: string, type: string, id: string, seconds: number}} media Описание медиа.
+ * @param {string} mediaUrl Восстановленный URL медиа.
+ * @param {{kpid: string | null, createdBy: string}} titleInfo Результат разбора title.
+ * @param {Date} currentTime Текущее время (start_at).
+ * @returns {object} Поля события со status = 'watched'.
+ */
+function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime) {
+  const title = typeof media.title === 'string' && media.title.trim() ? media.title.trim() : mediaUrl;
+  return {
+    kind: 'media',
+    status: 'watched',
+    title,
+    mediaUrl,
+    mediaType: media.type,
+    mediaId: media.id,
+    commandId: null,
+    commandQuery: null,
+    startAt: currentTime,
+    endAt: new Date(currentTime.getTime() + media.seconds * 1000),
+    skipCurrent: false,
+    createdBy: titleInfo.createdBy,
+    kpid: titleInfo.kpid,
+  };
+}
+
+/**
+ * Проверяет и сохраняет список URL-исключений автозаписи просмотров.
+ * Строки обрезаются по краям, пустые и повторы удаляются.
+ * @param {object} db RAM-состояние планировщика с методом saveWatchedExclusions.
+ * @param {*} urls Список из запроса администратора.
+ * @returns {Promise<Array<string>>} Сохранённый нормализованный список.
+ * @throws {Error} Бросает fail('invalid', ...), если это не массив строк, элементов больше MAX_WATCHED_EXCLUSIONS или строка длиннее MAX_EXCLUSION_LENGTH.
+ */
+async function saveWatchedExclusions(db, urls) {
+  const normalizedUrls = validateExclusionList(urls);
+  const saved = await db.saveWatchedExclusions(normalizedUrls);
+  log.info({ count: saved.length }, 'Список URL-исключений просмотров сохранён');
+  return saved;
+}
+
+/**
+ * Нормализует список URL-исключений.
+ * @param {*} urls Список из запроса.
+ * @returns {Array<string>} Обрезанные непустые уникальные строки.
+ * @throws {Error} Бросает fail('invalid', ...) при неверном формате или превышении лимитов.
+ */
+function validateExclusionList(urls) {
+  if (!Array.isArray(urls) || urls.some((url) => typeof url !== 'string')) {
+    throw fail('invalid', 'Список исключений должен быть массивом строк', { field: 'urls' });
+  }
+  const normalizedUrls = [...new Set(urls.map((url) => url.trim()).filter((url) => url.length > 0))];
+  if (normalizedUrls.length > MAX_WATCHED_EXCLUSIONS) {
+    throw fail('invalid', `Не более ${MAX_WATCHED_EXCLUSIONS} исключений`, { field: 'urls', count: normalizedUrls.length });
+  }
+  if (normalizedUrls.some((url) => url.length > MAX_EXCLUSION_LENGTH)) {
+    throw fail('invalid', `Длина исключения не более ${MAX_EXCLUSION_LENGTH} символов`, { field: 'urls' });
+  }
+  return normalizedUrls;
 }
 
 /**

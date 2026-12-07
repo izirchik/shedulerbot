@@ -136,6 +136,11 @@ button:disabled {
   display: none;
 }
 
+.fc-event.fc-event--watched {
+  border-color: #26832e;
+  background-color: #26832e;
+}
+
 /* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет оставшееся место до 1px снизу без двойной прокрутки.
    !important нужен потому, что FullCalendar пишет inline height:100% на контейнер календаря. */
 body.embedded main {
@@ -318,10 +323,22 @@ dialog::backdrop {
   color: #ff8182;
 }
 
-#event-form label {
+/* Статус watched («Смотрели») в заголовке карточки: зелёный цвет записи просмотра. */
+#event-form-title .event-status-label--watched {
+  color: #26832e;
+}
+
+#event-form label,
+#event-form .event-kpid-field {
   display: grid;
   gap: 6px;
   font-weight: 600;
+}
+
+.event-kpid-link {
+  color: #0969da;
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 #event-form input:not([type="checkbox"]),

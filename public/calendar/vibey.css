@@ -319,6 +319,11 @@
   border-radius: 6px;
 }
 
+.vibey-demo.fc .fc-event.fc-event--watched {
+  border-color: #26832e;
+  background-color: #26832e;
+}
+
 /* В полном календаре короткие события не должны сжиматься ниже одной строки текста. */
 .vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event {
   min-height: 26px;
@@ -398,6 +403,18 @@
 :root.dark .form-warning,
 :root.dark .form-error {
   color: #ff8182;
+}
+
+:root.dark #event-form-title .event-status-label--watched {
+  color: #2ea043;
+}
+
+:root.dark .event-kpid-link {
+  color: #58a6ff;
+}
+
+:root.dark .event-kpid-link:hover {
+  color: #79c0ff;
 }
 
 /* Компактный режим календаря: сетка недели со штатными бордерами FullCalendar, чипсы событий и иконка раскрытия без рамки в правом верхнем углу. */

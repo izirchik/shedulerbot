@@ -16,6 +16,7 @@ function createAdminRouter({ config, bot, scheduler, db }) {
   const router = express.Router();
   attachStatusRoutes(router, bot, scheduler, db);
   attachEventRoutes(router, config, scheduler);
+  attachSettingsRoutes(router, config, scheduler);
   attachBotRoutes(router, config, bot);
   router.use(reportAdminError);
   return router;
@@ -139,6 +140,40 @@ function attachEventRoutes(router, config, scheduler) {
     async (request, response) => {
       const event = await scheduler.deletePast(ADMIN_ACTOR, { id: request.params.id });
       response.json({ event });
+    },
+  ));
+}
+
+/**
+ * Подключает чтение и сохранение списка URL-исключений автозаписи просмотров (таблица settings).
+ * @param {import('express').Router} router Маршрутизатор admin API.
+ * @param {object} config Настройки публичного origin.
+ * @param {object} scheduler Фасад планировщика с RAM-кешем исключений.
+ * @returns {void} Регистрирует GET и PUT маршруты.
+ */
+function attachSettingsRoutes(router, config, scheduler) {
+  router.get('/settings/watched-exclusions', asyncRoute(
+    /**
+     * Возвращает текущий список URL-исключений.
+     * @param {import('express').Request} request HTTP-запрос администратора.
+     * @param {import('express').Response} response HTTP-ответ со списком { urls }.
+     * @returns {void} Отправляет список из RAM без запроса к БД.
+     */
+    (_request, response) => {
+      response.json({ urls: scheduler.getWatchedExclusions() });
+    },
+  ));
+
+  router.put('/settings/watched-exclusions', requireAdminMutation(config), asyncRoute(
+    /**
+     * Сохраняет список URL-исключений; тело — { urls: string[] } или сам массив строк.
+     * @param {import('express').Request} request HTTP-запрос со списком URL.
+     * @param {import('express').Response} response HTTP-ответ с сохранённым списком { urls }.
+     * @returns {Promise<void>} Завершается после записи в settings.
+     */
+    async (request, response) => {
+      const urls = Array.isArray(request.body) ? request.body : request.body?.urls;
+      response.json({ urls: await scheduler.saveWatchedExclusions(urls) });
     },
   ));
 }

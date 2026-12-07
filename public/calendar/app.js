@@ -576,6 +576,7 @@ function applyCalendarChange(change) {
   if (state.selectedEvent?.id === event.id) {
     state.selectedEvent = event;
     renderEventFormTitle(event, true);
+    renderEventKpid(event);
     applyEventFormAccessState(event, false);
     if (!eventErrorPanel.hidden && event.error_message) {
       eventErrorPanelText.textContent = event.error_message;
@@ -594,6 +595,7 @@ function toCalendarEvent(event) {
     title: event.title,
     start: event.start_at,
     end: event.end_at,
+    classNames: [`fc-event--${event.status}`],
     backgroundColor: eventColor(event.status),
     borderColor: eventColor(event.status),
     editable: event.status === 'scheduled',
@@ -613,6 +615,7 @@ function eventColor(status) {
     processing: '#bf8700',
     command_sent: '#57606a',
     completed: '#1a7f37',
+    watched: '#26832e',
     failed: '#cf222e',
     missed: '#8250df',
   };
@@ -673,11 +676,50 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   document.querySelector('#event-start').value = toLocalInputValue(start);
   document.querySelector('#event-end').value = toLocalInputValue(end);
   document.querySelector('#event-kind').value = isEditing ? (event.kind || 'media') : 'command';
+  renderEventKpid(event);
   applyEventFormAccessState(event, readOnly);
   updateSkipWarning();
   updateEventKindFields();
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
+}
+
+/**
+ * Показывает или скрывает кликабельную ссылку kpid в карточке события.
+ * @param {object | null} event Выбранное событие или null при создании.
+ * @returns {void} Обновляет href, textContent и видимость блока ссылки.
+ */
+function renderEventKpid(event) {
+  const kpidField = document.querySelector('#event-kpid-field');
+  const kpidLink = document.querySelector('#event-kpid-link');
+  const safeUrl = parseSafeHttpUrl(event?.kpid);
+  if (!safeUrl) {
+    kpidLink.removeAttribute('href');
+    kpidLink.textContent = '';
+    kpidField.hidden = true;
+    return;
+  }
+  kpidLink.href = safeUrl;
+  kpidLink.target = '_blank';
+  kpidLink.rel = 'noopener noreferrer';
+  kpidLink.textContent = String(event.kpid).trim();
+  kpidField.hidden = false;
+}
+
+/**
+ * Проверяет, что строка является абсолютной ссылкой со схемой http: или https:.
+ * @param {*} rawUrl Проверяемое значение поля kpid.
+ * @returns {string | null} Безопасный URL для атрибута href либо null.
+ */
+function parseSafeHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsedUrl = new URL(rawUrl.trim());
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') return null;
+    return parsedUrl.href;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -704,7 +746,7 @@ function applyEventFormAccessState(event, forceReadOnly = false) {
 }
 
 /**
- * Показывает заголовок формы с русским названием статуса; для failed выделяет его красным.
+ * Показывает заголовок формы с русским названием статуса; выделяет цветом failed и watched.
  * @param {object | null} event Выбранное событие или null при создании.
  * @param {boolean} isEditing Признак открытия существующего события.
  * @returns {void} Ничего не возвращает.
@@ -718,8 +760,10 @@ function renderEventFormTitle(event, isEditing) {
   }
   const statusLabels = {
     scheduled: 'Запланировано',
+    processing: 'Выполняется',
     command_sent: 'Команда отправлена',
     completed: 'Выполнено',
+    watched: 'Смотрели',
     failed: 'Ошибка выполнения',
     missed: 'Пропущено',
   };
@@ -728,6 +772,8 @@ function renderEventFormTitle(event, isEditing) {
   statusLabel.textContent = statusLabels[event.status] || event.status;
   if (event.status === 'failed') {
     statusLabel.className = 'event-status-label--error';
+  } else if (event.status === 'watched') {
+    statusLabel.className = 'event-status-label--watched';
   }
   title.append(statusLabel);
 }
@@ -742,20 +788,15 @@ function updateEventAction(event, isReadOnly) {
   const eventAction = document.querySelector('#event-action');
   const errorAction = document.querySelector('#event-error-action');
   const errorActionLabel = document.querySelector('#event-error-action-label');
-  const isRoomAdmin = !isAdminCalendar && Boolean(state.actor?.canDeleteNonScheduledEvents);
-  const hasAdminAction = isAdminCalendar ? Boolean(state.actor?.isAdmin) : isRoomAdmin;
+  const hasDeletePermission = hasPlaylistDeletePermission();
   const canCancelScheduledEvent = Boolean(
     event
     && event.status === 'scheduled'
-    && hasAdminAction
+    && hasDeletePermission
     && !isReadOnly,
   );
-  const canDeleteNonScheduledEvent = Boolean(
-    event
-    && event.status !== 'scheduled'
-    && hasAdminAction,
-  );
-  eventAction.hidden = !canCancelScheduledEvent && !canDeleteNonScheduledEvent;
+  const canDeletePast = canDeleteNonScheduledEvent(event);
+  eventAction.hidden = !canCancelScheduledEvent && !canDeletePast;
   eventAction.textContent = event?.status === 'scheduled' ? 'Отменить событие' : 'Удалить событие';
   const isCommandSentLog = event?.status === 'command_sent' && Boolean(event.error_message);
   const isFailedError = event?.status === 'failed' && Boolean(event.error_message);
@@ -1074,13 +1115,13 @@ async function performSelectedEventAction() {
 }
 
 /**
- * Удаляет выбранное несcheduled событие после серверной проверки администратора.
+ * Удаляет выбранное несcheduled событие (включая watched) для админа или обладателя playlistdelete.
  * @returns {Promise<void>} Завершается после hard delete и синхронизации календаря.
  */
 async function deleteSelectedEvent() {
   const event = state.selectedEvent;
   if (!canDeleteNonScheduledEvent(event)) {
-    showEventError('Удаление доступно администраторам для событий, которые не запланированы.');
+    showEventError('Удаление доступно только администратору или пользователю с правом playlistdelete.');
     return;
   }
   let warning = '';
@@ -1102,16 +1143,25 @@ async function deleteSelectedEvent() {
 }
 
 /**
- * Проверяет клиентскую видимость hard delete; сервер повторно проверяет права и статус.
+ * Проверяет клиентскую видимость hard delete для событий вне scheduled (включая watched); сервер повторно проверяет права.
  * @param {object | null} event Выбранное событие календаря.
- * @returns {boolean} True, если подтверждённый администратор видит несcheduled событие.
+ * @returns {boolean} True, если админ или пользователь с правом playlistdelete открыл несcheduled событие.
  */
 function canDeleteNonScheduledEvent(event) {
   return Boolean(
     event
-    && (isAdminCalendar ? state.actor?.isAdmin : state.actor?.canDeleteNonScheduledEvents)
-    && event.status !== 'scheduled',
+    && event.status !== 'scheduled'
+    && hasPlaylistDeletePermission(),
   );
+}
+
+/**
+ * Определяет наличие роли администратора или права комнаты playlistdelete у текущего пользователя.
+ * @returns {boolean} True для HTTP Basic администратора либо подтверждённого участника с правом playlistdelete.
+ */
+function hasPlaylistDeletePermission() {
+  if (isAdminCalendar) return Boolean(state.actor?.isAdmin);
+  return Boolean(state.actor?.isAdmin || state.actor?.canDeleteNonScheduledEvents);
 }
 
 /**

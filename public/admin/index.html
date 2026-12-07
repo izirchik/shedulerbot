@@ -25,6 +25,7 @@
       <button type="button" data-tab="events" aria-selected="false">События</button>
       <button type="button" data-tab="logs" aria-selected="false">Логи</button>
       <button type="button" data-tab="calendar" aria-selected="false">Календарь</button>
+      <button type="button" data-tab="settings" aria-selected="false">Настройки</button>
     </nav>
 
     <section id="tab-status" class="tab-panel">
@@ -61,6 +62,7 @@
             <option>processing</option>
             <option>command_sent</option>
             <option>completed</option>
+            <option>watched</option>
             <option>failed</option>
             <option>missed</option>
             <option>cancelled</option>
@@ -84,6 +86,25 @@
     <section id="tab-calendar" class="tab-panel calendar-panel" hidden>
       <h2>Редактируемый календарь администратора</h2>
       <iframe id="admin-calendar-frame" title="Администраторский календарь"></iframe>
+    </section>
+
+    <section id="tab-settings" class="tab-panel" hidden>
+      <h2>Настройки</h2>
+      <div class="settings-block">
+        <h3>Исключения</h3>
+        <p class="settings-hint">Список URL-исключений для записи событий воспроизведения (через запятую).</p>
+        <label for="watched-exclusions-input">URL-исключения</label>
+        <textarea
+          id="watched-exclusions-input"
+          rows="5"
+          placeholder="https://example.com/intro.mp4, https://www.youtube.com/watch?v=..."
+        ></textarea>
+        <div class="settings-actions">
+          <button id="save-watched-exclusions" type="button">Сохранить</button>
+          <span id="watched-exclusions-status" class="settings-status" role="status"></span>
+        </div>
+        <p id="watched-exclusions-error" class="error" role="alert" hidden></p>
+      </div>
     </section>
   </main>
   <script src="/admin-assets/admin.js"></script>

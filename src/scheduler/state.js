@@ -33,6 +33,7 @@ function getCurrentTime() {
 function createSchedulerState({ db, now = getCurrentTime }) {
   const events = new Map();
   const scheduledEvents = [];
+  const settings = { watchedUrlExclusions: [] };
   let isInitialized = false;
 
   /**
@@ -44,6 +45,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
   }
 
   return { ...createDeleteEventApi(db, events, scheduledEvents, () => isInitialized),
+    ...createWatchedApi(db, events, settings, now, () => isInitialized),
     /**
      * Загружает начальное расписание и восстанавливает прерванные попытки.
      * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
@@ -51,7 +53,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
      */
     initialize: () => {
       if (isInitialized) return Promise.resolve();
-      return initializeState(db, events, scheduledEvents, finishInitialization);
+      return initializeState(db, events, scheduledEvents, settings, finishInitialization);
     },
     /**
      * Возвращает признак завершённой загрузки RAM-состояния.
@@ -225,6 +227,73 @@ function createDeleteEventApi(db, events, scheduledEvents, isInitialized) {
 }
 
 /**
+ * Создаёт методы для записей просмотра (watched) и RAM-кеша URL-исключений.
+ * @param {object} db Интерфейс SQL-операций событий и настроек.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {{watchedUrlExclusions: Array<string>}} settings RAM-кеш настроек.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
+ * @returns {object} Методы findUnfinishedWatchedEvent, getWatchedExclusions, saveWatchedExclusions.
+ */
+function createWatchedApi(db, events, settings, now, isInitialized) {
+  return {
+    /**
+     * Ищет запись просмотра того же медиа, которая ещё не закончилась по end_at.
+     * @param {string} mediaType Тип медиа CyTube.
+     * @param {string} mediaId Идентификатор медиа CyTube.
+     * @returns {ScheduledEvent | null} Найденная запись или null.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    findUnfinishedWatchedEvent: (mediaType, mediaId) => {
+      assertInitialized(isInitialized());
+      return findUnfinishedWatchedEvent(events, mediaType, mediaId, now);
+    },
+    /**
+     * Возвращает копию списка URL-исключений из RAM.
+     * @returns {Array<string>} Список URL-исключений.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    getWatchedExclusions: () => {
+      assertInitialized(isInitialized());
+      return [...settings.watchedUrlExclusions];
+    },
+    /**
+     * Сохраняет список URL-исключений в БД и обновляет RAM после подтверждения.
+     * @param {Array<string>} urls Проверенный список URL.
+     * @returns {Promise<Array<string>>} Сохранённый список.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPSERT завершился ошибкой.
+     */
+    saveWatchedExclusions: async (urls) => {
+      assertInitialized(isInitialized());
+      const saved = await db.saveWatchedUrlExclusions(urls);
+      settings.watchedUrlExclusions = Array.isArray(saved) ? saved : [];
+      return [...settings.watchedUrlExclusions];
+    },
+  };
+}
+
+/**
+ * Ищет незавершённую (end_at в будущем) запись просмотра указанного медиа.
+ * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
+ * @param {string} mediaType Тип медиа CyTube.
+ * @param {string} mediaId Идентификатор медиа CyTube.
+ * @param {() => Date} now Источник текущего времени.
+ * @returns {ScheduledEvent | null} Найденная запись или null.
+ */
+function findUnfinishedWatchedEvent(events, mediaType, mediaId, now) {
+  const currentTime = now().getTime();
+  for (const event of events.values()) {
+    if (event.status === 'watched'
+      && event.media_type === mediaType
+      && event.media_id === mediaId
+      && new Date(event.end_at).getTime() > currentTime) {
+      return event;
+    }
+  }
+  return null;
+}
+
+/**
  * Удаляет scheduled-событие из БД и RAM только после подтверждения SQL.
  * @param {object} db Интерфейс SQL-операций событий.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
@@ -252,15 +321,17 @@ function assertInitialized(isInitialized) {
 }
 
 /**
- * Загружает рабочий календарь один раз и закрывает незавершённые попытки без повтора.
- * @param {object} db Интерфейс SQL-операций над событиями расписания.
+ * Загружает рабочий календарь и URL-исключения один раз и закрывает незавершённые попытки без повтора.
+ * @param {object} db Интерфейс SQL-операций над событиями расписания и настройками.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
  * @param {Array<ScheduledEvent>} scheduledEvents Очередь scheduled-событий в порядке запуска.
+ * @param {{watchedUrlExclusions: Array<string>}} settings RAM-кеш настроек.
  * @param {() => void} finishInitialization Функция фиксации готовности кеша.
  * @returns {Promise<void>} Завершается после загрузки и восстановления всех событий.
  * @throws {Error} Передаёт ошибку загрузки или записи статусов восстановления.
  */
-async function initializeState(db, events, scheduledEvents, finishInitialization) {
+async function initializeState(db, events, scheduledEvents, settings, finishInitialization) {
+  settings.watchedUrlExclusions = await db.loadWatchedUrlExclusions();
   const loadedEvents = await db.loadSchedulerEvents();
   for (const event of loadedEvents) {
     replaceEvent(events, scheduledEvents, event);
@@ -302,7 +373,7 @@ async function initializeState(db, events, scheduledEvents, finishInitialization
   }
 
   finishInitialization();
-  log.info({ eventCount: events.size }, 'RAM-состояние расписания загружено');
+  log.info({ eventCount: events.size, watchedExclusionCount: settings.watchedUrlExclusions.length }, 'RAM-состояние расписания загружено');
 }
 
 /**

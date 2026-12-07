@@ -1,4 +1,4 @@
-// src/db.js — Pool (pg), схема, leader-lock и SQL-доступ к данным.
+// src/db.js — Pool (pg), схема, leader-lock и SQL-доступ к данным (scheduled_events, settings).
 // Передаёт результативные операции scheduler state; не содержит бизнес-логики очереди.
 //
 // SSL: rejectUnauthorized = false для Supabase Session pooler.
@@ -51,6 +51,23 @@ CREATE INDEX IF NOT EXISTS idx_events_status_start
   ON scheduled_events (status, start_at);
 `;
 
+// Миграция существующих баз: CREATE TABLE IF NOT EXISTS не добавляет колонки в уже созданную таблицу.
+// Ограничения CHECK на status в схеме нет, поэтому статус 'watched' разрешён без изменения constraints.
+const MIGRATE_EVENTS_SQL = `
+ALTER TABLE scheduled_events ADD COLUMN IF NOT EXISTS kpid text;
+`;
+
+const CREATE_SETTINGS_SQL = `
+CREATE TABLE IF NOT EXISTS settings (
+  key         TEXT PRIMARY KEY,
+  value       JSONB NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
+// Ключ таблицы settings со списком URL-исключений для автозаписи просмотров (JSON-массив строк).
+const WATCHED_URL_EXCLUSIONS_KEY = 'watched_url_exclusions';
+
 /**
  * Создаёт пул PostgreSQL, проверяет схему и возвращает интерфейс доступа к данным.
  * @param {object} config Настройки подключения, включая databaseUrl.
@@ -65,6 +82,8 @@ async function createDb(config) {
   pool.databaseTelemetry = telemetry;
   await queryWithTrace(pool, CREATE_TABLE_SQL, [], 'create table', telemetry);
   await queryWithTrace(pool, CREATE_INDEX_SQL, [], 'create index', telemetry);
+  await queryWithTrace(pool, MIGRATE_EVENTS_SQL, [], 'migrate events table', telemetry);
+  await queryWithTrace(pool, CREATE_SETTINGS_SQL, [], 'create settings table', telemetry);
   log.info({}, 'Подключение установлено, схема проверена');
 
   return {
@@ -92,6 +111,7 @@ async function createDb(config) {
     getDatabaseStatus: () => getDatabaseStatus(telemetry),
     ...buildSchedulerQueries(pool, telemetry),
     ...buildAdminQueries(pool, telemetry),
+    ...buildSettingsQueries(pool),
   };
 }
 
@@ -487,16 +507,16 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
 }
 
 /**
- * Вставляет медиа-событие или событие-команду календаря в PostgreSQL.
+ * Вставляет медиа-событие, событие-команду или запись просмотра (watched) в PostgreSQL.
  * @param {Pool} pool Пул соединений PostgreSQL.
- * @param {object} event Проверенное событие для сохранения.
+ * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid по умолчанию null.
  * @returns {Promise<object>} Созданная запись.
  * @throws {Error} Если запрос вставки не выполнен.
  */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
-    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *;`;
+    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;`;
   const values = [
     event.kind || 'media',
     event.mediaUrl ?? null,
@@ -509,6 +529,8 @@ async function insertEvent(pool, event) {
     event.endAt,
     event.skipCurrent,
     event.createdBy,
+    event.status ?? 'scheduled',
+    event.kpid ?? null,
   ];
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }
@@ -572,6 +594,78 @@ async function deleteSchedulerEvent(pool, id, version) {
     WHERE id = $1 AND version = $2 AND status = 'scheduled'
     RETURNING *;`;
   return (await queryWithTrace(pool, sql, [id, version], 'delete scheduled event')).rows[0] || null;
+}
+
+/**
+ * Создаёт SQL-операции чтения и записи таблицы settings.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {object} Методы getSetting/saveSetting и обёртки для списка URL-исключений watched.
+ */
+function buildSettingsQueries(pool) {
+  return {
+    /**
+     * Читает значение настройки по ключу.
+     * @param {string} key Ключ настройки.
+     * @returns {Promise<* | null>} Разобранное JSONB-значение или null, если ключа нет.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    getSetting: (key) => getSetting(pool, key),
+    /**
+     * Сохраняет значение настройки (insert или update).
+     * @param {string} key Ключ настройки.
+     * @param {*} value Значение, сериализуемое в JSON.
+     * @returns {Promise<*>} Сохранённое значение из БД.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveSetting: (key, value) => saveSetting(pool, key, value),
+    /**
+     * Читает список URL-исключений автозаписи просмотров.
+     * @returns {Promise<Array<string>>} Массив строк; [] если настройки нет или она не массив.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadWatchedUrlExclusions: async () => {
+      const value = await getSetting(pool, WATCHED_URL_EXCLUSIONS_KEY);
+      return Array.isArray(value) ? value.filter((url) => typeof url === 'string') : [];
+    },
+    /**
+     * Сохраняет список URL-исключений автозаписи просмотров.
+     * @param {Array<string>} urls Проверенный массив URL.
+     * @returns {Promise<Array<string>>} Сохранённый массив.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveWatchedUrlExclusions: (urls) => saveSetting(pool, WATCHED_URL_EXCLUSIONS_KEY, urls),
+  };
+}
+
+/**
+ * Читает JSONB-значение настройки.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} key Ключ настройки.
+ * @returns {Promise<* | null>} Значение или null, если ключ отсутствует.
+ * @throws {Error} Если SELECT завершился ошибкой.
+ */
+async function getSetting(pool, key) {
+  const sql = 'SELECT value FROM settings WHERE key = $1;';
+  const result = await queryWithTrace(pool, sql, [key], 'get setting');
+  return result.rows[0]?.value ?? null;
+}
+
+/**
+ * Сохраняет JSONB-значение настройки через UPSERT.
+ * Значение передаётся строкой JSON с приведением ::jsonb: без JSON.stringify драйвер pg
+ * сериализует JS-массив как PostgreSQL ARRAY ('{a,b}'), и запись в JSONB упадёт.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} key Ключ настройки.
+ * @param {*} value Значение, сериализуемое в JSON.
+ * @returns {Promise<*>} Сохранённое значение из БД.
+ * @throws {Error} Если UPSERT завершился ошибкой.
+ */
+async function saveSetting(pool, key, value) {
+  const sql = `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+    RETURNING value;`;
+  const result = await queryWithTrace(pool, sql, [key, JSON.stringify(value)], 'save setting');
+  return result.rows[0].value;
 }
 
 /**

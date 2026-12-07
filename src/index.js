@@ -65,6 +65,7 @@ async function main() {
     },
   );
   scheduler.onChange(connector.broadcastChange);
+  bot.onMedia((media) => recordWatchedMedia(scheduler, media));
   await bot.start();
   scheduler.start();
   log.info({ port: config.port }, 'Приложение запущено');
@@ -82,6 +83,21 @@ function handleBotPm(auth, connector, from, text) {
   log.trace({ from, raw: { from, text } }, 'Получено PM-сообщение для проверки личности');
   const result = auth.handleProof(text, from);
   connector.notifyProof(result);
+}
+
+/**
+ * Записывает просмотр нового медиа комнаты; рассылка в браузеры идёт через scheduler.onChange → connector.
+ * Ошибка только логируется: сбой записи просмотра не должен ронять обработчик сокета CyTube.
+ * @param {object} scheduler Фасад планировщика.
+ * @param {{title: string, type: string, id: string, seconds: number, uid: number | null, queueby: string}} media Описание медиа из changeMedia.
+ * @returns {Promise<void>} Завершается после попытки записи.
+ */
+async function recordWatchedMedia(scheduler, media) {
+  try {
+    await scheduler.recordWatched(media);
+  } catch (err) {
+    log.error({ err, mediaType: media?.type, mediaId: media?.id }, 'Не удалось записать просмотр медиа');
+  }
 }
 
 /**

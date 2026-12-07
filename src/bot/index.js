@@ -1,5 +1,5 @@
 // src/bot/index.js — фасад модуля bot/
-// Ничего не знает об остальных модулях системы; общается через коллбэки onPm и onState.
+// Ничего не знает об остальных модулях системы; общается через коллбэки onPm, onState и onMedia.
 
 import { createRegistry } from './registry.js';
 import { createClient } from './client.js';
@@ -14,23 +14,28 @@ const log = createLogger('bot');
 function createBot(config) {
   log.info({ channel: config.cytubeChannel, username: config.cytubeUser }, 'Создание CyTube-бота');
   const registry = createRegistry(config.cytubeUser);
-  const pmListeners = [];
-  const stateListeners = [];
-  const callbacks = createBotCallbacks(registry, pmListeners, stateListeners);
+  const listeners = { pm: [], state: [], media: [] };
+  const callbacks = createBotCallbacks(registry, listeners);
   const client = createClient(config, registry, callbacks);
   const playlist = createPlaylist(client.getSocket, config.cytubeUser);
   const chat = createChat(client.getSocket);
   const pmCommand = createPmCommand(client.getSocket, registry.directory, config.cytubeUser);
 
-  return buildBotApi(config, registry, client, playlist, chat, pmCommand, pmListeners, stateListeners);
+  return buildBotApi(config, registry, client, playlist, chat, pmCommand, listeners);
 }
 
-function createBotCallbacks(registry, pmListeners, stateListeners) {
+/**
+ * Создаёт коллбэки клиента, рассылающие события подписчикам фасада.
+ * @param {object} registry Реестр комнаты.
+ * @param {{pm: Array<Function>, state: Array<Function>, media: Array<Function>}} listeners Списки подписчиков.
+ * @returns {{onPm: Function, onStateChange: Function, onMedia: Function}} Коллбэки для bot/client.js.
+ */
+function createBotCallbacks(registry, listeners) {
   let lastOnline = null;
 
   function onPm(from, text) {
     log.trace({ from, raw: { from, text } }, 'PM передан подписчикам бота');
-    notifyAll(pmListeners, from, text);
+    notifyAll(listeners.pm, from, text);
   }
 
   function onStateChange() {
@@ -41,13 +46,17 @@ function createBotCallbacks(registry, pmListeners, stateListeners) {
     if (log.isLevelEnabled('trace')) {
       log.trace({ online, raw: registry.directory.snapshot() }, 'Снимок реестра при изменении состояния');
     }
-    notifyAll(stateListeners, online);
+    notifyAll(listeners.state, online);
   }
 
-  return { onPm, onStateChange };
+  function onMedia(media) {
+    notifyAll(listeners.media, media);
+  }
+
+  return { onPm, onStateChange, onMedia };
 }
 
-function buildBotApi(config, registry, client, playlist, chat, pmCommand, pmListeners, stateListeners) {
+function buildBotApi(config, registry, client, playlist, chat, pmCommand, listeners) {
   return {
     start: () => {
       log.info({ channel: config.cytubeChannel }, 'Запуск бота');
@@ -70,18 +79,52 @@ function buildBotApi(config, registry, client, playlist, chat, pmCommand, pmList
       playlistLocked: registry.directory.isLocked(),
     }),
     directory: registry.directory,
+    ...buildPlaylistAccess(registry),
     playlist,
     chat,
     sendPm: (to, msg) => client.sendPm(to, msg),
     sendCommandPm: (options) => pmCommand.sendAndWait(options),
+    ...buildSubscriptionApi(listeners),
+  };
+}
+
+/**
+ * Создаёт методы подписки на события фасада бота.
+ * @param {{pm: Array<Function>, state: Array<Function>, media: Array<Function>}} listeners Списки подписчиков.
+ * @returns {{onPm: Function, onState: Function, onMedia: Function}} Методы подписки; каждый возвращает число подписчиков.
+ */
+function buildSubscriptionApi(listeners) {
+  return {
     onPm: (listener) => {
       log.trace({}, 'Добавлен подписчик PM бота');
-      return pmListeners.push(listener);
+      return listeners.pm.push(listener);
     },
     onState: (listener) => {
       log.trace({}, 'Добавлен подписчик состояния бота');
-      return stateListeners.push(listener);
+      return listeners.state.push(listener);
     },
+    /**
+     * Регистрирует подписчика смены медиа в комнате (changeMedia).
+     * @param {(media: {title: string, type: string, id: string, seconds: number, uid: number | null, queueby: string}) => void} listener Подписчик.
+     * @returns {number} Число подписчиков после добавления.
+     */
+    onMedia: (listener) => {
+      log.trace({}, 'Добавлен подписчик смены медиа');
+      return listeners.media.push(listener);
+    },
+  };
+}
+
+/**
+ * Создаёт методы чтения локальной копии плейлиста комнаты для фасада бота.
+ * @param {object} registry Реестр комнаты с копией плейлиста.
+ * @returns {{getPlaylist: Function, getCurrentItem: Function, getItemByUid: Function}} Методы чтения (возвращают копии).
+ */
+function buildPlaylistAccess(registry) {
+  return {
+    getPlaylist: () => registry.directory.getPlaylist(),
+    getCurrentItem: () => registry.directory.getCurrentItem(),
+    getItemByUid: (uid) => registry.directory.getItemByUid(uid),
   };
 }
 

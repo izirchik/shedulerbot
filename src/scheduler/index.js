@@ -91,6 +91,19 @@ function createScheduler({
 
   const deletePast = createDeletePast(events, engine, notifyChange);
 
+  /**
+   * Записывает просмотр нового медиа комнаты и рассылает его как обычное изменение календаря.
+   * Таймер не перепланируется: статус watched не попадает в очередь движка.
+   * @param {{title: string, type: string, id: string, seconds: number, uid: number | null, queueby: string}} media Описание медиа из changeMedia.
+   * @returns {Promise<object | null>} Сохранённая запись или null, если медиа исключено или уже записано.
+   * @throws {Error} При ошибке БД или подписчика.
+   */
+  async function recordWatched(media) {
+    const event = await events.recordWatched(media);
+    if (!event) return null;
+    return notifySavedEvent(notifyChange, event);
+  }
+
   return {
     /**
      * Загружает начальное RAM-состояние из PostgreSQL.
@@ -122,6 +135,20 @@ function createScheduler({
     update,
     cancel,
     deletePast,
+    recordWatched,
+    /**
+     * Возвращает список URL-исключений автозаписи просмотров из RAM.
+     * @returns {Array<string>} Список URL.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    getWatchedExclusions: () => events.getWatchedExclusions(),
+    /**
+     * Проверяет и сохраняет список URL-исключений (БД, затем RAM).
+     * @param {*} urls Список URL из запроса администратора.
+     * @returns {Promise<Array<string>>} Сохранённый нормализованный список.
+     * @throws {Error} С кодом invalid при неверном формате, а также при ошибке БД.
+     */
+    saveWatchedExclusions: (urls) => events.saveWatchedExclusions(urls),
     ...adminApi,
     /**
      * Возвращает текущий календарь.
