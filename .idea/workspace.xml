@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="карта файлов проекта">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="стрелки малого календаря">
       <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/index.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/readme.md" beforeDir="false" afterPath="$PROJECT_DIR$/readme.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/bot/client.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/client.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/bot/playlist-state.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/bot/playlist-state.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/events.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/events.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -90,23 +84,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="36994000" />
-    </task>
-    <task id="LOCAL-00014" summary="компактный вид календаря">
-      <option name="closed" value="true" />
-      <created>1796212117422</created>
-      <option name="number" value="00014" />
-      <option name="presentableId" value="LOCAL-00014" />
-      <option name="project" value="LOCAL" />
-      <updated>1796212117422</updated>
-    </task>
-    <task id="LOCAL-00015" summary="компактный вид календаря">
-      <option name="closed" value="true" />
-      <created>1796212727349</created>
-      <option name="number" value="00015" />
-      <option name="presentableId" value="LOCAL-00015" />
-      <option name="project" value="LOCAL" />
-      <updated>1796212727349</updated>
+      <workItem from="1796473109438" duration="37712000" />
     </task>
     <task id="LOCAL-00016" summary="компактный вид календаря">
       <option name="closed" value="true" />
@@ -484,7 +462,23 @@
       <option name="project" value="LOCAL" />
       <updated>1796642397777</updated>
     </task>
-    <option name="localTasksCounter" value="63" />
+    <task id="LOCAL-00063" summary="зеркало плейлиста и сохранение истории просмотренного">
+      <option name="closed" value="true" />
+      <created>1796650680345</created>
+      <option name="number" value="00063" />
+      <option name="presentableId" value="LOCAL-00063" />
+      <option name="project" value="LOCAL" />
+      <updated>1796650680346</updated>
+    </task>
+    <task id="LOCAL-00064" summary="стрелки малого календаря">
+      <option name="closed" value="true" />
+      <created>1796652199822</created>
+      <option name="number" value="00064" />
+      <option name="presentableId" value="LOCAL-00064" />
+      <option name="project" value="LOCAL" />
+      <updated>1796652199824</updated>
+    </task>
+    <option name="localTasksCounter" value="65" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -493,8 +487,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="debug action  error message in calendar popup card" />
-    <MESSAGE value="debug action  error message in calendar popup card button" />
     <MESSAGE value="debug action  error message in calendar popup card button message and toggler" />
     <MESSAGE value="debug action  error message in calendar popup red text" />
     <MESSAGE value="деплой на рендер, доработка карточек попап календаря" />
@@ -518,7 +510,9 @@
     <MESSAGE value="Смягчил цвет сетки календаря в компактном виде в vibey.css:" />
     <MESSAGE value="текущая дата слева" />
     <MESSAGE value="карта файлов проекта" />
-    <option name="LAST_COMMIT_MESSAGE" value="карта файлов проекта" />
+    <MESSAGE value="зеркало плейлиста и сохранение истории просмотренного" />
+    <MESSAGE value="стрелки малого календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="стрелки малого календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

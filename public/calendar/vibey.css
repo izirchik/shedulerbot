@@ -425,7 +425,8 @@
   background: transparent;
 }
 
-/* В малом календаре фон вокруг блока и под внешними стрелками совпадает с цветом сетки (--bg-axis). */
+/* В малом календаре фон страницы, области вокруг блока и под внешними стрелками совпадает с цветом сетки (--bg-axis). */
+:root.dark:has(body.compact-mode),
 :root.dark body.compact-mode {
   background: color-mix(in oklab, #171717 50%, #0a0a0a);
 }
