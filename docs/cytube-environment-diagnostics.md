@@ -2,7 +2,7 @@
 
 
 
-Результаты экспериментальной диагностики `tv.2ch.su`.
+диагностика работы с cytube `tv.2ch.su`.
 
 
 
@@ -68,17 +68,17 @@
 
 {
 
-&#x20; "servers": \[
+ "servers": \[
 
-&#x20;   {
+   {
 
-&#x20;     "url": "https://tv.2ch.su:443",
+     "url": "https://tv.2ch.su:443",
 
-&#x20;     "secure": false
+     "secure": false
 
-&#x20;   }
+   }
 
-&#x20; ]
+ ]
 
 }
 
@@ -102,13 +102,13 @@
 
 {
 
-&#x20; name: "testoviy11",
+ name: "testoviy11",
 
-&#x20; rank: 1,
+ rank: 1,
 
-&#x20; logged\_in: true,
+ logged\_in: true,
 
-&#x20; leader: false
+ leader: false
 
 }
 
@@ -140,9 +140,9 @@
 
 {
 
-&#x20; name: "\_testbot",
+ name: "\_testbot",
 
-&#x20; rank: 1
+ rank: 1
 
 }
 
@@ -172,9 +172,9 @@
 
 {
 
-&#x20; locked: false,
+ locked: false,
 
-&#x20; openqueue: true
+ openqueue: true
 
 }
 
@@ -194,65 +194,65 @@
 
 {
 
-&#x20; seeplaylist: -1,
+ seeplaylist: -1,
 
 
 
-&#x20; playlistadd: 1.5,
+ playlistadd: 1.5,
 
-&#x20; playlistnext: 1.5,
+ playlistnext: 1.5,
 
-&#x20; playlistmove: 1.5,
+ playlistmove: 1.5,
 
-&#x20; playlistdelete: 2,
+ playlistdelete: 2,
 
-&#x20; playlistjump: 1.5,
+ playlistjump: 1.5,
 
-&#x20; playlistaddlist: 1.5,
-
-
-
-&#x20; oplaylistadd: -1,
-
-&#x20; oplaylistnext: 1.5,
-
-&#x20; oplaylistmove: 1.5,
-
-&#x20; oplaylistdelete: 2,
-
-&#x20; oplaylistjump: 1.5,
-
-&#x20; oplaylistaddlist: 1.5,
+ playlistaddlist: 1.5,
 
 
 
-&#x20; playlistaddcustom: 3,
+ oplaylistadd: -1,
 
-&#x20; playlistaddrawfile: 2,
+ oplaylistnext: 1.5,
 
-&#x20; playlistaddlive: 1.5,
+ oplaylistmove: 1.5,
 
+ oplaylistdelete: 2,
 
+ oplaylistjump: 1.5,
 
-&#x20; addnontemp: 2,
-
-&#x20; settemp: 2,
-
-
-
-&#x20; playlistshuffle: 2,
-
-&#x20; playlistclear: 2,
-
-&#x20; playlistlock: 2,
+ oplaylistaddlist: 1.5,
 
 
 
-&#x20; exceedmaxlength: 2,
+ playlistaddcustom: 3,
 
-&#x20; exceedmaxitems: 2,
+ playlistaddrawfile: 2,
 
-&#x20; exceedmaxdurationperuser: 2
+ playlistaddlive: 1.5,
+
+
+
+ addnontemp: 2,
+
+ settemp: 2,
+
+
+
+ playlistshuffle: 2,
+
+ playlistclear: 2,
+
+ playlistlock: 2,
+
+
+
+ exceedmaxlength: 2,
+
+ exceedmaxitems: 2,
+
+ exceedmaxdurationperuser: 2
 
 }
 
@@ -280,11 +280,11 @@
 
 window.socket.emit("pm", {
 
-&#x20; to: "\_testbot",
+ to: "\_testbot",
 
-&#x20; msg: "BROWSER\_PM\_DIAG\_20261126\_A",
+ msg: "BROWSER\_PM\_DIAG\_20261126\_A",
 
-&#x20; meta: {}
+ meta: {}
 
 });
 
@@ -300,15 +300,15 @@ window.socket.emit("pm", {
 
 {
 
-&#x20; username: "testoviy11",
+ username: "testoviy11",
 
-&#x20; msg: "BROWSER\_PM\_DIAG\_20261126\_A",
+ msg: "BROWSER\_PM\_DIAG\_20261126\_A",
 
-&#x20; meta: {},
+ meta: {},
 
-&#x20; time: 1795684069123,
+ time: 1795684069123,
 
-&#x20; to: "\_testbot"
+ to: "\_testbot"
 
 }
 
@@ -356,27 +356,27 @@ window.socket.emit("pm", {
 
 {
 
-&#x20; media: {
+ media: {
 
-&#x20;   id: "...",
+   id: "...",
 
-&#x20;   title: "...",
+   title: "...",
 
-&#x20;   seconds: 123,
+   seconds: 123,
 
-&#x20;   duration: "...",
+   duration: "...",
 
-&#x20;   type: "...",
+   type: "...",
 
-&#x20;   meta: {}
+   meta: {}
 
-&#x20; },
+ },
 
-&#x20; uid: 12,
+ uid: 12,
 
-&#x20; temp: true,
+ temp: true,
 
-&#x20; queueby: "testoviy11"
+ queueby: "testoviy11"
 
 }
 
@@ -400,9 +400,9 @@ window.socket.emit("pm", {
 
 {
 
-&#x20; currentTime: 123,
+ currentTime: 123,
 
-&#x20; paused: false
+ paused: false
 
 }
 
@@ -412,11 +412,11 @@ window.socket.emit("pm", {
 
 {
 
-&#x20; count: 7,
+ count: 7,
 
-&#x20; rawTime: 13060,
+ rawTime: 13060,
 
-&#x20; time: "03:37:40"
+ time: "03:37:40"
 
 }
 
@@ -444,13 +444,13 @@ window.socket.emit("pm", {
 
 socket.emit("queue", {
 
-&#x20; id: "<media-id>",
+ id: "<media-id>",
 
-&#x20; type: "cm",
+ type: "cm",
 
-&#x20; pos: "end",
+ pos: "end",
 
-&#x20; temp: true
+ temp: true
 
 });
 
@@ -466,39 +466,39 @@ socket.emit("queue", {
 
 {
 
-&#x20; item: {
+ item: {
 
-&#x20;   media: {
+   media: {
 
-&#x20;     id: "<media-id>",
+     id: "<media-id>",
 
-&#x20;     title: "Душа (2020) ...",
+     title: "Душа (2020) ...",
 
-&#x20;     seconds: 6031,
+     seconds: 6031,
 
-&#x20;     duration: "01:40:31",
+     duration: "01:40:31",
 
-&#x20;     type: "cm",
+     type: "cm",
 
-&#x20;     meta: {
+     meta: {
 
-&#x20;       textTracks: \[],
+       textTracks: \[],
 
-&#x20;       direct: {}
+       direct: {}
 
-&#x20;     }
+     }
 
-&#x20;   },
+   },
 
-&#x20;   uid: 12,
+   uid: 12,
 
-&#x20;   temp: true,
+   temp: true,
 
-&#x20;   queueby: "testoviy11"
+   queueby: "testoviy11"
 
-&#x20; },
+ },
 
-&#x20; after: 5
+ after: 5
 
 }
 
@@ -544,154 +544,6 @@ IN event: setPlaylistMeta
 
 \## 8. Удаление элемента
 
-
-
-Наблюдалось входящее событие:
-
-
-
-```javascript
-
-{
-
-&#x20; uid: 9
-
-}
-
-```
-
-
-
-Название события: `delete`.
-
-
-
-В соответствующем фрагменте браузерного журнала исходящего `delete` не было. Инициатор и причина удаления не установлены.
-
-
-
-\## 9. Ещё не проверенные операции
-
-
-
-
-
-\## 10. Источники результатов
-
-
-
-Эксперименты проведены через:
-
-\- браузерную консоль DevTools;
-
-\- Network → WS → Messages;
-
-\- Node.js Socket.IO-бота;
-
-\- журналы входящих и исходящих событий бота.
-
-
-
-Перемещение
-
-
-
-Клиентское событие: moveMedia с { from, after }.
-
-
-
-Серверное событие: moveVideo с { from, after }.
-
-
-
-Проверено перемещение UID 5 в конец (after: "append") и восстановление после UID 4.
-
-
-
-Обе операции подтверждены серверными событиями.
-
-
-
-Итоговый порядок восстановлен.
-
-
-
-Временность
-
-
-
-Клиентское событие: setTemp с { uid, temp }.
-
-
-
-Серверное событие: setTemp с теми же полями.
-
-
-
-Для UID 1 проверены переключения false → true → false дважды.
-
-
-
-Исходное значение восстановлено.
-
-
-
-Переходы воспроизведения
-
-
-
-Получены события setCurrent с UID 4, 5 и 0.
-
-
-
-После переключений приходили соответствующие changeMedia.
-
-
-
-Переходы между элементами работают.
-
-
-
-
-
-Блокировка очереди
-
-
-
-Клиентское событие: togglePlaylistLock.
-
-
-
-Серверное событие: setPlaylistLocked.
-
-
-
-Проверены переключения false → true → false дважды.
-
-
-
-Итоговое состояние: locked: false.
-
-
-
-Воспроизведение
-
-
-
-Проверены реальные элементы типов cm, fi, yt, tw.
-
-
-
-changeMedia содержит title, type, seconds.
-
-
-
-mediaUpdate содержит currentTime, paused и приходит примерно раз в пять секунд.
-
-
-
-\### Удаление элемента
-
 \- Клиент самостоятельно отправил `socket.emit("delete", 12)` для проверки протокола удаления.
 
 \- Сервер подтвердил удаление событием `delete: { uid: 12 }`.
@@ -701,4 +553,14 @@ mediaUpdate содержит currentTime, paused и приходит приме�
 \- Затем текущим стал UID 1, пришёл `changeMedia`.
 
 \- Команда удаления успешно обработана сервером.
+
+Перемещение
+Клиентское событие: moveMedia с ["moveVideo",{"from":ID,"after":ID}]
+Серверное событие: moveVideo с ["moveVideo",{"from":ID,"after":ID}]
+После переключений между элементами приходили соответствующие ["changeMedia", "ID"] и ["jumpTo", "ID"]
+Проверены реальные элементы типов cm, fi, yt, tw.
+changeMedia содержит title, type, seconds.
+mediaUpdate содержит currentTime, paused и приходит примерно раз в пять секунд.
+
+
 

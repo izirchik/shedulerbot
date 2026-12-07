@@ -522,6 +522,7 @@ Unit-тесты из <code>tests/</code> не запускаются по вре
       state.test.js
 
     docs/
+      code-map.md
       context.md
       technical-specifications.md
       development-steps.md
@@ -576,6 +577,7 @@ README — главная точка входа: здесь описаны на�
 
 Дополнительные документы содержат специализированные сведения:
 
+- [<code>docs/code-map.md</code>](docs/code-map.md) — карта проекта «визуальная функция / модуль → файлы и ключевые символы»;
 - [<code>docs/technical-specifications.md</code>](docs/technical-specifications.md) — формальное техническое задание, правила поведения и критерии приёмки;
 - [<code>docs/development-steps.md</code>](docs/development-steps.md) — этапы разработки, порядок работ и условия завершения;
 - [<code>docs/deployment-render.md</code>](docs/deployment-render.md) — пошаговое развёртывание на Render, проверки после деплоя и типовые ошибки;

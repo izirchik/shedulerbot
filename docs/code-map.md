@@ -1,0 +1,79 @@
+# Карта кода проекта
+
+Таблица соответствия «функция / элемент интерфейса на человеческои языке  → файл и ключевые символы».
+Используется для быстрого перехода к нужным файлам без обхода всего репозитория.
+При добавлении новых экранов, визуальных блоков или модулей обновляйте эту карту в том же изменении.
+
+---
+
+## Фронтенд: календарь (`public/calendar/`)
+
+| Визуальный элемент / функция | HTML (`public/calendar/index.html`) | JS (`public/calendar/app.js`) | CSS (`style.css` / `vibey.css`) |
+|---|---|---|---|
+| **Малый (компактный) календарь** (сетка недели, клик по фону, кнопка раскрытия ⤢, передача высоты в iframe) | `#calendar`, `#expand-calendar` | `compactWeek` в `createCalendar()`, `setCompactMode()`, `mountCompactExpandButton()`, `applyCompactModeClasses()`, `handleCompactCalendarClick()`, `notifyParentCalendarMode()` | `style.css` (`body.compact-mode`, `.expand-calendar-button`); `vibey.css` (`.vibey-compact`) |
+| **Краткий попап события в малом календаре** (время, «название by автор», крестик) | `#compact-event-dialog`, `#compact-event-time`, `#compact-event-text`, `#close-compact-dialog` | `handleCalendarEventClick()`, `openCompactEventPopup()`, `formatCompactEventTime()` | `style.css` (`dialog.compact-event-dialog`, `.compact-event-*`); `vibey.css` (`.compact-event-*`) |
+| **Полный календарь** (неделя/месяц/день, тулбар FullCalendar, бейдж даты, перетаскивание и ресайз, линия «сейчас») | `#calendar` | `FULL_HEADER_TOOLBAR`, `createCalendar()`, `renderDayHeaderContent()`, `updateVibeyDateBadge()`, `toCalendarEvent()`, `eventColor()`, `setEventColor()`, `saveChangedTime()` | `style.css` (`#calendar`, `body.embedded`); `vibey.css` (`.vibey-demo.fc`, `.vibey-date-badge`) |
+| **Верхняя панель над календарём** (заголовок, часовой пояс, фильтр «Мои события», «Свернуть», статус бота) | `.toolbar`, `#timezone-label`, `#mine-only`, `#collapse-calendar`, `#calendar-status`, `#bot-status` | `initializeCalendarPage()`, `registerCalendarControls()`, `applyMineFilter()`, `updateBotStatus()`, `getBotStatusMessage()`, `setCalendarStatus()` | `style.css` (`.toolbar`, `.bot-status`); `vibey.css` (`:root.dark`) |
+| **Карточка создания / редактирования события** (форма, типы «Команда боту» / «Ссылка», подсказки команд, флаг прерывания, удаление/отмена, панель ошибки/лога) | `#event-dialog`, `#event-form`, `#media-fields`, `#command-fields`, `#event-error-panel` | `openEventForm()`, `applyEventFormAccessState()`, `renderEventFormTitle()`, `updateEventAction()`, `updateEventKindFields()`, `updateSkipWarning()`, `readEventForm()`, `saveFormEvent()`, `openSelectedEventError()`, `performSelectedEventAction()`, `cancelSelectedEvent()`, `deleteSelectedEvent()` | `style.css` (`dialog`, `#event-form`, `.event-error-panel`, `#event-error-action`); `vibey.css` (`:root.dark dialog`, `:root.dark #event-form`) |
+| **Авторизация через CyTube PM, Socket.IO и синхронизация часов** | — | `connectCalendarSocket()`, `requestAuthorization()`, `requestExpandAuthorization()`, `forwardChallengeToRoom()`, `writeWithAuthorization()`, `emitWrite()`, `synchronizeServerClock()`, `getServerNow()`, `canEditCalendar()` | — |
+| **Режим админского календаря** (`/admin/calendar`, работа через REST вместо Socket.IO) | те же элементы | ветка `isAdminCalendar`, `loadAdminCalendar()`, `fetchAdminApi()`, `createEvent()`, `updateEvent()` | те же стили |
+
+---
+
+## Фронтенд: админ-панель (`public/admin/`) и тест-страница
+
+| Визуальный элемент / функция | HTML | JS | CSS |
+|---|---|---|---|
+| **Оболочка и вкладки админки** (Статус, Комната, События, Логи, Календарь) | `public/admin/index.html` (`.tabs`, `#tab-*`, `#refresh-admin`) | `public/admin/admin.js`: `initializeAdminPage()`, `showAdminTab()`, `refreshAdminPage()`, `fetchAdminApi()` | `public/admin/admin.css` |
+| **Вкладка «Статус» и переподключение бота** (сервисы, статус БД) | `public/admin/index.html` (`#tab-status`, `#status-details`, `#reconnect-bot`) | `public/admin/admin.js`: `renderAdminStatus()`, `createDatabaseStatusCard()`, `getDatabaseStatusLabel()`, `formatDatabaseAccess()`, `reconnectBot()` | `public/admin/admin.css` |
+| **Вкладка «Комната»** (права, очередь, список пользователей) | `public/admin/index.html` (`#tab-room`, `#room-permissions`, `#room-users`) | `public/admin/admin.js`: `renderRoom()` | `public/admin/admin.css` |
+| **Вкладка «События»** (таблица, фильтр по статусу, повтор/удаление) | `public/admin/index.html` (`#tab-events`, `#event-status-filter`, `#admin-events`) | `public/admin/admin.js`: `renderAdminEvents()`, `createEventRow()`, `retryEvent()`, `deleteScheduledEvent()`, `deleteEvent()` | `public/admin/admin.css` |
+| **Вкладка «Логи»** (кольцевой буфер журнала) | `public/admin/index.html` (`#tab-logs`, `#admin-logs`) | `public/admin/admin.js`: `refreshAdminPage()` | `public/admin/admin.css` |
+| **Вкладка «Календарь»** (встроенный iframe `/admin/calendar`) | `public/admin/index.html` (`#tab-calendar`, `#admin-calendar-frame`) | `public/admin/admin.js`: `showAdminTab()`, `public/calendar/app.js` (`isAdminCalendar`) | `public/admin/admin.css` |
+| **Тестовая страница встраивания** | `public/test/index.html` | — | — |
+
+---
+
+## Бэкенд (`src/`)
+
+### Ядро, HTTP, БД и логирование
+
+| Подсистема / задача | Файл | За что отвечает |
+|---|---|---|
+| **Точка входа и жизненный цикл** | `src/index.js` | Сборка модулей, порядок старта (конфиг → БД → HTTP → leader-lock → загрузка RAM → connector/bot/scheduler), graceful shutdown |
+| **Конфигурация и env** | `src/config.js` | Чтение и валидация `process.env`, режимы логирования, замороженный конфиг |
+| **Логгер и кольцевой буфер** | `src/logger.js` | Единый `createLogger`, `AsyncLocalStorage` (`traceId`), `DEBUG`/`TRACE`, `short()`, `getRecentLogs()` |
+| **PostgreSQL, схема и leader-lock** | `src/db.js` | Pool `pg`, миграции/схема таблиц, advisory leader-lock, SQL-запросы к событиям |
+| **HTTP-сервер и маршруты** | `src/web.js` | Express-приложение, статика `/calendar`, `/admin`, `/vendor/fullcalendar`, health/time endpoints, HTTP Basic auth для админки |
+| **REST API админки** | `src/admin/index.js` | Эндпоинты `/admin/api/*`: статус, комната, список/редактирование/повтор/удаление событий, логи, переподключение бота |
+
+### Авторизация и realtime-связь с браузером
+
+| Подсистема / задача | Файл | За что отвечает |
+|---|---|---|
+| **Socket.IO для браузеров** | `src/connector/index.js` | Realtime-подключения календаря, проверка origin, рассылка обновлений событий и статуса бота, приём CRUD-запросов |
+| **Challenge-авторизация через PM** | `src/auth/index.js` | Одноразовые challenge-коды и grants, привязанные к Socket.IO-сокету |
+| **Проверка прав пользователя и бота** | `src/auth/permissions.js` | Проверка `MIN_CREATE_RANK`, прав комнаты и бота по снимку реестра CyTube |
+
+### Планировщик (`src/scheduler/`)
+
+| Подсистема / задача | Файл | За что отвечает |
+|---|---|---|
+| **Фасад планировщика** | `src/scheduler/index.js` | Объединяет RAM-кеш, валидацию/CRUD и движок таймера |
+| **Движок запуска и ретраев** | `src/scheduler/engine.js` | Таймер ближайшего события из RAM, переход в `processing` до вызова CyTube, выполнение, безопасные ретраи и перепланирование |
+| **Валидация и CRUD событий** | `src/scheduler/events.js` | Правила создания/редактирования/отмены/удаления событий (`media` и `command`) |
+| **RAM-состояние и запись в БД** | `src/scheduler/state.js` | Кеш расписания в памяти, запись в PostgreSQL только при изменениях статуса/данных |
+| **Разбор медиа-ссылок** | `src/scheduler/media-link.js` | Преобразование HTTP(S) URL в формат очереди CyTube (`yt`, `vm`, `fi` и др.) |
+
+### CyTube-бот (`src/bot/`)
+
+| Подсистема / задача | Файл | За что отвечает |
+|---|---|---|
+| **Фасад бота** | `src/bot/index.js` | Единый интерфейс бота для остальных модулей, коллбэки `onPm` и `onState` |
+| **Socket.IO-клиент CyTube** | `src/bot/client.js` | Подключение к комнате CyTube, логин, переподключение, приём и фильтрация PM (`AUTH_PM_PATTERN`) |
+| **Операции с плейлистом** | `src/bot/playlist.js` | Последовательные `queue()` и `play()` через цепочку промисов, ожидание подтверждения |
+| **PM-команды целевому медиаботу** | `src/bot/pm-command.js` | Отправка команды медиаботу в PM (подписка до отправки, без авторетраев) и сбор лога его ответов |
+| **Чат комнаты** | `src/bot/chat.js` | Отправка сообщений в чат и ожидание ответа от другого бота |
+| **Реестр комнаты** | `src/bot/registry.js` | Текущие пользователи, ранги, permissions и состояние блокировки плейлиста |
+
+Информация  о работе с cytube. (Описан не весь функционал) docs/cytube-environment-diagnostics.md
