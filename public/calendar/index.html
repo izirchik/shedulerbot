@@ -22,7 +22,31 @@
     </header>
     <p id="bot-status" class="bot-status" hidden></p>
     <div class="calendar-stage">
+      <button
+        id="compact-prev-week"
+        type="button"
+        class="compact-week-nav compact-week-nav--prev"
+        title="На 7 дней назад"
+        aria-label="На 7 дней назад"
+        hidden
+      >
+        <svg viewBox="0 0 20 46" width="18" height="46" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="17 2 3 23 17 44"></polyline>
+        </svg>
+      </button>
       <div id="calendar" aria-label="Календарь событий"></div>
+      <button
+        id="compact-next-week"
+        type="button"
+        class="compact-week-nav compact-week-nav--next"
+        title="На 7 дней вперёд"
+        aria-label="На 7 дней вперёд"
+        hidden
+      >
+        <svg viewBox="0 0 20 46" width="18" height="46" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="3 2 17 23 3 44"></polyline>
+        </svg>
+      </button>
       <button
         id="expand-calendar"
         type="button"

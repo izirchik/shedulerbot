@@ -320,8 +320,8 @@
 }
 
 .vibey-demo.fc .fc-event.fc-event--watched {
-  border-color: #26832e;
-  background-color: #26832e;
+  border-color: #1a7f37;
+  background-color: #1a7f37;
 }
 
 /* В полном календаре короткие события не должны сжиматься ниже одной строки текста. */
@@ -405,10 +405,6 @@
   color: #ff8182;
 }
 
-:root.dark #event-form-title .event-status-label--watched {
-  color: #2ea043;
-}
-
 :root.dark .event-kpid-link {
   color: #58a6ff;
 }
@@ -425,6 +421,18 @@
 }
 
 :root.dark body button.expand-calendar-button:hover {
+  color: #fafafa;
+  background: transparent;
+}
+
+:root.dark body button.compact-week-nav {
+  border: 0;
+  color: #fafafa;
+  background: transparent;
+}
+
+:root.dark body button.compact-week-nav:hover,
+:root.dark body button.compact-week-nav:focus-visible {
   color: #fafafa;
   background: transparent;
 }

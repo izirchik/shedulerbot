@@ -41,6 +41,7 @@ const HANDLED_CYTUBE_EVENTS = [
   'moveVideo',
   'setTemp',
   'setCurrent',
+  'jumpTo',
   'changeMedia',
 ];
 const LOGGED_CYTUBE_OUTGOING_EVENTS = [
@@ -678,6 +679,8 @@ function attachPlaylistHandlers(session, socket) {
   onCyTubeEvent(session, socket, 'moveVideo', (data) => playlist.applyMoveVideo(data));
   onCyTubeEvent(session, socket, 'setTemp', (data) => playlist.applySetTemp(data));
   onCyTubeEvent(session, socket, 'setCurrent', (uid) => playlist.applySetCurrent(uid));
+  // На форке CyTube (tv.2ch.su) переключение элемента транслируется входящим jumpTo перед changeMedia.
+  onCyTubeEvent(session, socket, 'jumpTo', (uid) => playlist.applySetCurrent(uid));
   onCyTubeEvent(session, socket, 'changeMedia', (data) => handleChangeMedia(session, data));
 }
 
@@ -699,7 +702,7 @@ function handleChangeMedia(session, data) {
 
 /**
  * Формирует MediaChange из changeMedia и текущего элемента локальной копии плейлиста.
- * CyTube шлёт setCurrent перед changeMedia, поэтому currentUid обычно уже актуален;
+ * CyTube шлёт setCurrent/jumpTo перед changeMedia, поэтому currentUid обычно уже актуален;
  * если текущий элемент не совпадает по type/id, ищем элемент с тем же медиа в очереди.
  * @param {object} data Payload события changeMedia.
  * @param {object} directory Справочник реестра с методами чтения плейлиста.

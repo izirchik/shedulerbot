@@ -136,9 +136,42 @@ button:disabled {
   display: none;
 }
 
+/* Стрелки слайдера компактного календаря снаружи сетки высотой в две строки слотов (2 × 23px). */
+.compact-week-nav {
+  display: inline-flex;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: #24292f;
+  background: transparent;
+  opacity: 0.4;
+  transition: opacity 140ms ease;
+}
+
+.compact-week-nav:hover,
+.compact-week-nav:focus-visible {
+  background: transparent;
+  opacity: 0.85;
+}
+
+.compact-week-nav:active {
+  opacity: 1;
+}
+
+.compact-week-nav svg {
+  display: block;
+  width: 18px;
+  height: 46px;
+}
+
 .fc-event.fc-event--watched {
-  border-color: #26832e;
-  background-color: #26832e;
+  border-color: #1a7f37;
+  background-color: #1a7f37;
 }
 
 /* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет оставшееся место до 1px снизу без двойной прокрутки.
@@ -191,6 +224,12 @@ body.embedded.compact-mode {
 body.compact-mode main,
 body.embedded.compact-mode main {
   padding: 1px;
+}
+
+body.compact-mode .calendar-stage,
+body.embedded.compact-mode .calendar-stage {
+  align-items: center;
+  gap: 4px;
 }
 
 body.compact-mode .toolbar,
@@ -321,11 +360,6 @@ dialog::backdrop {
 /* Статус failed в заголовке карточки: «Ошибка выполнения» красным, отдельно от названия. */
 #event-form-title .event-status-label--error {
   color: #ff8182;
-}
-
-/* Статус watched («Смотрели») в заголовке карточки: зелёный цвет записи просмотра. */
-#event-form-title .event-status-label--watched {
-  color: #26832e;
 }
 
 #event-form label,

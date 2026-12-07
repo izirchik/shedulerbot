@@ -127,13 +127,14 @@ function setItemTemp(state, data) {
 }
 
 /**
- * Запоминает uid текущего элемента по событию `setCurrent`.
+ * Запоминает uid текущего элемента по событиям `setCurrent` или `jumpTo`.
  * @param {{items: Array<PlaylistItem>, currentUid: number | null}} state Состояние копии плейлиста.
- * @param {number} uid uid текущего элемента.
+ * @param {number | string | {uid?: number | string}} payload uid текущего элемента или объект с полем uid.
  * @returns {void} Ничего не возвращает.
  */
-function setCurrentUid(state, uid) {
-  state.currentUid = normalizeUid(uid);
+function setCurrentUid(state, payload) {
+  const rawUid = typeof payload === 'object' && payload !== null ? payload.uid : payload;
+  state.currentUid = normalizeUid(rawUid);
   log.debug({ currentUid: state.currentUid }, 'Изменён текущий элемент плейлиста');
 }
 

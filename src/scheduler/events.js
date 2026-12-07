@@ -10,10 +10,10 @@ const log = createLogger('scheduler/events');
 const MAX_WATCHED_EXCLUSIONS = 500;
 // Максимальная длина одного URL-исключения в символах, как у media_url событий.
 const MAX_EXCLUSION_LENGTH = 2000;
-// Полная ссылка Кинопоиска в title: хранится целиком в kpid.
+// Полная ссылка Кинопоиска в title: хранится целиком в kpid и вырезается из названия карточки.
 const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
-// Ник после " by " в самом конце title (символы ника CyTube: буквы, цифры, _ и -).
-const TITLE_AUTHOR_PATTERN = / by ([\w-]{1,20})\s*$/;
+// Ник после "by " в конце title (символы ника CyTube: буквы, цифры, _ и -); вырезается из названия карточки.
+const TITLE_AUTHOR_PATTERN = /(?:^|\s+)by\s+([\w-]{1,20})\s*$/;
 
 function createEvents({ db, can, config, now = () => new Date() }) {
   log.trace({ maxUpcomingPerUser: config.maxUpcomingPerUser, maxFutureDays: config.maxFutureDays }, 'Модуль событий создан');
@@ -188,18 +188,25 @@ function isUrlExcluded(mediaUrl, exclusions) {
 }
 
 /**
- * Извлекает из title ссылку Кинопоиска и автора.
- * Автор: 1) ник после " by " в конце title, 2) queueby из локального плейлиста, 3) ''.
+ * Извлекает из title ссылку Кинопоиска и автора, возвращая очищенное от них название видео.
+ * Ссылка КП удаляется первой, чтобы хвост "by Ник" распознавался независимо от порядка ссылки и ника.
+ * Автор: 1) ник после "by " в конце title, 2) queueby из локального зеркала плейлиста, 3) ''.
  * Ограничение: название, оканчивающееся на " by Слово" (например, "Stand by Me"), даст ник "Me".
  * @param {string} title Название медиа из changeMedia.
  * @param {string} queueby Ник добавившего элемент из локального плейлиста.
- * @returns {{kpid: string | null, createdBy: string}} Полный URL Кинопоиска (или null) и автор.
+ * @returns {{cleanTitle: string, kpid: string | null, createdBy: string}} Очищенное название, полный URL Кинопоиска (или null) и автор.
  */
 function parseWatchedTitle(title, queueby) {
   const text = typeof title === 'string' ? title : '';
   const kinopoiskMatch = text.match(KINOPOISK_URL_PATTERN);
-  const authorMatch = text.match(TITLE_AUTHOR_PATTERN);
+  const withoutKinopoisk = kinopoiskMatch ? text.replace(KINOPOISK_URL_PATTERN, ' ') : text;
+  const authorMatch = withoutKinopoisk.match(TITLE_AUTHOR_PATTERN);
+  const withoutAuthor = authorMatch
+    ? withoutKinopoisk.slice(0, authorMatch.index)
+    : withoutKinopoisk;
+  const cleanTitle = withoutAuthor.replace(/\s+/g, ' ').trim();
   return {
+    cleanTitle,
     kpid: kinopoiskMatch ? kinopoiskMatch[0] : null,
     createdBy: authorMatch?.[1] || queueby || '',
   };
@@ -209,12 +216,12 @@ function parseWatchedTitle(title, queueby) {
  * Формирует поля записи просмотра для insertEvent.
  * @param {{title: string, type: string, id: string, seconds: number}} media Описание медиа.
  * @param {string} mediaUrl Восстановленный URL медиа.
- * @param {{kpid: string | null, createdBy: string}} titleInfo Результат разбора title.
+ * @param {{cleanTitle: string, kpid: string | null, createdBy: string}} titleInfo Результат разбора и очистки title.
  * @param {Date} currentTime Текущее время (start_at).
  * @returns {object} Поля события со status = 'watched'.
  */
 function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime) {
-  const title = typeof media.title === 'string' && media.title.trim() ? media.title.trim() : mediaUrl;
+  const title = titleInfo.cleanTitle || mediaUrl;
   return {
     kind: 'media',
     status: 'watched',

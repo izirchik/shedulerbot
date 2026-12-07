@@ -93,6 +93,8 @@ async function initializeCalendarPage() {
  * @returns {void} Подключает обработчики кнопок и полей.
  */
 function registerCalendarControls() {
+  document.querySelector('#compact-prev-week').addEventListener('click', () => shiftCompactCalendar(-ROLLING_WEEK_DAYS));
+  document.querySelector('#compact-next-week').addEventListener('click', () => shiftCompactCalendar(ROLLING_WEEK_DAYS));
   document.querySelector('#expand-calendar').addEventListener('click', () => setCompactMode(false));
   document.querySelector('#collapse-calendar').addEventListener('click', () => setCompactMode(true));
   document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
@@ -282,14 +284,26 @@ function mountCompactExpandButton() {
 }
 
 /**
- * Синхронизирует CSS-классы и кнопки переключения компактного и полного режимов.
- * @returns {void} Обновляет классы body/#calendar и видимость кнопок раскрытия и сворачивания.
+ * Синхронизирует CSS-классы и видимость элементов управления компактного и полного режимов.
+ * @returns {void} Обновляет классы body/#calendar, стрелки сдвига недели и кнопки переключения режима.
  */
 function applyCompactModeClasses() {
   document.body.classList.toggle('compact-mode', state.isCompactMode);
   document.querySelector('#calendar').classList.toggle('vibey-compact', state.isCompactMode);
+  document.querySelector('#compact-prev-week').hidden = !state.isCompactMode;
+  document.querySelector('#compact-next-week').hidden = !state.isCompactMode;
   document.querySelector('#expand-calendar').hidden = !state.isCompactMode;
   document.querySelector('#collapse-calendar').hidden = state.isCompactMode || isAdminCalendar;
+}
+
+/**
+ * Сдвигает видимый диапазон компактного календаря на заданное число дней.
+ * @param {number} dayOffset Смещение диапазона в днях (отрицательное — назад, положительное — вперёд).
+ * @returns {void} Переключает даты FullCalendar без выхода из компактного режима.
+ */
+function shiftCompactCalendar(dayOffset) {
+  if (!state.isCompactMode || !state.calendar) return;
+  state.calendar.incrementDate({ days: dayOffset });
 }
 
 /**
@@ -615,7 +629,7 @@ function eventColor(status) {
     processing: '#bf8700',
     command_sent: '#57606a',
     completed: '#1a7f37',
-    watched: '#26832e',
+    watched: '#1a7f37',
     failed: '#cf222e',
     missed: '#8250df',
   };
@@ -746,7 +760,7 @@ function applyEventFormAccessState(event, forceReadOnly = false) {
 }
 
 /**
- * Показывает заголовок формы с русским названием статуса; выделяет цветом failed и watched.
+ * Показывает заголовок формы с русским названием статуса; для failed выделяет его красным.
  * @param {object | null} event Выбранное событие или null при создании.
  * @param {boolean} isEditing Признак открытия существующего события.
  * @returns {void} Ничего не возвращает.
@@ -772,8 +786,6 @@ function renderEventFormTitle(event, isEditing) {
   statusLabel.textContent = statusLabels[event.status] || event.status;
   if (event.status === 'failed') {
     statusLabel.className = 'event-status-label--error';
-  } else if (event.status === 'watched') {
-    statusLabel.className = 'event-status-label--watched';
   }
   title.append(statusLabel);
 }
