@@ -480,11 +480,21 @@
   position: relative;
 }
 
+/* Кнопка раскрытия держится выше ленты слайдера (z-index: 3) и внутренней рамки ::after (z-index: 4). */
 .vibey-demo.vibey-compact.fc .expand-calendar-button {
   position: absolute;
   top: 4px;
   right: 4px;
-  z-index: 2;
+  z-index: 5;
+}
+
+/* Во время скольжения слайдера у живого представления остаётся видимой только левая ось времени. */
+.vibey-demo.vibey-compact.fc.compact-sliding .fc-view-harness > .fc-view {
+  clip-path: inset(0 var(--compact-days-width, 0px) 0 0);
+}
+
+.vibey-demo.vibey-compact.fc .compact-slider-viewport {
+  background: var(--bg-axis);
 }
 
 .vibey-demo.vibey-compact.fc .fc-col-header-cell {

@@ -2,6 +2,7 @@
 <project version="4">
   <component name="ChangeListManager">
     <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="стрелки малого календаря">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
@@ -84,15 +85,7 @@
       <workItem from="1796198046029" duration="17571000" />
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
-      <workItem from="1796473109438" duration="37712000" />
-    </task>
-    <task id="LOCAL-00016" summary="компактный вид календаря">
-      <option name="closed" value="true" />
-      <created>1796213095851</created>
-      <option name="number" value="00016" />
-      <option name="presentableId" value="LOCAL-00016" />
-      <option name="project" value="LOCAL" />
-      <updated>1796213095851</updated>
+      <workItem from="1796473109438" duration="39779000" />
     </task>
     <task id="LOCAL-00017" summary="компактный вид календаря">
       <option name="closed" value="true" />
@@ -478,7 +471,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796652199824</updated>
     </task>
-    <option name="localTasksCounter" value="65" />
+    <task id="LOCAL-00065" summary="стрелки малого календаря">
+      <option name="closed" value="true" />
+      <created>1796652765295</created>
+      <option name="number" value="00065" />
+      <option name="presentableId" value="LOCAL-00065" />
+      <option name="project" value="LOCAL" />
+      <updated>1796652765297</updated>
+    </task>
+    <option name="localTasksCounter" value="66" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">

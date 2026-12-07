@@ -154,7 +154,7 @@ body.compact-mode .compact-week-nav {
   color: #24292f;
   background: transparent;
   opacity: 0.4;
-  transition: opacity 140ms ease;
+  transition: opacity 140ms ease, transform 140ms ease;
 }
 
 body.compact-mode .compact-week-nav:hover,
@@ -165,6 +165,14 @@ body.compact-mode .compact-week-nav:focus-visible {
 
 body.compact-mode .compact-week-nav:active {
   opacity: 1;
+}
+
+body.compact-mode .compact-week-nav--prev:active {
+  transform: translateX(-1.5px);
+}
+
+body.compact-mode .compact-week-nav--next:active {
+  transform: translateX(1.5px);
 }
 
 body.compact-mode .compact-week-nav svg {
@@ -251,6 +259,36 @@ body.embedded.compact-mode #calendar {
   border: 0;
   border-radius: 8px;
   overflow: hidden;
+}
+
+/* Окно-маска и лента плавной прокрутки семи колонок дней малого календаря (левая ось часов остаётся на месте). */
+.compact-slider-viewport {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  overflow: hidden;
+  background: var(--bg-axis, #0a0a0a);
+  pointer-events: none;
+}
+
+.compact-slider-track {
+  display: flex;
+  height: 100%;
+  will-change: transform;
+}
+
+.compact-slider-pane {
+  position: relative;
+  flex: 0 0 auto;
+  height: 100%;
+  overflow: hidden;
+}
+
+.compact-slider-pane > .fc-view {
+  position: relative;
+  inset: auto;
+  height: 100%;
 }
 
 /* Разворачиваемый текст ошибки failed-события внутри формы. */

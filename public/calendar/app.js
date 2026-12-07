@@ -19,6 +19,10 @@ const FULL_EVENT_SHORT_HEIGHT_PX = 40;
 const COMPACT_EVENT_MIN_HEIGHT_PX = 15;
 // Ширина скользящей недели в компактном и полном календаре от текущей даты; единица — дни.
 const ROLLING_WEEK_DAYS = 7;
+// Длительность плавной прокрутки слайдера малого календаря при сдвиге недели; единица — миллисекунды.
+const COMPACT_SLIDE_DURATION_MS = 360;
+// Запас времени сверх анимации слайдера на случай пропуска transitionend в фоновой вкладке; единица — миллисекунды.
+const COMPACT_SLIDE_CLEANUP_BUFFER_MS = 60;
 // Порог минимального ранга для редактирования по умолчанию; сервер уточняет значение через config.
 const DEFAULT_MIN_CREATE_RANK = 1.5;
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
@@ -43,6 +47,7 @@ const state = {
   selectedEvent: null,
   isSaving: false,
   isCompactMode: initialCompactMode,
+  compactSlide: null,
   adminApiBase,
   serverClockOffsetMs: 0,
   isClockSynchronized: false,
@@ -106,6 +111,7 @@ function registerCalendarControls() {
   collapseCalendarButton.addEventListener('click', () => setCompactMode(true));
   document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
   window.addEventListener('resize', () => {
+    if (state.compactSlide) finishCompactSlide();
     if (state.isCompactMode) notifyParentCalendarMode(true);
   });
   document.querySelector('#close-compact-dialog').addEventListener('click', () => compactEventDialog.close());
@@ -234,6 +240,7 @@ function createCalendar() {
  */
 function setCompactMode(compact) {
   if (isAdminCalendar) return;
+  if (state.compactSlide) finishCompactSlide();
   const wasCompact = state.isCompactMode;
   state.isCompactMode = Boolean(compact);
   if (!state.isCompactMode && compactEventDialog.open) {
@@ -272,8 +279,8 @@ function requestExpandAuthorization() {
 }
 
 /**
- * Размещает кнопку раскрытия в правом верхнем углу заголовка последнего дня недели в компактном виде.
- * @returns {void} Перемещает кнопку в ячейку последнего дня недели либо возвращает в контейнер.
+ * Размещает кнопку раскрытия в правом верхнем углу компактного календаря либо возвращает её в контейнер.
+ * @returns {void} Монтирует кнопку поверх слайдера во время прокрутки, в ячейку последнего дня в покое или в контейнер.
  */
 function mountCompactExpandButton() {
   if (!expandCalendarButton || !calendarStage) return;
@@ -281,7 +288,16 @@ function mountCompactExpandButton() {
     if (expandCalendarButton.parentElement !== calendarStage) calendarStage.append(expandCalendarButton);
     return;
   }
-  const headerCells = document.querySelectorAll('#calendar .fc-scrollgrid-section-header .fc-col-header-cell');
+  // Во время анимации слайдера держим кнопку в корне #calendar поверх маски, иначе она попадёт в DOM-клоны
+  // кадров недели и одновременно обрежется clip-path живого представления.
+  if (state.compactSlide) {
+    const calendarElement = document.querySelector('#calendar');
+    if (calendarElement && expandCalendarButton.parentElement !== calendarElement) {
+      calendarElement.append(expandCalendarButton);
+    }
+    return;
+  }
+  const headerCells = document.querySelectorAll('#calendar .fc-view-harness .fc-scrollgrid-section-header .fc-col-header-cell');
   const lastDayCell = headerCells[headerCells.length - 1];
   const cornerContainer = lastDayCell?.querySelector('.fc-scrollgrid-sync-inner') || lastDayCell;
   if (cornerContainer && expandCalendarButton.parentElement !== cornerContainer) {
@@ -303,17 +319,289 @@ function applyCompactModeClasses() {
 }
 
 /**
- * Сдвигает видимый диапазон компактного календаря на заданное число дней.
- * @param {number} dayOffset Смещение диапазона в днях (отрицательное — назад, положительное — вперёд).
- * @returns {void} Переключает даты FullCalendar без выхода из компактного режима.
+ * Геометрия сетки малого календаря для расчёта окна слайдера без оси времени.
+ * @typedef {Object} CompactSliderGeometry
+ * @property {number} calendarWidth Полная ширина контейнера #calendar в пикселях.
+ * @property {number} axisOffset Ширина левой оси часов от левого края #calendar в пикселях.
+ * @property {number} daysWidth Ширина полотна из семи колонок дней в пикселях.
+ */
+
+/**
+ * Активная сессия плавной горизонтальной прокрутки недель в малом календаре.
+ * @typedef {Object} CompactSlideSession
+ * @property {HTMLElement} calendarElement Корневой контейнер #calendar.
+ * @property {HTMLElement} viewport Неподвижное окно-маска области дней поверх живого представления.
+ * @property {HTMLElement} track Движущаяся лента с карточками-слепками недель.
+ * @property {Array<HTMLElement>} panes Упорядоченные карточки недель внутри ленты слева направо.
+ * @property {number} targetIndex Индекс карточки в panes, к которой сейчас движется лента.
+ * @property {number} calendarWidth Полная ширина контейнера #calendar в пикселях.
+ * @property {number} axisOffset Ширина левой оси часов в пикселях.
+ * @property {number} daysWidth Ширина области семи колонок дней в пикселях.
+ * @property {number} cleanupTimerId Идентификатор страховочного таймера очистки оверлея.
+ */
+
+// Конвейер плавной прокрутки малого календаря:
+// 1. shouldAnimateCompactSlide — проверить системное предпочтение анимации.
+// 2. measureCompactSliderGeometry — измерить ширину оси часов и полотна семи дней.
+// 3. pinExpandButtonToCalendar — вынести кнопку раскрытия поверх слайдера до клонирования.
+// 4. createCompactWeekPane / createCompactSliderSession — снять слепок текущей недели и открыть ленту.
+// 5. incrementDate + createCompactWeekPane — переключить дату FullCalendar и снять слепок новой недели.
+// 6. stepCompactSliderSession — расширить или развернуть ленту без рывка при повторных кликах.
+// 7. animateCompactSliderTrack -> finishCompactSlide — плавно прокрутить ленту и убрать маску.
+
+/**
+ * Плавно прокручивает видимый диапазон компактного календаря как ленточный слайдер на заданное число дней.
+ * @param {number} dayOffset Смещение диапазона в днях (отрицательное — влево/назад, положительное — вправо/вперёд).
+ * @returns {void} Переключает даты FullCalendar и анимирует горизонтальное скольжение колонок недели.
  */
 function shiftCompactCalendar(dayOffset) {
-  if (!state.isCompactMode || !state.calendar) return;
+  if (!state.isCompactMode || !state.calendar || !dayOffset) return;
+  const calendarElement = document.querySelector('#calendar');
+  if (!calendarElement || !shouldAnimateCompactSlide()) {
+    applyInstantCompactShift(dayOffset);
+    return;
+  }
+  const geometry = state.compactSlide || measureCompactSliderGeometry(calendarElement);
+  if (!geometry) {
+    applyInstantCompactShift(dayOffset);
+    return;
+  }
+  if (!state.compactSlide) {
+    const liveViewBefore = calendarElement.querySelector('.fc-view-harness > .fc-view');
+    if (!liveViewBefore) {
+      applyInstantCompactShift(dayOffset);
+      return;
+    }
+    pinExpandButtonToCalendar(calendarElement);
+    const beforePane = createCompactWeekPane(liveViewBefore, geometry);
+    state.compactSlide = createCompactSliderSession(calendarElement, geometry, beforePane);
+  }
+  const session = state.compactSlide;
+  const currentTranslateX = readTrackTranslateX(session.track);
+  state.calendar.incrementDate({ days: dayOffset });
+  const liveViewAfter = calendarElement.querySelector('.fc-view-harness > .fc-view');
+  if (!liveViewAfter) {
+    finishCompactSlide();
+    return;
+  }
+  const nextPane = createCompactWeekPane(liveViewAfter, session);
+  const direction = dayOffset > 0 ? 1 : -1;
+  const transitionRange = stepCompactSliderSession(session, direction, nextPane, currentTranslateX);
+  animateCompactSliderTrack(session, transitionRange.startTranslateX, transitionRange.targetTranslateX);
+}
+
+/**
+ * Проверяет, разрешена ли плавная анимация слайдера настройками доступности браузера.
+ * @returns {boolean} True, если пользователь не включил prefers-reduced-motion: reduce.
+ */
+function shouldAnimateCompactSlide() {
+  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Измеряет ширину оси часов и полотна дней, чтобы прокручивать только дни и не дублировать шкалу времени.
+ * @param {HTMLElement} calendarElement Контейнер #calendar.
+ * @returns {CompactSliderGeometry | null} Геометрия в пикселях либо null, если сетка ещё не отрисована.
+ */
+function measureCompactSliderGeometry(calendarElement) {
+  const liveView = calendarElement.querySelector('.fc-view-harness > .fc-view');
+  const axisCell = liveView?.querySelector('.fc-timegrid-axis');
+  if (!liveView || !axisCell) return null;
+  const calendarRect = calendarElement.getBoundingClientRect();
+  const axisRect = axisCell.getBoundingClientRect();
+  // Используем дробные координаты getBoundingClientRect без округления: при системном масштабе 125%/150%
+  // Math.round создал бы субпиксельную щель между неподвижной осью часов и маской слайдера.
+  const calendarWidth = calendarRect.width;
+  const axisOffset = Math.max(0, axisRect.right - calendarRect.left);
+  const daysWidth = calendarWidth - axisOffset;
+  if (calendarWidth <= 0 || daysWidth <= 0) return null;
+  return { calendarWidth, axisOffset, daysWidth };
+}
+
+/**
+ * Переключает неделю компактного календаря мгновенно без анимации (фолбэк и prefers-reduced-motion).
+ * @param {number} dayOffset Смещение диапазона в днях.
+ * @returns {void} Сбрасывает активный слайд, сдвигает дату и возвращает кнопку раскрытия в шапку.
+ */
+function applyInstantCompactShift(dayOffset) {
+  if (state.compactSlide) finishCompactSlide();
   // Возвращаем кнопку раскрытия в контейнер до смены недели, чтобы Preact не удалил её вместе со старой ячейкой шапки.
   if (expandCalendarButton && calendarStage && expandCalendarButton.parentElement !== calendarStage) {
     calendarStage.append(expandCalendarButton);
   }
   state.calendar.incrementDate({ days: dayOffset });
+  mountCompactExpandButton();
+}
+
+/**
+ * Переносит кнопку раскрытия в корень #calendar перед клонированием представления.
+ * @param {HTMLElement} calendarElement Контейнер #calendar.
+ * @returns {void} Оставляет кнопку неподвижной поверх правого верхнего угла слайдера на время анимации.
+ */
+function pinExpandButtonToCalendar(calendarElement) {
+  if (!expandCalendarButton) return;
+  if (expandCalendarButton.parentElement !== calendarElement) {
+    calendarElement.append(expandCalendarButton);
+  }
+}
+
+/**
+ * Создаёт карточку-слепок семи колонок дней из текущего DOM-представления FullCalendar со сдвигом оси часов за край.
+ * @param {HTMLElement} viewElement Живой узел .fc-view компактного календаря.
+ * @param {CompactSliderGeometry} geometry Измеренная геометрия календаря в пикселях.
+ * @returns {HTMLElement} Готовая панель .compact-slider-pane шириной в область дней.
+ */
+function createCompactWeekPane(viewElement, geometry) {
+  const pane = document.createElement('div');
+  pane.className = 'compact-slider-pane';
+  pane.style.width = `${geometry.daysWidth}px`;
+  const clonedView = viewElement.cloneNode(true);
+  clonedView.setAttribute('aria-hidden', 'true');
+  for (const nodeWithId of clonedView.querySelectorAll('[id]')) {
+    nodeWithId.removeAttribute('id');
+  }
+  clonedView.style.width = `${geometry.calendarWidth}px`;
+  clonedView.style.marginLeft = `-${geometry.axisOffset}px`;
+  pane.append(clonedView);
+  return pane;
+}
+
+/**
+ * Открывает сессию слайдера: монтирует окно-маску поверх области дней и скрывает дни живого календаря через CSS clip-path.
+ * @param {HTMLElement} calendarElement Контейнер #calendar.
+ * @param {CompactSliderGeometry} geometry Измеренная геометрия календаря в пикселях.
+ * @param {HTMLElement} initialPane Слепок исходной недели до переключения даты.
+ * @returns {CompactSlideSession} Созданная сессия слайдера.
+ */
+function createCompactSliderSession(calendarElement, geometry, initialPane) {
+  const viewport = document.createElement('div');
+  viewport.className = 'compact-slider-viewport';
+  viewport.setAttribute('aria-hidden', 'true');
+  viewport.style.left = `${geometry.axisOffset}px`;
+  viewport.style.width = `${geometry.daysWidth}px`;
+
+  const track = document.createElement('div');
+  track.className = 'compact-slider-track';
+  track.append(initialPane);
+  viewport.append(track);
+
+  calendarElement.style.setProperty('--compact-days-width', `${geometry.daysWidth}px`);
+  calendarElement.classList.add('compact-sliding');
+  calendarElement.append(viewport);
+
+  const session = {
+    calendarElement,
+    viewport,
+    track,
+    panes: [initialPane],
+    targetIndex: 0,
+    calendarWidth: geometry.calendarWidth,
+    axisOffset: geometry.axisOffset,
+    daysWidth: geometry.daysWidth,
+    cleanupTimerId: 0,
+  };
+  track.addEventListener('transitionend', (event) => {
+    if (event.target === track && event.propertyName === 'transform') {
+      finishCompactSlide();
+    }
+  });
+  return session;
+}
+
+/**
+ * Считывает текущее горизонтальное смещение ленты из вычисленной CSS-матрицы для бесшовного подхвата повторных кликов.
+ * @param {HTMLElement} trackElement Движущаяся лента .compact-slider-track.
+ * @returns {number} Текущее смещение ленты по оси X в пикселях.
+ */
+function readTrackTranslateX(trackElement) {
+  const computedTransform = window.getComputedStyle(trackElement).transform;
+  if (!computedTransform || computedTransform === 'none') return 0;
+  const matrix = new window.DOMMatrixReadOnly(computedTransform);
+  return Number.isFinite(matrix.m41) ? matrix.m41 : 0;
+}
+
+/**
+ * Добавляет или обновляет целевую неделю в ленте и вычисляет координаты плавного продолжения движения без рывка.
+ * @param {CompactSlideSession} session Активная сессия слайдера.
+ * @param {1 | -1} direction Направление листания: 1 — вперёд (лента влево), -1 — назад (лента вправо).
+ * @param {HTMLElement} nextPane Слепок новой целевой недели.
+ * @param {number} currentTranslateX Фактическое текущее смещение ленты в пикселях.
+ * @returns {{startTranslateX: number, targetTranslateX: number}} Стартовая и целевая координаты по оси X в пикселях.
+ */
+function stepCompactSliderSession(session, direction, nextPane, currentTranslateX) {
+  if (direction > 0) {
+    const nextIndex = session.targetIndex + 1;
+    if (nextIndex < session.panes.length) {
+      session.panes[nextIndex].replaceWith(nextPane);
+      session.panes[nextIndex] = nextPane;
+    } else {
+      session.track.append(nextPane);
+      session.panes.push(nextPane);
+    }
+    session.targetIndex = nextIndex;
+    return {
+      startTranslateX: currentTranslateX,
+      targetTranslateX: -session.targetIndex * session.daysWidth,
+    };
+  }
+  if (session.targetIndex > 0) {
+    const previousIndex = session.targetIndex - 1;
+    session.panes[previousIndex].replaceWith(nextPane);
+    session.panes[previousIndex] = nextPane;
+    session.targetIndex = previousIndex;
+    return {
+      startTranslateX: currentTranslateX,
+      targetTranslateX: -session.targetIndex * session.daysWidth,
+    };
+  }
+  // Вставка карточки слева сдвигает все существующие панели в потоке на +daysWidth; компенсируем старт на -daysWidth
+  // в том же кадре до включения transition, чтобы видимый участок ленты не дёрнулся ни на пиксель.
+  session.track.prepend(nextPane);
+  session.panes.unshift(nextPane);
+  session.targetIndex = 0;
+  return {
+    startTranslateX: currentTranslateX - session.daysWidth,
+    targetTranslateX: 0,
+  };
+}
+
+/**
+ * Запускает CSS-переход ленты слайдера от стартовой координаты к целевой и взводит страховочный таймер очистки.
+ * @param {CompactSlideSession} session Активная сессия слайдера.
+ * @param {number} startTranslateX Стартовое смещение ленты по X в пикселях.
+ * @param {number} targetTranslateX Целевое смещение ленты по X в пикселях.
+ * @returns {void} Применяет transform с плавной кривой замедления.
+ */
+function animateCompactSliderTrack(session, startTranslateX, targetTranslateX) {
+  window.clearTimeout(session.cleanupTimerId);
+  if (Math.abs(targetTranslateX - startTranslateX) < 0.5) {
+    finishCompactSlide();
+    return;
+  }
+  session.track.style.transition = 'none';
+  session.track.style.transform = `translate3d(${startTranslateX}px, 0, 0)`;
+  // Чтение offsetWidth синхронно фиксирует стартовый transform до включения transition, иначе браузер склеит оба кадра.
+  void session.track.offsetWidth;
+  session.track.style.transition = `transform ${COMPACT_SLIDE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+  session.track.style.transform = `translate3d(${targetTranslateX}px, 0, 0)`;
+  session.cleanupTimerId = window.setTimeout(
+    finishCompactSlide,
+    COMPACT_SLIDE_DURATION_MS + COMPACT_SLIDE_CLEANUP_BUFFER_MS,
+  );
+}
+
+/**
+ * Завершает прокрутку слайдера, удаляет временную маску и возвращает живое представление и кнопку раскрытия в штатный вид.
+ * @returns {void} Очищает DOM-оверлей, CSS-переменные маски и состояние compactSlide.
+ */
+function finishCompactSlide() {
+  const session = state.compactSlide;
+  if (!session) return;
+  window.clearTimeout(session.cleanupTimerId);
+  session.viewport.remove();
+  session.calendarElement.classList.remove('compact-sliding');
+  session.calendarElement.style.removeProperty('--compact-days-width');
+  state.compactSlide = null;
   mountCompactExpandButton();
 }
 
