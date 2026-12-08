@@ -34,8 +34,8 @@ const FULL_HEADER_TOOLBAR = {
   right: 'dayGridMonth,timeGridWeek,timeGridDay createEvent',
 };
 const adminApiBase = isAdminCalendar
-  ? '/admin/api'
-  : '';
+    ? '/admin/api'
+    : '';
 const state = {
   socket: null,
   calendar: null,
@@ -183,6 +183,7 @@ function createCalendar() {
       minute: '2-digit',
       hour12: false,
     },
+    displayEventEnd: false,
     headerToolbar: state.isCompactMode ? false : FULL_HEADER_TOOLBAR,
     customButtons: {
       createEvent: {
@@ -207,8 +208,8 @@ function createCalendar() {
     // Явно сохраняет прежнее поведение: слот можно выбрать поверх события; missed не занимает интервал.
     selectOverlap: true,
     selectAllow: (selection) => !state.isCompactMode
-      && canEditCalendar()
-      && selection.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
+        && canEditCalendar()
+        && selection.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     /**
      * Разрешает перенос только scheduled и проверяет готовность бота и времени.
      * @param {object} dropInfo Данные перемещения события от FullCalendar.
@@ -216,9 +217,9 @@ function createCalendar() {
      * @returns {boolean} Признак допустимости переноса по состоянию бота и времени.
      */
     eventAllow: (dropInfo, draggedEvent) => !state.isCompactMode
-      && draggedEvent.extendedProps.status === 'scheduled'
-      && canEditCalendar()
-      && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
+        && draggedEvent.extendedProps.status === 'scheduled'
+        && canEditCalendar()
+        && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
     select: (selection) => openEventForm(null, selection.start, selection.end),
     eventClick: (clickInfo) => handleCalendarEventClick(clickInfo.event.extendedProps.source),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
@@ -585,8 +586,8 @@ function animateCompactSliderTrack(session, startTranslateX, targetTranslateX) {
   session.track.style.transition = `transform ${COMPACT_SLIDE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
   session.track.style.transform = `translate3d(${targetTranslateX}px, 0, 0)`;
   session.cleanupTimerId = window.setTimeout(
-    finishCompactSlide,
-    COMPACT_SLIDE_DURATION_MS + COMPACT_SLIDE_CLEANUP_BUFFER_MS,
+      finishCompactSlide,
+      COMPACT_SLIDE_DURATION_MS + COMPACT_SLIDE_CLEANUP_BUFFER_MS,
   );
 }
 
@@ -678,11 +679,11 @@ function notifyParentCalendarMode(compact) {
   const send = () => {
     const mainElement = document.querySelector('main');
     const measuredHeight = compact && mainElement
-      ? Math.ceil(mainElement.getBoundingClientRect().height)
-      : null;
+        ? Math.ceil(mainElement.getBoundingClientRect().height)
+        : null;
     window.parent.postMessage(
-      { type: 'calendar-mode', compact: Boolean(compact), height: measuredHeight },
-      parentOrigin,
+        { type: 'calendar-mode', compact: Boolean(compact), height: measuredHeight },
+        parentOrigin,
     );
   };
   window.requestAnimationFrame(send);
@@ -755,9 +756,9 @@ function updateVibeyDateBadge(dateInfo) {
   const dayLabel = dateBadge.querySelector('.vibey-date-badge-day');
   const yearLabel = dateBadge.querySelector('.vibey-date-badge-year');
   monthLabel.textContent = new Intl.DateTimeFormat('ru-RU', { month: 'short' })
-    .format(currentDate)
-    .replace('.', '')
-    .toLocaleUpperCase('ru-RU');
+      .format(currentDate)
+      .replace('.', '')
+      .toLocaleUpperCase('ru-RU');
   dayLabel.textContent = String(currentDate.getDate());
   yearLabel.textContent = String(currentDate.getFullYear());
 }
@@ -1043,9 +1044,9 @@ function parseSafeHttpUrl(rawUrl) {
  */
 function applyEventFormAccessState(event, forceReadOnly = false) {
   const isReadOnly = forceReadOnly
-    || !canEditCalendar()
-    || !state.isClockSynchronized
-    || Boolean(event && event.status !== 'scheduled');
+      || !canEditCalendar()
+      || !state.isClockSynchronized
+      || Boolean(event && event.status !== 'scheduled');
   const isEditing = Boolean(event);
   document.querySelector('#event-kind').disabled = isEditing || isReadOnly;
   document.querySelector('#event-title').disabled = isReadOnly;
@@ -1101,10 +1102,10 @@ function updateEventAction(event, isReadOnly) {
   const errorActionLabel = document.querySelector('#event-error-action-label');
   const hasDeletePermission = hasPlaylistDeletePermission();
   const canCancelScheduledEvent = Boolean(
-    event
-    && event.status === 'scheduled'
-    && hasDeletePermission
-    && !isReadOnly,
+      event
+      && event.status === 'scheduled'
+      && hasDeletePermission
+      && !isReadOnly,
   );
   const canDeletePast = canDeleteNonScheduledEvent(event);
   eventAction.hidden = !canCancelScheduledEvent && !canDeletePast;
@@ -1155,8 +1156,8 @@ async function saveFormEvent() {
   setSaveButtonDisabled(true);
   try {
     const saved = state.selectedEvent
-      ? await updateEvent(state.selectedEvent, input)
-      : await createEvent(input);
+        ? await updateEvent(state.selectedEvent, input)
+        : await createEvent(input);
     applyCalendarChange({ type: 'upsert', event: saved });
     calendarDialog.close();
     setCalendarStatus('');
@@ -1274,12 +1275,12 @@ function emitWrite(eventName, payload) {
       return;
     }
     const timeout = window.setTimeout(
-      /**
-       * Отказывает, когда сервер не прислал ack вовремя.
-       * @returns {void} Отклоняет ожидание операции.
-       */
-      () => reject(new Error('Сервер не подтвердил операцию вовремя')),
-      WRITE_ACK_TIMEOUT_MS,
+        /**
+         * Отказывает, когда сервер не прислал ack вовремя.
+         * @returns {void} Отклоняет ожидание операции.
+         */
+        () => reject(new Error('Сервер не подтвердил операцию вовремя')),
+        WRITE_ACK_TIMEOUT_MS,
     );
     state.socket.emit(eventName, payload, (result) => {
       window.clearTimeout(timeout);
@@ -1299,12 +1300,12 @@ function requestAuthorization() {
 
   state.pendingAuthorization = new Promise((resolve, reject) => {
     const timeout = window.setTimeout(
-      /**
-       * Завершает ожидание, если пользователь не подтвердил challenge.
-       * @returns {void} Отклоняет ожидание grant.
-       */
-      () => resolvePendingAuthorization(new Error('Подтверждение не получено; откройте календарь из комнаты CyTube')),
-      AUTH_WAIT_MS,
+        /**
+         * Завершает ожидание, если пользователь не подтвердил challenge.
+         * @returns {void} Отклоняет ожидание grant.
+         */
+        () => resolvePendingAuthorization(new Error('Подтверждение не получено; откройте календарь из комнаты CyTube')),
+        AUTH_WAIT_MS,
     );
     state.pendingAuthorizationCleanup = () => window.clearTimeout(timeout);
     state.pendingAuthorizationResolve = resolve;
@@ -1397,8 +1398,8 @@ async function cancelSelectedEvent() {
     let deleted;
     if (isAdminCalendar) {
       deleted = (await fetchAdminApi(
-        `/events/${encodeURIComponent(event.id)}/cancel`,
-        jsonRequest('POST', { version: event.version }),
+          `/events/${encodeURIComponent(event.id)}/cancel`,
+          jsonRequest('POST', { version: event.version }),
       )).event;
     } else {
       deleted = await writeWithAuthorization('event:cancel', { id: event.id, version: event.version });
@@ -1443,8 +1444,8 @@ async function deleteSelectedEvent() {
 
   try {
     const deleted = isAdminCalendar
-      ? (await fetchAdminApi(`/events/${encodeURIComponent(event.id)}`, jsonRequest('DELETE', {}))).event
-      : await writeWithAuthorization('event:deletePast', { id: event.id });
+        ? (await fetchAdminApi(`/events/${encodeURIComponent(event.id)}`, jsonRequest('DELETE', {}))).event
+        : await writeWithAuthorization('event:deletePast', { id: event.id });
     applyCalendarChange({ type: 'remove', event: deleted });
     calendarDialog.close();
     setCalendarStatus('');
@@ -1460,9 +1461,9 @@ async function deleteSelectedEvent() {
  */
 function canDeleteNonScheduledEvent(event) {
   return Boolean(
-    event
-    && event.status !== 'scheduled'
-    && hasPlaylistDeletePermission(),
+      event
+      && event.status !== 'scheduled'
+      && hasPlaylistDeletePermission(),
   );
 }
 
@@ -1524,7 +1525,7 @@ function applyMineFilter() {
   const onlyMine = !state.isCompactMode && document.querySelector('#mine-only').checked;
   for (const event of state.calendar.getEvents()) {
     const isMine = String(event.extendedProps.created_by || '').toLowerCase()
-      === String(state.actor?.username || '').toLowerCase();
+        === String(state.actor?.username || '').toLowerCase();
     event.setProp('display', onlyMine && !isMine ? 'none' : 'auto');
   }
 }
@@ -1623,8 +1624,8 @@ function hasEventWriteRights() {
  */
 function canEditCalendar() {
   const hasRequiredAuthority = isAdminCalendar
-    ? hasEventWriteRights()
-    : state.botOnline && hasEventWriteRights();
+      ? hasEventWriteRights()
+      : state.botOnline && hasEventWriteRights();
   return hasRequiredAuthority && state.isClockSynchronized;
 }
 
