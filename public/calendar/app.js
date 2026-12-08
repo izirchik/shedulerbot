@@ -1031,15 +1031,20 @@ function applyEventChipAppearance(element, sourceEvent, viewType) {
 }
 
 /**
- * Добавляет в конец строки чипса с постер-фоном крупную круглую точку цвета текущего статуса.
+ * Добавляет в конец строки чипса с постер-фоном круглую точку цвета текущего статуса.
  * @param {HTMLElement} element Узел события FullCalendar.
- * @returns {void} Вставляет точку в конец .fc-event-main (week/day/block) или корня чипса (month dot-event).
+ * @returns {void} Вставляет точку в конец .fc-event-main-frame (week/day/block), .fc-event-main или корня чипса (month dot-event).
  */
 function mountChipStatusDot(element) {
   if (element.querySelector('.fc-event-status-dot')) return;
   const dot = document.createElement('span');
   dot.className = 'fc-event-status-dot';
   dot.setAttribute('aria-hidden', 'true');
+  const mainFrame = element.querySelector('.fc-event-main-frame');
+  if (mainFrame) {
+    mainFrame.append(dot);
+    return;
+  }
   const mainContainer = element.querySelector('.fc-event-main');
   if (mainContainer) {
     mainContainer.append(dot);
