@@ -983,9 +983,11 @@ function eventColor(status) {
  */
 function applyEventChipAppearance(element, sourceEvent, viewType) {
   const status = sourceEvent?.status;
-  const posterUrl = !state.isCompactMode
-      && viewType !== 'compactWeek'
-      && state.posterSettings.showChipPosters
+  const isFullCalendar = !state.isCompactMode && viewType !== 'compactWeek';
+  if (isFullCalendar) {
+    orderEventChipContent(element);
+  }
+  const posterUrl = isFullCalendar && state.posterSettings.showChipPosters
       ? parseSafeHttpUrl(sourceEvent?.poster)
       : null;
   if (!posterUrl) {
@@ -999,6 +1001,21 @@ function applyEventChipAppearance(element, sourceEvent, viewType) {
   element.style.setProperty('--event-poster-url', formatCssUrl(posterUrl));
   element.style.setProperty('--event-status-color', color);
   mountChipStatusDot(element);
+}
+
+/**
+ * Переносит элемент времени после названия внутри чипса полного календаря,
+ * чтобы при переносе длинного названия время шло в общем потоке текста сразу после последнего слова.
+ * @param {HTMLElement} element Узел события FullCalendar.
+ * @returns {void} Переставляет .fc-event-time после .fc-event-title-container или .fc-event-title.
+ */
+function orderEventChipContent(element) {
+  const timeElement = element.querySelector('.fc-event-time');
+  if (!timeElement) return;
+  const titleAnchor = element.querySelector('.fc-event-title-container')
+      || element.querySelector('.fc-event-title');
+  if (!titleAnchor || titleAnchor.parentElement !== timeElement.parentElement) return;
+  titleAnchor.after(timeElement);
 }
 
 /**
