@@ -338,6 +338,74 @@
   align-items: center;
 }
 
+/* В чипсах полного календаря (Неделя, День, Месяц) сначала идёт название, затем время в одну строку:
+   при нехватке ширины название не сжимается, а время вытесняется вправо и обрезается контейнером. */
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event .fc-event-main-frame,
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-main-frame {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event:not(.fc-timegrid-event-short) .fc-event-main-frame {
+  height: auto;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event .fc-event-title-container,
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-title-container {
+  order: 1;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event .fc-event-title,
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-title {
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event .fc-event-time,
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-time {
+  order: 2;
+  flex: 0 0 auto;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+/* Убираем штатный разделитель FullCalendar « - » после времени у коротких событий, иначе он торчит в конце строки. */
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event-short .fc-event-time::after {
+  content: none;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event .fc-event-title {
+  order: 1;
+  flex: 0 0 auto;
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event .fc-event-time {
+  order: 2;
+  flex: 0 0 auto;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
 /* Постер-фон чипсов полного календаря (Месяц, Неделя, День); компактный режим (.vibey-compact) не затрагивается. */
 .vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster {
   overflow: hidden;
