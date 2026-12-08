@@ -458,17 +458,8 @@
   background-image: var(--event-poster-url);
   background-position: center;
   background-size: cover;
-  filter: blur(4px) brightness(0.42);
+  filter: blur(4px);
   transform: scale(1.1);
-  pointer-events: none;
-}
-
-.vibey-demo.fc .fc-event.fc-event--has-poster::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background: rgb(10 10 10 / 48%);
   pointer-events: none;
 }
 
