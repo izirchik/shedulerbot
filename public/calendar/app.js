@@ -235,6 +235,7 @@ function createCalendar() {
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     dayHeaderContent: renderDayHeaderContent,
+    eventContent: renderEventContent,
     eventDidMount: (mountInfo) => applyEventChipAppearance(
       mountInfo.el,
       mountInfo.event.extendedProps.source,
@@ -974,6 +975,34 @@ function eventColor(status) {
 }
 
 /**
+ * Формирует содержимое чипсов Недели и Дня полного календаря в порядке «название → время».
+ * DOM-порядок задаётся через eventContent, иначе Preact-рендер FullCalendar возвращает время перед названием при перерисовках.
+ * Для компактного вида и Месяца возвращает true (штатная разметка FullCalendar).
+ * @param {import('@fullcalendar/core').EventContentArg} contentArg Данные отрисовки события от FullCalendar.
+ * @returns {true | {domNodes: Array<HTMLElement>}} True для штатного рендера либо DOM-каркас с названием перед временем.
+ */
+function renderEventContent(contentArg) {
+  if (state.isCompactMode) return true;
+  if (contentArg.view.type !== 'timeGridWeek' && contentArg.view.type !== 'timeGridDay') return true;
+  const frame = document.createElement('div');
+  frame.className = 'fc-event-main-frame';
+  const titleContainer = document.createElement('div');
+  titleContainer.className = 'fc-event-title-container';
+  const title = document.createElement('div');
+  title.className = 'fc-event-title fc-sticky';
+  title.textContent = contentArg.event.title || '\u00A0';
+  titleContainer.append(title);
+  frame.append(titleContainer);
+  if (contentArg.timeText) {
+    const time = document.createElement('div');
+    time.className = 'fc-event-time';
+    time.textContent = contentArg.timeText;
+    frame.append(time);
+  }
+  return { domNodes: [frame] };
+}
+
+/**
  * Применяет цвет статуса или заблюренный постер-фон с точкой статуса к узлу события FullCalendar.
  * В компактном календаре (compactWeek) постер-фон не применяется.
  * @param {HTMLElement} element Узел события FullCalendar.
@@ -983,11 +1012,9 @@ function eventColor(status) {
  */
 function applyEventChipAppearance(element, sourceEvent, viewType) {
   const status = sourceEvent?.status;
-  const isFullCalendar = !state.isCompactMode && viewType !== 'compactWeek';
-  if (isFullCalendar) {
-    orderEventChipContent(element);
-  }
-  const posterUrl = isFullCalendar && state.posterSettings.showChipPosters
+  const posterUrl = !state.isCompactMode
+      && viewType !== 'compactWeek'
+      && state.posterSettings.showChipPosters
       ? parseSafeHttpUrl(sourceEvent?.poster)
       : null;
   if (!posterUrl) {
@@ -1001,21 +1028,6 @@ function applyEventChipAppearance(element, sourceEvent, viewType) {
   element.style.setProperty('--event-poster-url', formatCssUrl(posterUrl));
   element.style.setProperty('--event-status-color', color);
   mountChipStatusDot(element);
-}
-
-/**
- * Переносит элемент времени после названия внутри чипса полного календаря,
- * чтобы при переносе длинного названия время шло в общем потоке текста сразу после последнего слова.
- * @param {HTMLElement} element Узел события FullCalendar.
- * @returns {void} Переставляет .fc-event-time после .fc-event-title-container или .fc-event-title.
- */
-function orderEventChipContent(element) {
-  const timeElement = element.querySelector('.fc-event-time');
-  if (!timeElement) return;
-  const titleAnchor = element.querySelector('.fc-event-title-container')
-      || element.querySelector('.fc-event-title');
-  if (!titleAnchor || titleAnchor.parentElement !== timeElement.parentElement) return;
-  titleAnchor.after(timeElement);
 }
 
 /**

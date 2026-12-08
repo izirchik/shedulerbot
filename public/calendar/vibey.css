@@ -340,7 +340,7 @@
   align-items: center;
 }
 
-/* В чипсах полного календаря (Неделя, День) название и время идут в общем потоке (DOM-порядок задаёт orderEventChipContent):
+/* В чипсах полного календаря (Неделя, День) название и время идут в общем потоке (DOM-порядок задаёт renderEventContent):
    в высоких чипсах строка свободно переносится, а в коротких остаётся в одну строку без обрезанной второй строки снизу. */
 .vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event .fc-event-main-frame {
   display: block;
@@ -383,7 +383,7 @@
   content: none;
 }
 
-/* В представлении Месяц чипсы однострочные: название первым, время за ним. */
+/* В представлении Месяц чипсы однострочные: название первым, время за ним через flex order. */
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-main-frame {
   display: flex;
   flex-direction: row;
@@ -394,6 +394,7 @@
 }
 
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-title-container {
+  order: 1;
   flex: 0 0 auto;
   overflow: visible;
 }
@@ -404,6 +405,7 @@
 }
 
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event .fc-event-time {
+  order: 2;
   flex: 0 0 auto;
   margin: 0;
   font-variant-numeric: tabular-nums;
@@ -420,12 +422,14 @@
 }
 
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event .fc-event-title {
+  order: 1;
   flex: 0 0 auto;
   overflow: visible;
   white-space: nowrap;
 }
 
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event .fc-event-time {
+  order: 2;
   flex: 0 0 auto;
   margin: 0;
   font-variant-numeric: tabular-nums;
