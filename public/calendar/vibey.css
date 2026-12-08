@@ -718,16 +718,35 @@
   overflow: hidden;
 }
 
+/* В компактном чипсе сначала идёт название, затем время в одну строку: при нехватке ширины название не сжимается,
+   а время вытесняется вправо и обрезается контейнером. */
 .vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-main-frame {
   display: flex;
   width: 100%;
   flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 5px;
   overflow: hidden;
 }
 
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title-container {
+  order: 1;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title {
+  overflow: visible;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+
 .vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-time {
+  order: 2;
   flex: 0 0 auto;
   margin: 0;
   font-size: 0.72rem;
@@ -737,20 +756,9 @@
   white-space: nowrap;
 }
 
-.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title-container {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.vibey-demo.vibey-compact.fc .fc-timegrid-event .fc-event-title {
-  overflow: hidden;
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Убираем штатный разделитель FullCalendar « - » после времени у коротких событий, иначе он торчит в конце строки. */
+.vibey-demo.vibey-compact.fc .fc-timegrid-event-short .fc-event-time::after {
+  content: none;
 }
 
 @media (max-width: 760px) {
