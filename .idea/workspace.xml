@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="чипс полного  календаря точка позади строки">
-      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="блюр для чипсов малого календаря">
       <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -17,6 +16,7 @@
       </map>
     </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+    <option name="RESET_MODE" value="HARD" />
   </component>
   <component name="GithubDefaultAccount">
     <option name="defaultAccountId" value="76f810c0-3557-4f19-9a03-7b80102d5dbe" />
@@ -90,38 +90,6 @@
       <workItem from="1796463188715" duration="17000" />
       <workItem from="1796473109438" duration="39779000" />
       <workItem from="1796709420295" duration="6577000" />
-    </task>
-    <task id="LOCAL-00026" summary="описание карточки сбытия">
-      <option name="closed" value="true" />
-      <created>1796478595008</created>
-      <option name="number" value="00026" />
-      <option name="presentableId" value="LOCAL-00026" />
-      <option name="project" value="LOCAL" />
-      <updated>1796478595010</updated>
-    </task>
-    <task id="LOCAL-00027" summary="визуальные доработки календаря">
-      <option name="closed" value="true" />
-      <created>1796540612545</created>
-      <option name="number" value="00027" />
-      <option name="presentableId" value="LOCAL-00027" />
-      <option name="project" value="LOCAL" />
-      <updated>1796540612545</updated>
-    </task>
-    <task id="LOCAL-00028" summary="уменьшен бордер календаря">
-      <option name="closed" value="true" />
-      <created>1796541107468</created>
-      <option name="number" value="00028" />
-      <option name="presentableId" value="LOCAL-00028" />
-      <option name="project" value="LOCAL" />
-      <updated>1796541107470</updated>
-    </task>
-    <task id="LOCAL-00029" summary="подсветка текущего дня недели в полном календаре">
-      <option name="closed" value="true" />
-      <created>1796541393763</created>
-      <option name="number" value="00029" />
-      <option name="presentableId" value="LOCAL-00029" />
-      <option name="project" value="LOCAL" />
-      <updated>1796541393763</updated>
     </task>
     <task id="LOCAL-00030" summary="подсветка текущего дня недели в полном календаре">
       <option name="closed" value="true" />
@@ -483,7 +451,39 @@
       <option name="project" value="LOCAL" />
       <updated>1796744222696</updated>
     </task>
-    <option name="localTasksCounter" value="75" />
+    <task id="LOCAL-00075" summary="чипс полного  календаря точка позади строки">
+      <option name="closed" value="true" />
+      <created>1796745654676</created>
+      <option name="number" value="00075" />
+      <option name="presentableId" value="LOCAL-00075" />
+      <option name="project" value="LOCAL" />
+      <updated>1796745654678</updated>
+    </task>
+    <task id="LOCAL-00076" summary="чипс полного  календаря точка позади строки 3">
+      <option name="closed" value="true" />
+      <created>1796746620504</created>
+      <option name="number" value="00076" />
+      <option name="presentableId" value="LOCAL-00076" />
+      <option name="project" value="LOCAL" />
+      <updated>1796746620506</updated>
+    </task>
+    <task id="LOCAL-00077" summary="блюр для чипсов малого календаря">
+      <option name="closed" value="true" />
+      <created>1796747446194</created>
+      <option name="number" value="00077" />
+      <option name="presentableId" value="LOCAL-00077" />
+      <option name="project" value="LOCAL" />
+      <updated>1796747446194</updated>
+    </task>
+    <task id="LOCAL-00078" summary="блюр для чипсов малого календаря">
+      <option name="closed" value="true" />
+      <created>1796748037151</created>
+      <option name="number" value="00078" />
+      <option name="presentableId" value="LOCAL-00078" />
+      <option name="project" value="LOCAL" />
+      <updated>1796748037152</updated>
+    </task>
+    <option name="localTasksCounter" value="79" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -503,8 +503,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="фикс переключения видео" />
-    <MESSAGE value="описание карточки сбытия" />
     <MESSAGE value="визуальные доработки календаря" />
     <MESSAGE value="уменьшен бордер календаря" />
     <MESSAGE value="подсветка текущего дня недели в полном календаре" />
@@ -528,7 +526,9 @@
     <MESSAGE value="чипс малого календаря название впереди времени теперь" />
     <MESSAGE value="чипс полного  календаря название впереди времени теперь" />
     <MESSAGE value="чипс полного  календаря точка позади строки" />
-    <option name="LAST_COMMIT_MESSAGE" value="чипс полного  календаря точка позади строки" />
+    <MESSAGE value="чипс полного  календаря точка позади строки 3" />
+    <MESSAGE value="блюр для чипсов малого календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="блюр для чипсов малого календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
