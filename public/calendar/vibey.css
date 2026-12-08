@@ -437,8 +437,8 @@
   white-space: nowrap;
 }
 
-/* Постер-фон чипсов полного календаря (Месяц, Неделя, День); компактный режим (.vibey-compact) не затрагивается. */
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster {
+/* Постер-фон чипсов полного (Месяц, Неделя, День) и малого (.vibey-compact) календаря. */
+.vibey-demo.fc .fc-event.fc-event--has-poster {
   overflow: hidden;
   isolation: isolate;
   border-color: rgb(255 255 255 / 22%);
@@ -450,7 +450,7 @@
   position: relative;
 }
 
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster::before {
+.vibey-demo.fc .fc-event.fc-event--has-poster::before {
   content: '';
   position: absolute;
   inset: -8px;
@@ -463,7 +463,7 @@
   pointer-events: none;
 }
 
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster::after {
+.vibey-demo.fc .fc-event.fc-event--has-poster::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -472,22 +472,22 @@
   pointer-events: none;
 }
 
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-main,
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-time,
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-title,
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-resizer {
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-main,
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-time,
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-title,
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-resizer {
   position: relative;
   z-index: 1;
 }
 
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-main,
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-time,
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-title {
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-main,
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-time,
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-title {
   color: #fafafa;
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
 }
 
-.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-status-dot {
+.vibey-demo.fc .fc-event.fc-event--has-poster .fc-event-status-dot {
   position: relative;
   z-index: 1;
   display: inline-block;
@@ -516,7 +516,8 @@
 }
 
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event.fc-event--has-poster .fc-event-status-dot,
-.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event.fc-event--has-poster .fc-event-status-dot {
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event.fc-event--has-poster .fc-event-status-dot,
+.vibey-demo.vibey-compact.fc .fc-timegrid-event.fc-event--has-poster .fc-event-status-dot {
   order: 3;
 }
 

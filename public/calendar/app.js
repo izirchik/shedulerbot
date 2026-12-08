@@ -924,11 +924,10 @@ function applyCalendarChange(change) {
 /**
  * Проверяет, должен ли чипс события отображаться с постер-фоном в текущем режиме календаря.
  * @param {object | null | undefined} event Событие календаря.
- * @returns {boolean} True для полного календаря при включённой настройке и валидном URL постера.
+ * @returns {boolean} True при включённой настройке и валидном URL постера (в полном и компактном календаре).
  */
 function shouldShowChipPoster(event) {
-  return !state.isCompactMode
-      && state.posterSettings.showChipPosters
+  return state.posterSettings.showChipPosters
       && Boolean(parseSafeHttpUrl(event?.poster));
 }
 
@@ -1008,7 +1007,7 @@ function renderEventContent(contentArg) {
 
 /**
  * Применяет цвет статуса или заблюренный постер-фон с точкой статуса к узлу события FullCalendar.
- * В компактном календаре (compactWeek) постер-фон не применяется.
+ * Работает одинаково в полном и компактном календаре.
  * @param {HTMLElement} element Узел события FullCalendar.
  * @param {object | null | undefined} sourceEvent Исходная запись события.
  * @param {string} viewType Имя активного представления FullCalendar.
@@ -1016,9 +1015,7 @@ function renderEventContent(contentArg) {
  */
 function applyEventChipAppearance(element, sourceEvent, viewType) {
   const status = sourceEvent?.status;
-  const posterUrl = !state.isCompactMode
-      && viewType !== 'compactWeek'
-      && state.posterSettings.showChipPosters
+  const posterUrl = state.posterSettings.showChipPosters
       ? parseSafeHttpUrl(sourceEvent?.poster)
       : null;
   if (!posterUrl) {
@@ -1048,10 +1045,10 @@ function createChipStatusDot() {
 }
 
 /**
- * Добавляет в конец строки чипса с постер-фоном круглую точку цвета текущего статуса (для вида Месяц).
- * В Неделе и Дне точка создаётся непосредственно в renderEventContent, чтобы не зависеть от порядка монтирования domNodes.
+ * Добавляет в конец строки чипса с постер-фоном круглую точку цвета текущего статуса (для Месяца и компактной недели).
+ * В Неделе и Дне полного календаря точка создаётся непосредственно в renderEventContent, чтобы не зависеть от порядка монтирования domNodes.
  * @param {HTMLElement} element Узел события FullCalendar.
- * @returns {void} Вставляет точку в конец .fc-event-main-frame (block-event) или корня чипса (dot-event).
+ * @returns {void} Вставляет точку в конец .fc-event-main-frame (block-event / compactWeek) или корня чипса (dot-event).
  */
 function mountChipStatusDot(element) {
   if (element.querySelector('.fc-event-status-dot')) return;
@@ -1745,7 +1742,7 @@ function applyPosterSettings(nextSettings) {
     showChipPosters: nextShowChipPosters,
     showDialogPosters: nextShowDialogPosters,
   };
-  if (chipsChanged && !state.isCompactMode && state.calendar && state.events.size > 0) {
+  if (chipsChanged && state.calendar && state.events.size > 0) {
     rerenderCalendarEvents();
   }
   if (calendarDialog.open) {
