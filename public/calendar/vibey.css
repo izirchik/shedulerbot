@@ -461,7 +461,10 @@
   filter: blur(4px) brightness(0.42);
   transform: scale(1.1);
   pointer-events: none;
-  background-size: auto;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+
 }
 
 .vibey-demo.fc .fc-event.fc-event--has-poster::after {

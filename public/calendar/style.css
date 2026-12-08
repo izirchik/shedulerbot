@@ -399,10 +399,13 @@ dialog::backdrop {
   z-index: 0;
   background-image: var(--dialog-poster-url);
   background-position: center;
-  background-size: cover;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
   filter: blur(14px) brightness(0.35);
   transform: scale(1.08);
   pointer-events: none;
+
 }
 
 #event-dialog.event-dialog--has-poster::after {
