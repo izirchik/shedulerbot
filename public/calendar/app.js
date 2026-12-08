@@ -975,11 +975,12 @@ function eventColor(status) {
 }
 
 /**
- * Формирует содержимое чипсов Недели и Дня полного календаря в порядке «название → время».
- * DOM-порядок задаётся через eventContent, иначе Preact-рендер FullCalendar возвращает время перед названием при перерисовках.
+ * Формирует содержимое чипсов Недели и Дня полного календаря в порядке «название → время → точка статуса».
+ * DOM-порядок и точка статуса задаются через eventContent, иначе Preact-рендер FullCalendar
+ * затирает или переставляет узлы, добавленные в eventDidMount, при первом раскрытии и перерисовках.
  * Для компактного вида и Месяца возвращает true (штатная разметка FullCalendar).
  * @param {import('@fullcalendar/core').EventContentArg} contentArg Данные отрисовки события от FullCalendar.
- * @returns {true | {domNodes: Array<HTMLElement>}} True для штатного рендера либо DOM-каркас с названием перед временем.
+ * @returns {true | {domNodes: Array<HTMLElement>}} True для штатного рендера либо DOM-каркас с названием, временем и точкой статуса.
  */
 function renderEventContent(contentArg) {
   if (state.isCompactMode) return true;
@@ -998,6 +999,9 @@ function renderEventContent(contentArg) {
     time.className = 'fc-event-time';
     time.textContent = contentArg.timeText;
     frame.append(time);
+  }
+  if (shouldShowChipPoster(contentArg.event.extendedProps?.source)) {
+    frame.append(createChipStatusDot());
   }
   return { domNodes: [frame] };
 }
@@ -1027,19 +1031,31 @@ function applyEventChipAppearance(element, sourceEvent, viewType) {
   element.style.removeProperty('border-color');
   element.style.setProperty('--event-poster-url', formatCssUrl(posterUrl));
   element.style.setProperty('--event-status-color', color);
-  mountChipStatusDot(element);
+  if (viewType !== 'timeGridWeek' && viewType !== 'timeGridDay') {
+    mountChipStatusDot(element);
+  }
 }
 
 /**
- * Добавляет в конец строки чипса с постер-фоном круглую точку цвета текущего статуса.
- * @param {HTMLElement} element Узел события FullCalendar.
- * @returns {void} Вставляет точку в конец .fc-event-main-frame (week/day/block), .fc-event-main или корня чипса (month dot-event).
+ * Создаёт DOM-элемент круглой точки статуса для чипса с постер-фоном.
+ * @returns {HTMLSpanElement} Элемент span.fc-event-status-dot.
  */
-function mountChipStatusDot(element) {
-  if (element.querySelector('.fc-event-status-dot')) return;
+function createChipStatusDot() {
   const dot = document.createElement('span');
   dot.className = 'fc-event-status-dot';
   dot.setAttribute('aria-hidden', 'true');
+  return dot;
+}
+
+/**
+ * Добавляет в конец строки чипса с постер-фоном круглую точку цвета текущего статуса (для вида Месяц).
+ * В Неделе и Дне точка создаётся непосредственно в renderEventContent, чтобы не зависеть от порядка монтирования domNodes.
+ * @param {HTMLElement} element Узел события FullCalendar.
+ * @returns {void} Вставляет точку в конец .fc-event-main-frame (block-event) или корня чипса (dot-event).
+ */
+function mountChipStatusDot(element) {
+  if (element.querySelector('.fc-event-status-dot')) return;
+  const dot = createChipStatusDot();
   const mainFrame = element.querySelector('.fc-event-main-frame');
   if (mainFrame) {
     mainFrame.append(dot);
