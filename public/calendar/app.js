@@ -1200,9 +1200,10 @@ function parseSafeHttpUrl(rawUrl) {
 
 /**
  * Переключает поля и кнопки карточки события между режимом редактирования и «только чтение».
+ * В режиме «только чтение» скрывает поле «Название», так как оно уже показано в заголовке карточки.
  * @param {object | null} event Сохранённое событие либо null при создании.
  * @param {boolean} [forceReadOnly=false] Принудительно включает режим только для чтения.
- * @returns {void} Обновляет disabled у всех полей формы и видимость кнопок действий.
+ * @returns {void} Обновляет disabled у всех полей формы, видимость поля «Название» и кнопок действий.
  */
 function applyEventFormAccessState(event, forceReadOnly = false) {
   const isReadOnly = forceReadOnly
@@ -1212,6 +1213,7 @@ function applyEventFormAccessState(event, forceReadOnly = false) {
   const isEditing = Boolean(event);
   document.querySelector('#event-kind').disabled = isEditing || isReadOnly;
   document.querySelector('#event-title').disabled = isReadOnly;
+  document.querySelector('#event-title-field').hidden = isReadOnly;
   document.querySelector('#event-media-url').disabled = isReadOnly;
   document.querySelector('#event-command-query').disabled = isReadOnly;
   document.querySelector('#event-skip-current').disabled = isReadOnly;
