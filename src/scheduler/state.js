@@ -33,7 +33,10 @@ function getCurrentTime() {
 function createSchedulerState({ db, now = getCurrentTime }) {
   const events = new Map();
   const scheduledEvents = [];
-  const settings = { watchedUrlExclusions: [] };
+  const settings = {
+    watchedUrlExclusions: [],
+    posterSettings: { showChipPosters: true, showDialogPosters: true },
+  };
   let isInitialized = false;
 
   /**
@@ -46,6 +49,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
 
   return { ...createDeleteEventApi(db, events, scheduledEvents, () => isInitialized),
     ...createWatchedApi(db, events, settings, now, () => isInitialized),
+    ...createPosterSettingsApi(db, settings, () => isInitialized),
     /**
      * Загружает начальное расписание и восстанавливает прерванные попытки.
      * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
@@ -273,6 +277,39 @@ function createWatchedApi(db, events, settings, now, isInitialized) {
 }
 
 /**
+ * Создаёт методы чтения и сохранения настроек постер-фона календаря с RAM-кешем.
+ * @param {object} db Интерфейс SQL-операций настроек.
+ * @param {{posterSettings: {showChipPosters: boolean, showDialogPosters: boolean}}} settings RAM-кеш настроек.
+ * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
+ * @returns {object} Методы getPosterSettings и savePosterSettings.
+ */
+function createPosterSettingsApi(db, settings, isInitialized) {
+  return {
+    /**
+     * Возвращает копию флагов отображения постеров из RAM.
+     * @returns {{showChipPosters: boolean, showDialogPosters: boolean}} Текущие флаги постеров.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    getPosterSettings: () => {
+      assertInitialized(isInitialized());
+      return { ...settings.posterSettings };
+    },
+    /**
+     * Сохраняет флаги отображения постеров в БД и обновляет RAM после подтверждения.
+     * @param {{showChipPosters: boolean, showDialogPosters: boolean}} posterSettings Проверенные флаги.
+     * @returns {Promise<{showChipPosters: boolean, showDialogPosters: boolean}>} Сохранённые флаги.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPSERT завершился ошибкой.
+     */
+    savePosterSettings: async (posterSettings) => {
+      assertInitialized(isInitialized());
+      const saved = await db.savePosterSettings(posterSettings);
+      settings.posterSettings = { ...saved };
+      return { ...settings.posterSettings };
+    },
+  };
+}
+
+/**
  * Ищет незавершённую (end_at в будущем) запись просмотра указанного медиа.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
  * @param {string} mediaType Тип медиа CyTube.
@@ -332,6 +369,9 @@ function assertInitialized(isInitialized) {
  */
 async function initializeState(db, events, scheduledEvents, settings, finishInitialization) {
   settings.watchedUrlExclusions = await db.loadWatchedUrlExclusions();
+  settings.posterSettings = db.loadPosterSettings
+    ? await db.loadPosterSettings()
+    : { showChipPosters: true, showDialogPosters: true };
   const loadedEvents = await db.loadSchedulerEvents();
   for (const event of loadedEvents) {
     replaceEvent(events, scheduledEvents, event);

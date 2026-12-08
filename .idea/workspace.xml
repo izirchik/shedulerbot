@@ -1,8 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="стрелки малого календаря">
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="только дата начала в чипсах полного календаря">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/admin/admin.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/admin.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/admin/admin.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/admin.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/admin/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/index.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/admin/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/admin/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/connector/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/connector/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/db.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/db.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/scheduler/events.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/events.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/scheduler/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/scheduler/state.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/state.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/web.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/web.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -29,21 +44,27 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;v2&quot;,
-    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
-    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
-    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
-    &quot;npm.start:trace.executor&quot;: &quot;Run&quot;,
-    &quot;settings.editor.selected.configurable&quot;: &quot;org.jetbrains.plugins.github.ui.GithubSettingsConfigurable&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "git-widget-placeholder": "v2",
+    "last_opened_file_path": "C:/Users/abc/.copilot/copilot-worktrees/shedulerbot/izirchik-legendary-lamp/temp",
+    "node.js.detected.package.eslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "npm.start:trace.executor": "Run",
+    "settings.editor.selected.configurable": "org.jetbrains.plugins.github.ui.GithubSettingsConfigurable"
   }
-}</component>
+}]]></component>
+  <component name="RecentsManager">
+    <key name="CopyFile.RECENT_KEYS">
+      <recent name="C:\Users\abc\.copilot\copilot-worktrees\shedulerbot\izirchik-legendary-lamp\temp" />
+    </key>
+  </component>
   <component name="RunManager">
     <configuration name="start:trace" type="js.build_tools.npm" temporary="true" nameIsGenerated="true">
       <package-json value="$PROJECT_DIR$/package.json" />
@@ -82,15 +103,7 @@
       <workItem from="1796370267248" duration="4309000" />
       <workItem from="1796463188715" duration="17000" />
       <workItem from="1796473109438" duration="39779000" />
-      <workItem from="1796709420295" duration="3904000" />
-    </task>
-    <task id="LOCAL-00017" summary="компактный вид календаря">
-      <option name="closed" value="true" />
-      <created>1796213554194</created>
-      <option name="number" value="00017" />
-      <option name="presentableId" value="LOCAL-00017" />
-      <option name="project" value="LOCAL" />
-      <updated>1796213554194</updated>
+      <workItem from="1796709420295" duration="6577000" />
     </task>
     <task id="LOCAL-00018" summary="компактный вид календаря">
       <option name="closed" value="true" />
@@ -476,7 +489,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796652765297</updated>
     </task>
-    <option name="localTasksCounter" value="66" />
+    <task id="LOCAL-00066" summary="только дата начала в чипсах полного календаря">
+      <option name="closed" value="true" />
+      <created>1796714323675</created>
+      <option name="number" value="00066" />
+      <option name="presentableId" value="LOCAL-00066" />
+      <option name="project" value="LOCAL" />
+      <updated>1796714323678</updated>
+    </task>
+    <option name="localTasksCounter" value="67" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -496,7 +517,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="debug action  error message in calendar popup card button message and toggler" />
     <MESSAGE value="debug action  error message in calendar popup red text" />
     <MESSAGE value="деплой на рендер, доработка карточек попап календаря" />
     <MESSAGE value="компактный вид календаря" />
@@ -521,7 +541,8 @@
     <MESSAGE value="карта файлов проекта" />
     <MESSAGE value="зеркало плейлиста и сохранение истории просмотренного" />
     <MESSAGE value="стрелки малого календаря" />
-    <option name="LAST_COMMIT_MESSAGE" value="стрелки малого календаря" />
+    <MESSAGE value="только дата начала в чипсах полного календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="только дата начала в чипсах полного календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

@@ -12,6 +12,10 @@ const MAX_WATCHED_EXCLUSIONS = 500;
 const MAX_EXCLUSION_LENGTH = 2000;
 // Полная ссылка Кинопоиска в title: хранится целиком в kpid и вырезается из названия карточки.
 const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
+// Извлечение числового ID фильма или сериала из ссылки Кинопоиска для формирования URL постера без API-ключа.
+const KINOPOISK_ID_PATTERN = /^https?:\/\/(?:www\.)?kinopoisk\.ru\/(?:film|series)\/(\d+)(?:[/?#]|$)/i;
+// Стандартный 11-символьный идентификатор ролика YouTube для безопасной сборки URL превью.
+const YOUTUBE_ID_PATTERN = /^[\w-]{11}$/;
 // Ник после "by " в конце title (символы ника CyTube: буквы, цифры, _ и -); вырезается из названия карточки.
 const TITLE_AUTHOR_PATTERN = /(?:^|\s+)by\s+([\w-]{1,20})\s*$/;
 
@@ -25,6 +29,8 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     recordWatched: (media) => recordWatchedMedia(db, now, media),
     getWatchedExclusions: () => db.getWatchedExclusions(),
     saveWatchedExclusions: (urls) => saveWatchedExclusions(db, urls),
+    getPosterSettings: () => db.getPosterSettings(),
+    savePosterSettings: (posterSettings) => savePosterSettings(db, posterSettings),
     list: () => db.listCalendarEvents(),
     listAdmin: () => db.listAdminEvents(),
   };
@@ -213,6 +219,22 @@ function parseWatchedTitle(title, queueby) {
 }
 
 /**
+ * Формирует URL постера без внешних API-ключей по приоритету: Кинопоиск (kpid) → YouTube (media_type === 'yt').
+ * @param {{kpid?: string | null, mediaType?: string | null, mediaId?: string | null}} source Поля события.
+ * @returns {string | null} URL изображения постера либо null.
+ */
+function resolveEventPoster({ kpid, mediaType, mediaId }) {
+  if (typeof kpid === 'string') {
+    const match = kpid.trim().match(KINOPOISK_ID_PATTERN);
+    if (match) return `https://kinopoiskapiunofficial.tech/images/posters/kp_small/${match[1]}.jpg`;
+  }
+  if (mediaType === 'yt' && typeof mediaId === 'string' && YOUTUBE_ID_PATTERN.test(mediaId)) {
+    return `https://i.ytimg.com/vi/${mediaId}/mqdefault.jpg`;
+  }
+  return null;
+}
+
+/**
  * Формирует поля записи просмотра для insertEvent.
  * @param {{title: string, type: string, id: string, seconds: number}} media Описание медиа.
  * @param {string} mediaUrl Восстановленный URL медиа.
@@ -236,6 +258,7 @@ function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime) {
     skipCurrent: false,
     createdBy: titleInfo.createdBy,
     kpid: titleInfo.kpid,
+    poster: resolveEventPoster({ kpid: titleInfo.kpid, mediaType: media.type, mediaId: media.id }),
   };
 }
 
@@ -272,6 +295,38 @@ function validateExclusionList(urls) {
     throw fail('invalid', `Длина исключения не более ${MAX_EXCLUSION_LENGTH} символов`, { field: 'urls' });
   }
   return normalizedUrls;
+}
+
+/**
+ * Проверяет и сохраняет флаги отображения постер-фона в календаре.
+ * @param {object} db RAM-состояние планировщика с методом savePosterSettings.
+ * @param {*} input Объект с булевыми полями showChipPosters и showDialogPosters.
+ * @returns {Promise<{showChipPosters: boolean, showDialogPosters: boolean}>} Сохранённые настройки.
+ * @throws {Error} Бросает fail('invalid', ...), если флаги отсутствуют или не булевы.
+ */
+async function savePosterSettings(db, input) {
+  const normalized = validatePosterSettings(input);
+  const saved = await db.savePosterSettings(normalized);
+  log.info(saved, 'Настройки постер-фона календаря сохранены');
+  return saved;
+}
+
+/**
+ * Проверяет булевы флаги настроек постер-фона календаря.
+ * @param {*} input Входное тело запроса администратора.
+ * @returns {{showChipPosters: boolean, showDialogPosters: boolean}} Проверенные настройки.
+ * @throws {Error} Бросает fail('invalid', ...) при неверных типах полей.
+ */
+function validatePosterSettings(input) {
+  if (!input || typeof input !== 'object'
+    || typeof input.showChipPosters !== 'boolean'
+    || typeof input.showDialogPosters !== 'boolean') {
+    throw fail('invalid', 'Нужны булевы поля showChipPosters и showDialogPosters', { field: 'posterSettings' });
+  }
+  return {
+    showChipPosters: input.showChipPosters,
+    showDialogPosters: input.showDialogPosters,
+  };
 }
 
 /**
@@ -314,6 +369,7 @@ function validateMediaEvent(input, config, currentTime) {
     commandQuery: null,
     ...time,
     skipCurrent: Boolean(input?.skip_current),
+    poster: resolveEventPoster({ kpid: input?.kpid, mediaType: media.type, mediaId: media.id }),
   };
   if (log.isLevelEnabled('trace')) {
     log.trace({ event: short(event), raw: event }, 'Нормализованы поля медиа-события');
@@ -348,6 +404,7 @@ function validateCommandEvent(input, config, currentTime) {
     commandQuery: input.command_query,
     ...time,
     skipCurrent: Boolean(input?.skip_current),
+    poster: resolveEventPoster({ kpid: input?.kpid, mediaType: null, mediaId: null }),
   };
 }
 

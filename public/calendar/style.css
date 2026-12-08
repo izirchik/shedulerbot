@@ -387,6 +387,39 @@ dialog::backdrop {
   background: rgb(31 35 40 / 55%);
 }
 
+#event-dialog.event-dialog--has-poster {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+#event-dialog.event-dialog--has-poster::before {
+  content: '';
+  position: absolute;
+  inset: -16px;
+  z-index: 0;
+  background-image: var(--dialog-poster-url);
+  background-position: center;
+  background-size: cover;
+  filter: blur(14px) brightness(0.35);
+  transform: scale(1.08);
+  pointer-events: none;
+}
+
+#event-dialog.event-dialog--has-poster::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgb(12 12 12 / 60%);
+  pointer-events: none;
+}
+
+#event-dialog.event-dialog--has-poster #event-form {
+  position: relative;
+  z-index: 1;
+  max-height: 92vh;
+}
+
 #event-form {
   display: grid;
   gap: 14px;

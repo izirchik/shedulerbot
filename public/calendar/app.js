@@ -41,6 +41,7 @@ const state = {
   calendar: null,
   actor: null,
   minCreateRank: DEFAULT_MIN_CREATE_RANK,
+  posterSettings: { showChipPosters: true, showDialogPosters: true },
   events: new Map(),
   botOnline: false,
   pendingAuthorization: null,
@@ -119,11 +120,16 @@ function registerCalendarControls() {
     if (event.target === compactEventDialog) compactEventDialog.close();
   });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
+  calendarDialog.addEventListener('close', clearEventDialogPoster);
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
   document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
   document.querySelector('#event-kind').addEventListener('change', updateEventKindFields);
+  document.querySelector('#event-media-url').addEventListener('input', updateEventDialogPoster);
   document.querySelector('#mine-only').addEventListener('change', applyMineFilter);
+  if (isAdminCalendar) {
+    window.addEventListener('message', handleAdminPosterSettingsMessage);
+  }
   eventForm.addEventListener('submit', (event) => {
     event.preventDefault();
     void saveFormEvent();
@@ -225,7 +231,11 @@ function createCalendar() {
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     eventResize: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
     dayHeaderContent: renderDayHeaderContent,
-    eventDidMount: (mountInfo) => setEventColor(mountInfo.el, mountInfo.event.extendedProps.status),
+    eventDidMount: (mountInfo) => applyEventChipAppearance(
+      mountInfo.el,
+      mountInfo.event.extendedProps.source,
+      mountInfo.view.type,
+    ),
     datesSet: updateVibeyDateBadge,
   });
   state.calendar.render();
@@ -775,6 +785,7 @@ function connectCalendarSocket() {
   state.socket.on('events:changed', (change) => applyCalendarChange(change));
   state.socket.on('bot:state', (botState) => updateBotStatus(botState?.online));
   state.socket.on('config', (config) => applyServerConfig(config));
+  state.socket.on('settings:changed', (payload) => applyPosterSettings(payload?.posterSettings));
   state.socket.on('edit:challenge', (challenge) => forwardChallengeToRoom(challenge?.code));
   state.socket.on('edit:granted', (grant) => {
     state.actor = grant?.actor || null;
@@ -798,10 +809,12 @@ function connectCalendarSocket() {
  */
 async function loadAdminCalendar() {
   try {
-    const [eventResult, status] = await Promise.all([
+    const [eventResult, status, posterSettings] = await Promise.all([
       fetchAdminApi('/events'),
       fetchAdminApi('/status'),
+      fetchAdminApi('/settings/posters'),
     ]);
+    applyPosterSettings(posterSettings);
     replaceCalendarEvents(eventResult.events || []);
     updateBotStatus(status.bot?.online);
     state.actor = {
@@ -892,6 +905,7 @@ function applyCalendarChange(change) {
     renderEventFormTitle(event, true);
     renderEventKpid(event);
     applyEventFormAccessState(event, false);
+    updateEventDialogPoster();
     if (!eventErrorPanel.hidden && event.error_message) {
       eventErrorPanelText.textContent = event.error_message;
     }
@@ -937,6 +951,52 @@ function eventColor(status) {
 }
 
 /**
+ * Применяет цвет статуса или заблюренный постер-фон с точкой статуса к узлу события FullCalendar.
+ * В компактном календаре (compactWeek) постер-фон не применяется.
+ * @param {HTMLElement} element Узел события FullCalendar.
+ * @param {object | null | undefined} sourceEvent Исходная запись события.
+ * @param {string} viewType Имя активного представления FullCalendar.
+ * @returns {void} Оформляет фон, границу и индикатор статуса чипса.
+ */
+function applyEventChipAppearance(element, sourceEvent, viewType) {
+  const status = sourceEvent?.status;
+  const posterUrl = !state.isCompactMode
+      && viewType !== 'compactWeek'
+      && state.posterSettings.showChipPosters
+      ? parseSafeHttpUrl(sourceEvent?.poster)
+      : null;
+  if (!posterUrl) {
+    setEventColor(element, status);
+    return;
+  }
+  const color = eventColor(status);
+  element.classList.add('fc-event--has-poster');
+  element.style.removeProperty('background-color');
+  element.style.removeProperty('border-color');
+  element.style.setProperty('--event-poster-url', formatCssUrl(posterUrl));
+  element.style.setProperty('--event-status-color', color);
+  mountChipStatusDot(element);
+}
+
+/**
+ * Добавляет слева на чипс с постер-фоном крупную круглую точку цвета текущего статуса.
+ * @param {HTMLElement} element Узел события FullCalendar.
+ * @returns {void} Вставляет точку в .fc-event-main (week/day/block) или в корень чипса (month dot-event).
+ */
+function mountChipStatusDot(element) {
+  if (element.querySelector('.fc-event-status-dot')) return;
+  const dot = document.createElement('span');
+  dot.className = 'fc-event-status-dot';
+  dot.setAttribute('aria-hidden', 'true');
+  const mainContainer = element.querySelector('.fc-event-main');
+  if (mainContainer) {
+    mainContainer.prepend(dot);
+    return;
+  }
+  element.prepend(dot);
+}
+
+/**
  * Применяет цвет статуса к узлу события после создания DOM FullCalendar.
  * @param {HTMLElement} element Узел события FullCalendar.
  * @param {string} status Статус сохранённого события.
@@ -945,6 +1005,15 @@ function eventColor(status) {
 function setEventColor(element, status) {
   element.style.backgroundColor = eventColor(status);
   element.style.borderColor = eventColor(status);
+}
+
+/**
+ * Форматирует проверенный HTTP(S) URL для безопасной подстановки в CSS-переменную url("...").
+ * @param {string} safeUrl Проверенный URL изображения.
+ * @returns {string} Строка значения CSS url("...").
+ */
+function formatCssUrl(safeUrl) {
+  return `url("${safeUrl.replace(/["\\]/g, '\\$&')}")`;
 }
 
 /**
@@ -994,8 +1063,72 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   applyEventFormAccessState(event, readOnly);
   updateSkipWarning();
   updateEventKindFields();
+  updateEventDialogPoster();
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
+}
+
+/**
+ * Обновляет заблюренный постер-фон карточки #event-dialog, включая live-превью по ссылке YouTube.
+ * @returns {void} Добавляет или снимает класс .event-dialog--has-poster и CSS-переменную фона.
+ */
+function updateEventDialogPoster() {
+  const posterUrl = resolveEventDialogPosterUrl();
+  if (!posterUrl) {
+    clearEventDialogPoster();
+    return;
+  }
+  calendarDialog.style.setProperty('--dialog-poster-url', formatCssUrl(posterUrl));
+  calendarDialog.classList.add('event-dialog--has-poster');
+}
+
+/**
+ * Снимает постер-фон с карточки #event-dialog.
+ * @returns {void} Очищает CSS-класс и переменную фона.
+ */
+function clearEventDialogPoster() {
+  calendarDialog.classList.remove('event-dialog--has-poster');
+  calendarDialog.style.removeProperty('--dialog-poster-url');
+}
+
+/**
+ * Вычисляет URL постера для открытой карточки #event-dialog с учётом настройки и live-ввода YouTube.
+ * @returns {string | null} Проверенный URL постера либо null.
+ */
+function resolveEventDialogPosterUrl() {
+  if (!state.posterSettings.showDialogPosters) return null;
+  const event = state.selectedEvent;
+  if (event && event.status !== 'scheduled') {
+    return parseSafeHttpUrl(event.poster);
+  }
+  const kind = document.querySelector('#event-kind').value;
+  if (kind === 'media') {
+    const youtubeId = extractYouTubeVideoId(document.querySelector('#event-media-url').value);
+    if (youtubeId) return `https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg`;
+    return event?.kpid ? parseSafeHttpUrl(event.poster) : null;
+  }
+  return event?.kpid ? parseSafeHttpUrl(event.poster) : null;
+}
+
+/**
+ * Извлекает 11-символьный идентификатор видео YouTube из ссылки формы для live-превью постера.
+ * @param {string} rawUrl Значение поля ссылки #event-media-url.
+ * @returns {string | null} Идентификатор видео YouTube либо null.
+ */
+function extractYouTubeVideoId(rawUrl) {
+  const safeUrl = parseSafeHttpUrl(rawUrl);
+  if (!safeUrl) return null;
+  const parsedUrl = new URL(safeUrl);
+  const host = parsedUrl.hostname.replace(/^www\./, '').replace(/^m\./, '');
+  if (host === 'youtu.be') {
+    const id = parsedUrl.pathname.slice(1).split('/')[0];
+    return /^[\w-]{11}$/.test(id) ? id : null;
+  }
+  if (host !== 'youtube.com') return null;
+  const videoParam = parsedUrl.searchParams.get('v');
+  if (videoParam && /^[\w-]{11}$/.test(videoParam)) return videoParam;
+  const pathMatch = parsedUrl.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})/);
+  return pathMatch ? pathMatch[1] : null;
 }
 
 /**
@@ -1494,19 +1627,74 @@ function updateEventKindFields() {
   document.querySelector('#command-fields').hidden = !isCommand;
   document.querySelector('#event-media-url').required = !isCommand;
   document.querySelector('#event-command-query').required = isCommand;
+  updateEventDialogPoster();
 }
 
 /**
- * Применяет серверную конфигурацию календаря, включая порог MIN_CREATE_RANK.
- * @param {{commands?: Array<object>, minCreateRank?: number} | null} config Конфигурация из события config.
- * @returns {void} Сохраняет порог ранга и пересчитывает доступность редактирования.
+ * Применяет серверную конфигурацию календаря, включая порог MIN_CREATE_RANK и настройки постеров.
+ * @param {{commands?: Array<object>, minCreateRank?: number, posterSettings?: {showChipPosters?: boolean, showDialogPosters?: boolean}} | null} config Конфигурация из события config.
+ * @returns {void} Сохраняет порог ранга, настройки постеров и пересчитывает доступность редактирования.
  */
 function applyServerConfig(config) {
   if (typeof config?.minCreateRank === 'number' && Number.isFinite(config.minCreateRank)) {
     state.minCreateRank = config.minCreateRank;
   }
+  if (config?.posterSettings) {
+    applyPosterSettings(config.posterSettings);
+  }
   populateCommandOptions(config?.commands || []);
   updateCalendarEditingState();
+}
+
+/**
+ * Применяет флаги отображения постер-фона для чипсов и карточки #event-dialog.
+ * @param {{showChipPosters?: boolean, showDialogPosters?: boolean} | null | undefined} nextSettings Новые флаги постеров.
+ * @returns {void} Перерисовывает чипсы и обновляет открытую карточку при изменении настроек.
+ */
+function applyPosterSettings(nextSettings) {
+  if (!nextSettings || typeof nextSettings !== 'object') return;
+  const nextShowChipPosters = typeof nextSettings.showChipPosters === 'boolean'
+      ? nextSettings.showChipPosters
+      : state.posterSettings.showChipPosters;
+  const nextShowDialogPosters = typeof nextSettings.showDialogPosters === 'boolean'
+      ? nextSettings.showDialogPosters
+      : state.posterSettings.showDialogPosters;
+  const chipsChanged = nextShowChipPosters !== state.posterSettings.showChipPosters;
+  state.posterSettings = {
+    showChipPosters: nextShowChipPosters,
+    showDialogPosters: nextShowDialogPosters,
+  };
+  if (chipsChanged && !state.isCompactMode && state.calendar && state.events.size > 0) {
+    rerenderCalendarEvents();
+  }
+  if (calendarDialog.open) {
+    updateEventDialogPoster();
+  }
+}
+
+/**
+ * Перерисовывает события в FullCalendar, чтобы применить смену флага постер-фона чипсов.
+ * @returns {void} Обновляет DOM всех событий без потери локального индекса state.events.
+ */
+function rerenderCalendarEvents() {
+  state.calendar.batchRendering(() => {
+    state.calendar.removeAllEvents();
+    for (const event of state.events.values()) {
+      state.calendar.addEvent(toCalendarEvent(event));
+    }
+  });
+  applyMineFilter();
+}
+
+/**
+ * Принимает same-origin сообщение об изменении настроек постеров от родительской страницы админки.
+ * @param {MessageEvent} messageEvent Сообщение postMessage из вкладки «Настройки» админки.
+ * @returns {void} Применяет обновлённые флаги к встроенному /admin/calendar.
+ */
+function handleAdminPosterSettingsMessage(messageEvent) {
+  if (messageEvent.origin !== window.location.origin) return;
+  if (messageEvent.data?.type !== 'admin-poster-settings') return;
+  applyPosterSettings(messageEvent.data.posterSettings);
 }
 
 /**

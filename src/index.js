@@ -65,6 +65,7 @@ async function main() {
     },
   );
   scheduler.onChange(connector.broadcastChange);
+  scheduler.onSettingsChange(connector.broadcastSettings);
   bot.onMedia((media) => recordWatchedMedia(scheduler, media));
   await bot.start();
   scheduler.start();

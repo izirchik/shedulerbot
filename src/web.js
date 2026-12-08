@@ -461,7 +461,7 @@ function setCalendarHeaders(config) {
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self' data: https://kinopoiskapiunofficial.tech https://i.ytimg.com",
         "font-src 'self' data:",
         `connect-src 'self' ${socketProtocol}//${new URL(serviceOrigin).host}`,
         `frame-ancestors 'self' ${cytubeOrigin}`,

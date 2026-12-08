@@ -91,6 +91,22 @@
     <section id="tab-settings" class="tab-panel" hidden>
       <h2>Настройки</h2>
       <div class="settings-block">
+        <h3>Постер-фон календаря</h3>
+        <p class="settings-hint">Управление заблюренным фоном из постеров событий в полном календаре и карточке события.</p>
+        <label class="settings-toggle">
+          <input id="poster-chips-toggle" type="checkbox" checked>
+          <span>Отображать постер-фон чипсов событий в календаре</span>
+        </label>
+        <label class="settings-toggle">
+          <input id="poster-dialog-toggle" type="checkbox" checked>
+          <span>Отображать постер-фон событий на карточке просмотра/редактирования события</span>
+        </label>
+        <div class="settings-actions">
+          <span id="poster-settings-status" class="settings-status" role="status"></span>
+        </div>
+        <p id="poster-settings-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="settings-block">
         <h3>Исключения</h3>
         <p class="settings-hint">Список URL-исключений для записи событий воспроизведения (через запятую).</p>
         <label for="watched-exclusions-input">URL-исключения</label>

@@ -18,6 +18,7 @@ function createConnector({ httpServer, auth, scheduler, bot, config }) {
     notifyProof: (result) => notifyProof(io, result),
     broadcastChange: (type, event) => broadcastChange(io, type, event),
     broadcastBotState: (online) => broadcastBotState(io, online),
+    broadcastSettings: (posterSettings) => broadcastSettings(io, posterSettings),
     close: () => closeIo(io),
   };
 }
@@ -125,6 +126,9 @@ async function sendInitialState(socket, scheduler, bot, config) {
     const clientConfig = {
       commands: [],
       minCreateRank: config?.minCreateRank,
+      posterSettings: scheduler.getPosterSettings
+        ? scheduler.getPosterSettings()
+        : { showChipPosters: true, showDialogPosters: true },
     };
 
     if (log.isLevelEnabled('trace')) {
@@ -289,6 +293,19 @@ function broadcastBotState(io, online) {
   const payload = { online };
   log.trace({ event: 'bot:state', raw: payload }, 'Socket.IO → bot:state');
   return io.emit('bot:state', payload);
+}
+
+/**
+ * Рассылает обновлённые настройки отображения постеров всем подключённым календарям.
+ * @param {Server} io Socket.IO-сервер.
+ * @param {{showChipPosters: boolean, showDialogPosters: boolean}} posterSettings Новые флаги постеров.
+ * @returns {boolean} Результат отправки события Socket.IO.
+ */
+function broadcastSettings(io, posterSettings) {
+  log.info({ posterSettings }, 'Рассылка настроек постер-фона календаря');
+  const payload = { posterSettings };
+  log.trace({ event: 'settings:changed', raw: payload }, 'Socket.IO → settings:changed');
+  return io.emit('settings:changed', payload);
 }
 
 function toErrorResult(error) {

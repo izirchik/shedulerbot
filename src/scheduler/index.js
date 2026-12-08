@@ -26,6 +26,7 @@ function createScheduler({
   clearTimer,
 }) {
   const changeListeners = [];
+  const settingsListeners = [];
   const state = createSchedulerState({ db, now });
   /**
    * Рассылает подписчикам подтверждённое изменение календаря.
@@ -45,6 +46,7 @@ function createScheduler({
   const engine = createEngine({ store: state, bot, config, onChange: notifyChange, now, setTimer, clearTimer });
   const events = createEvents({ db: state, can, config, now });
   const adminApi = createAdminApi(state, engine, notifyChange, now);
+  const settingsApi = createSettingsApi(events, settingsListeners);
   log.info({ safeRetryDelayMs: config.schedulerRetryDelayMs }, 'Фасад планировщика создан');
 
   const start = createStart(state, engine);
@@ -136,19 +138,7 @@ function createScheduler({
     cancel,
     deletePast,
     recordWatched,
-    /**
-     * Возвращает список URL-исключений автозаписи просмотров из RAM.
-     * @returns {Array<string>} Список URL.
-     * @throws {Error} Если RAM-состояние ещё не инициализировано.
-     */
-    getWatchedExclusions: () => events.getWatchedExclusions(),
-    /**
-     * Проверяет и сохраняет список URL-исключений (БД, затем RAM).
-     * @param {*} urls Список URL из запроса администратора.
-     * @returns {Promise<Array<string>>} Сохранённый нормализованный список.
-     * @throws {Error} С кодом invalid при неверном формате, а также при ошибке БД.
-     */
-    saveWatchedExclusions: (urls) => events.saveWatchedExclusions(urls),
+    ...settingsApi,
     ...adminApi,
     /**
      * Возвращает текущий календарь.
@@ -161,6 +151,33 @@ function createScheduler({
      * @returns {number} Число зарегистрированных подписчиков после добавления.
      */
     onChange: (listener) => changeListeners.push(listener),
+  };
+}
+
+/**
+ * Создаёт методы чтения/сохранения настроек и подписки на изменение настроек постеров.
+ * @param {object} events Валидатор операций событий и настроек.
+ * @param {Array<Function>} settingsListeners Подписчики на обновление настроек постеров.
+ * @returns {object} Методы работы с исключениями и настройками постеров.
+ */
+function createSettingsApi(events, settingsListeners) {
+  return {
+    getWatchedExclusions: () => events.getWatchedExclusions(),
+    saveWatchedExclusions: (urls) => events.saveWatchedExclusions(urls),
+    getPosterSettings: () => events.getPosterSettings(),
+    /**
+     * Сохраняет настройки постеров и рассылает их подписчикам после подтверждения БД.
+     * @param {*} posterSettings Новые флаги отображения постер-фона.
+     * @returns {Promise<{showChipPosters: boolean, showDialogPosters: boolean}>} Сохранённые флаги.
+     */
+    savePosterSettings: async (posterSettings) => {
+      const saved = await events.savePosterSettings(posterSettings);
+      for (const listener of settingsListeners) {
+        listener(saved);
+      }
+      return saved;
+    },
+    onSettingsChange: (listener) => settingsListeners.push(listener),
   };
 }
 

@@ -338,6 +338,110 @@
   align-items: center;
 }
 
+/* Постер-фон чипсов полного календаря (Месяц, Неделя, День); компактный режим (.vibey-compact) не затрагивается. */
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster {
+  overflow: hidden;
+  isolation: isolate;
+  border-color: rgb(255 255 255 / 22%);
+  color: #fafafa;
+  background-color: #141414;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-event.fc-event--has-poster {
+  position: relative;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  z-index: 0;
+  background-image: var(--event-poster-url);
+  background-position: center;
+  background-size: cover;
+  filter: blur(4px) brightness(0.42);
+  transform: scale(1.1);
+  pointer-events: none;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgb(10 10 10 / 48%);
+  pointer-events: none;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-main,
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-time,
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-title,
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-resizer {
+  position: relative;
+  z-index: 1;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-main,
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-time,
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-title {
+  color: #fafafa;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-event.fc-event--has-poster .fc-event-status-dot {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--event-status-color, #57606a);
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 60%);
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event.fc-event--has-poster .fc-event-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event.fc-event--has-poster .fc-event-status-dot {
+  margin-top: 3px;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event-short.fc-event--has-poster .fc-event-main {
+  align-items: center;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event-short.fc-event--has-poster .fc-event-status-dot {
+  margin-top: 0;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-timegrid-event.fc-event--has-poster .fc-event-main-frame,
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event.fc-event--has-poster .fc-event-main-frame {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event.fc-event--has-poster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event.fc-event--has-poster .fc-daygrid-event-dot {
+  display: none;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event.fc-event--has-poster .fc-event-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+}
+
 .vibey-demo.fc .fc-now-indicator-line {
   border-color: var(--now-line);
 }
@@ -398,6 +502,16 @@
   background: #141414;
   cursor: default;
   opacity: 0.85;
+}
+
+:root.dark #event-dialog.event-dialog--has-poster #event-form input:not([type="checkbox"]),
+:root.dark #event-dialog.event-dialog--has-poster #event-form select {
+  background: rgb(10 10 10 / 78%);
+}
+
+:root.dark #event-dialog.event-dialog--has-poster #event-form input:disabled,
+:root.dark #event-dialog.event-dialog--has-poster #event-form select:disabled {
+  background: rgb(20 20 20 / 78%);
 }
 
 :root.dark .form-warning,

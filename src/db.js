@@ -53,8 +53,11 @@ CREATE INDEX IF NOT EXISTS idx_events_status_start
 
 // Миграция существующих баз: CREATE TABLE IF NOT EXISTS не добавляет колонки в уже созданную таблицу.
 // Ограничения CHECK на status в схеме нет, поэтому статус 'watched' разрешён без изменения constraints.
+// Старые записи не заполняются: poster остаётся NULL до нового создания/редактирования или автозаписи.
 const MIGRATE_EVENTS_SQL = `
-ALTER TABLE scheduled_events ADD COLUMN IF NOT EXISTS kpid text;
+ALTER TABLE scheduled_events
+  ADD COLUMN IF NOT EXISTS kpid text,
+  ADD COLUMN IF NOT EXISTS poster text;
 `;
 
 const CREATE_SETTINGS_SQL = `
@@ -67,6 +70,12 @@ CREATE TABLE IF NOT EXISTS settings (
 
 // Ключ таблицы settings со списком URL-исключений для автозаписи просмотров (JSON-массив строк).
 const WATCHED_URL_EXCLUSIONS_KEY = 'watched_url_exclusions';
+// Ключ таблицы settings с флагами отображения постер-фона в календаре (JSON-объект).
+const POSTER_SETTINGS_KEY = 'calendar_poster_settings';
+const DEFAULT_POSTER_SETTINGS = Object.freeze({
+  showChipPosters: true,
+  showDialogPosters: true,
+});
 
 /**
  * Создаёт пул PostgreSQL, проверяет схему и возвращает интерфейс доступа к данным.
@@ -509,14 +518,14 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
 /**
  * Вставляет медиа-событие, событие-команду или запись просмотра (watched) в PostgreSQL.
  * @param {Pool} pool Пул соединений PostgreSQL.
- * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid по умолчанию null.
+ * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid и poster по умолчанию null.
  * @returns {Promise<object>} Созданная запись.
  * @throws {Error} Если запрос вставки не выполнен.
  */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
-    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;`;
+    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *;`;
   const values = [
     event.kind || 'media',
     event.mediaUrl ?? null,
@@ -531,6 +540,7 @@ async function insertEvent(pool, event) {
     event.createdBy,
     event.status ?? 'scheduled',
     event.kpid ?? null,
+    event.poster ?? null,
   ];
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }
@@ -547,6 +557,7 @@ async function updateEvent(pool, event) {
     SET kind = $3, media_url = $4, media_type = $5, media_id = $6,
       command_id = $7, command_query = $8,
       title = $9, start_at = $10, end_at = $11, skip_current = $12,
+      poster = $13,
       version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
   const values = [
@@ -562,6 +573,7 @@ async function updateEvent(pool, event) {
     event.startAt,
     event.endAt,
     event.skipCurrent,
+    event.poster ?? null,
   ];
   return (await queryWithTrace(pool, sql, values, 'update event')).rows[0] || null;
 }
@@ -634,6 +646,41 @@ function buildSettingsQueries(pool) {
      * @throws {Error} Если UPSERT завершился ошибкой.
      */
     saveWatchedUrlExclusions: (urls) => saveSetting(pool, WATCHED_URL_EXCLUSIONS_KEY, urls),
+    /**
+     * Читает настройки отображения постер-фона в календаре (по умолчанию оба флага включены).
+     * @returns {Promise<{showChipPosters: boolean, showDialogPosters: boolean}>} Нормализованные флаги постеров.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadPosterSettings: async () => {
+      const value = await getSetting(pool, POSTER_SETTINGS_KEY);
+      return normalizePosterSettings(value);
+    },
+    /**
+     * Сохраняет настройки отображения постер-фона в календаре.
+     * @param {{showChipPosters: boolean, showDialogPosters: boolean}} posterSettings Проверенные флаги постеров.
+     * @returns {Promise<{showChipPosters: boolean, showDialogPosters: boolean}>} Сохранённые нормализованные флаги.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    savePosterSettings: async (posterSettings) => {
+      const saved = await saveSetting(pool, POSTER_SETTINGS_KEY, normalizePosterSettings(posterSettings));
+      return normalizePosterSettings(saved);
+    },
+  };
+}
+
+/**
+ * Приводит JSONB-значение настроек постеров к полному объекту булевых флагов.
+ * @param {*} value Сырое значение из БД или параметра сохранения.
+ * @returns {{showChipPosters: boolean, showDialogPosters: boolean}} Объект с дефолтами true.
+ */
+function normalizePosterSettings(value) {
+  return {
+    showChipPosters: typeof value?.showChipPosters === 'boolean'
+      ? value.showChipPosters
+      : DEFAULT_POSTER_SETTINGS.showChipPosters,
+    showDialogPosters: typeof value?.showDialogPosters === 'boolean'
+      ? value.showDialogPosters
+      : DEFAULT_POSTER_SETTINGS.showDialogPosters,
   };
 }
 

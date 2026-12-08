@@ -6,6 +6,7 @@ const ADMIN_REFRESH_INTERVAL_MS = 15_000;
 const adminApiBase = '/admin/api';
 let currentEvents = [];
 let isWatchedExclusionsDirty = false;
+let isSavingPosterSettings = false;
 
 /**
  * Настраивает вкладки, кнопки и форму настроек, затем загружает состояние админки.
@@ -21,6 +22,8 @@ function initializeAdminPage() {
   document.querySelector('#event-status-filter').addEventListener('change', renderAdminEvents);
   document.querySelector('#watched-exclusions-input').addEventListener('input', handleWatchedExclusionsInput);
   document.querySelector('#save-watched-exclusions').addEventListener('click', () => void saveWatchedExclusions());
+  document.querySelector('#poster-chips-toggle').addEventListener('change', () => void savePosterSettings());
+  document.querySelector('#poster-dialog-toggle').addEventListener('change', () => void savePosterSettings());
   void refreshAdminPage(true);
   window.setInterval(() => void refreshAdminPage(), ADMIN_REFRESH_INTERVAL_MS);
 }
@@ -46,15 +49,17 @@ function showAdminTab(tabName) {
  */
 async function refreshAdminPage(forceReloadSettings = false) {
   try {
-    const [status, events, exclusions] = await Promise.all([
+    const [status, events, exclusions, posterSettings] = await Promise.all([
       fetchAdminApi('/status'),
       fetchAdminApi('/events'),
       fetchAdminApi('/settings/watched-exclusions'),
+      fetchAdminApi('/settings/posters'),
     ]);
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
     renderAdminEvents();
     renderWatchedExclusions(exclusions?.urls, forceReloadSettings);
+    renderPosterSettings(posterSettings);
     document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
       .map((entry) => JSON.stringify(entry))
@@ -450,6 +455,69 @@ function parseWatchedExclusionsInput(rawValue) {
 function formatWatchedExclusions(urls) {
   if (!Array.isArray(urls)) return '';
   return urls.join(', ');
+}
+
+/**
+ * Синхронизирует переключатели постер-фона с серверным состоянием, если сохранение не идёт прямо сейчас.
+ * @param {{showChipPosters?: boolean, showDialogPosters?: boolean} | undefined} posterSettings Флаги с сервера.
+ * @returns {void} Обновляет checked у обоих переключателей.
+ */
+function renderPosterSettings(posterSettings) {
+  if (isSavingPosterSettings || !posterSettings) return;
+  document.querySelector('#poster-chips-toggle').checked = posterSettings.showChipPosters !== false;
+  document.querySelector('#poster-dialog-toggle').checked = posterSettings.showDialogPosters !== false;
+}
+
+/**
+ * Сохраняет настройки отображения постер-фона и уведомляет встроенный админский календарь.
+ * @returns {Promise<void>} Завершается после ответа admin API.
+ */
+async function savePosterSettings() {
+  const chipsToggle = document.querySelector('#poster-chips-toggle');
+  const dialogToggle = document.querySelector('#poster-dialog-toggle');
+  const statusElement = document.querySelector('#poster-settings-status');
+  const errorElement = document.querySelector('#poster-settings-error');
+  const payload = {
+    showChipPosters: chipsToggle.checked,
+    showDialogPosters: dialogToggle.checked,
+  };
+  isSavingPosterSettings = true;
+  chipsToggle.disabled = true;
+  dialogToggle.disabled = true;
+  statusElement.textContent = 'Сохранение…';
+  errorElement.hidden = true;
+  try {
+    const saved = await fetchAdminApi('/settings/posters', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    chipsToggle.checked = saved.showChipPosters !== false;
+    dialogToggle.checked = saved.showDialogPosters !== false;
+    statusElement.textContent = 'Сохранено';
+    notifyAdminCalendarPosterSettings(saved);
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+  } finally {
+    isSavingPosterSettings = false;
+    chipsToggle.disabled = false;
+    dialogToggle.disabled = false;
+  }
+}
+
+/**
+ * Передаёт обновлённые флаги постеров во встроенный iframe /admin/calendar (same-origin).
+ * @param {{showChipPosters: boolean, showDialogPosters: boolean}} posterSettings Сохранённые флаги постеров.
+ * @returns {void} Отправляет postMessage встроенному календарю администратора.
+ */
+function notifyAdminCalendarPosterSettings(posterSettings) {
+  const frame = document.querySelector('#admin-calendar-frame');
+  if (!frame?.contentWindow) return;
+  frame.contentWindow.postMessage(
+    { type: 'admin-poster-settings', posterSettings },
+    window.location.origin,
+  );
 }
 
 /**

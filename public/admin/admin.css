@@ -317,6 +317,27 @@ select {
   gap: 10px;
 }
 
+.settings-block + .settings-block {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #30363d;
+}
+
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.settings-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #1f883d;
+  cursor: pointer;
+}
+
 .settings-block h3 {
   margin-bottom: 0;
 }
