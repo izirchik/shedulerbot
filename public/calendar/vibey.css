@@ -534,6 +534,18 @@
   display: none;
 }
 
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event.fc-event--has-poster .fc-event-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibey-demo.fc:not(.vibey-compact) .fc-daygrid-dot-event.fc-event--has-poster .fc-event-status-dot {
+  order: 3;
+  margin-left: auto;
+}
+
 .vibey-demo.fc:not(.vibey-compact) .fc-daygrid-block-event.fc-event--has-poster .fc-event-main {
   display: flex;
   align-items: center;
