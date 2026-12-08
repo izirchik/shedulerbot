@@ -75,7 +75,10 @@
 
   <dialog id="event-dialog">
     <form id="event-form" method="dialog">
-      <h2 id="event-form-title">Новое событие</h2>
+      <div class="event-form-header">
+        <h2 id="event-form-title">Новое событие</h2>
+        <img id="event-poster-preview" class="event-poster-preview" alt="" hidden>
+      </div>
       <label>Название
         <input id="event-title" name="title" maxlength="200" required autocomplete="off">
       </label>

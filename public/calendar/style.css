@@ -432,6 +432,33 @@ dialog::backdrop {
   font-size: 1.25rem;
 }
 
+.event-form-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 7px;
+  /* Половина от grid gap (#event-form: 14px) для уменьшения отступа до поля «Название» в 2 раза. */
+  margin-bottom: -7px;
+}
+
+.event-form-header h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.event-poster-preview {
+  display: block;
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  max-width: 180px;
+  max-height: 165px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 45%);
+  object-fit: cover;
+}
+
 /* Статус failed в заголовке карточки: «Ошибка выполнения» красным, отдельно от названия. */
 #event-form-title .event-status-label--error {
   color: #ff8182;

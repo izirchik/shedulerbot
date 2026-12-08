@@ -71,6 +71,7 @@ const eventErrorPanel = document.querySelector('#event-error-panel');
 const eventErrorPanelText = document.querySelector('#event-error-panel-text');
 const eventForm = document.querySelector('#event-form');
 const eventError = document.querySelector('#event-error');
+const eventPosterPreview = document.querySelector('#event-poster-preview');
 
 /**
  * Настраивает календарь, подключение, форму и подпись локального часового пояса.
@@ -121,6 +122,9 @@ function registerCalendarControls() {
   });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   calendarDialog.addEventListener('close', clearEventDialogPoster);
+  eventPosterPreview.addEventListener('error', () => {
+    eventPosterPreview.hidden = true;
+  });
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
   document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
@@ -270,7 +274,11 @@ function setCompactMode(compact) {
   }
   mountCompactExpandButton();
   updateCalendarEditingState();
-  applyMineFilter();
+  if (state.calendar && state.events.size > 0) {
+    rerenderCalendarEvents();
+  } else {
+    applyMineFilter();
+  }
   notifyParentCalendarMode(state.isCompactMode);
   if (wasCompact && !state.isCompactMode) {
     requestExpandAuthorization();
@@ -913,19 +921,34 @@ function applyCalendarChange(change) {
 }
 
 /**
+ * Проверяет, должен ли чипс события отображаться с постер-фоном в текущем режиме календаря.
+ * @param {object | null | undefined} event Событие календаря.
+ * @returns {boolean} True для полного календаря при включённой настройке и валидном URL постера.
+ */
+function shouldShowChipPoster(event) {
+  return !state.isCompactMode
+      && state.posterSettings.showChipPosters
+      && Boolean(parseSafeHttpUrl(event?.poster));
+}
+
+/**
  * Преобразует сохранённое событие в безопасную модель FullCalendar.
+ * Класс fc-event--has-poster задаётся в модели события, чтобы перерисовки FullCalendar не сбрасывали его.
  * @param {object} event Событие из Socket.IO или admin API.
  * @returns {object} Данные FullCalendar; только scheduled можно перетаскивать или менять по длительности.
  */
 function toCalendarEvent(event) {
+  const hasPoster = shouldShowChipPoster(event);
+  const classNames = [`fc-event--${event.status}`];
+  if (hasPoster) classNames.push('fc-event--has-poster');
   return {
     id: event.id,
     title: event.title,
     start: event.start_at,
     end: event.end_at,
-    classNames: [`fc-event--${event.status}`],
-    backgroundColor: eventColor(event.status),
-    borderColor: eventColor(event.status),
+    classNames,
+    backgroundColor: hasPoster ? '#141414' : eventColor(event.status),
+    borderColor: hasPoster ? 'rgba(255, 255, 255, 0.22)' : eventColor(event.status),
     editable: event.status === 'scheduled',
     durationEditable: event.status === 'scheduled',
     extendedProps: { status: event.status, source: event, created_by: event.created_by },
@@ -1069,8 +1092,8 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
 }
 
 /**
- * Обновляет заблюренный постер-фон карточки #event-dialog, включая live-превью по ссылке YouTube.
- * @returns {void} Добавляет или снимает класс .event-dialog--has-poster и CSS-переменную фона.
+ * Обновляет заблюренный постер-фон и миниатюру постера карточки #event-dialog, включая live-превью по ссылке YouTube.
+ * @returns {void} Добавляет или снимает класс .event-dialog--has-poster, CSS-переменную фона и <img> справа от заголовка.
  */
 function updateEventDialogPoster() {
   const posterUrl = resolveEventDialogPosterUrl();
@@ -1080,15 +1103,21 @@ function updateEventDialogPoster() {
   }
   calendarDialog.style.setProperty('--dialog-poster-url', formatCssUrl(posterUrl));
   calendarDialog.classList.add('event-dialog--has-poster');
+  if (eventPosterPreview.getAttribute('src') !== posterUrl) {
+    eventPosterPreview.src = posterUrl;
+  }
+  eventPosterPreview.hidden = false;
 }
 
 /**
- * Снимает постер-фон с карточки #event-dialog.
- * @returns {void} Очищает CSS-класс и переменную фона.
+ * Снимает постер-фон и скрывает миниатюру постера на карточке #event-dialog.
+ * @returns {void} Очищает CSS-класс, переменную фона и атрибут src миниатюры.
  */
 function clearEventDialogPoster() {
   calendarDialog.classList.remove('event-dialog--has-poster');
   calendarDialog.style.removeProperty('--dialog-poster-url');
+  eventPosterPreview.hidden = true;
+  eventPosterPreview.removeAttribute('src');
 }
 
 /**
@@ -1714,7 +1743,10 @@ function applyMineFilter() {
   for (const event of state.calendar.getEvents()) {
     const isMine = String(event.extendedProps.created_by || '').toLowerCase()
         === String(state.actor?.username || '').toLowerCase();
-    event.setProp('display', onlyMine && !isMine ? 'none' : 'auto');
+    const nextDisplay = onlyMine && !isMine ? 'none' : 'auto';
+    if (event.display !== nextDisplay) {
+      event.setProp('display', nextDisplay);
+    }
   }
 }
 
