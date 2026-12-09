@@ -584,14 +584,14 @@
 }
 
 :root.dark body button.event-kp-about-toggle {
-  border-color: rgb(255 255 255 / 14%);
-  color: #f3f4f6;
-  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 8%);
+  color: #f4f6f9;
+  background: rgb(36 41 52 / 92%);
 }
 
 :root.dark body button.event-kp-about-toggle:hover {
-  border-color: rgb(255 255 255 / 24%);
-  background: rgb(255 255 255 / 11%);
+  border-color: rgb(255 255 255 / 16%);
+  background: rgb(46 53 67 / 96%);
 }
 
 :root.dark body button.event-kp-facts-toggle {

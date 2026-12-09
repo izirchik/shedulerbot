@@ -507,15 +507,15 @@ dialog::backdrop {
   flex-direction: column;
 }
 
-/* Обёртка подложки coverUrl охватывает верхнюю полосу, hero-шапку и блок жанров/описания/кнопки «О фильме»,
+/* Обёртка подложки coverUrl охватывает hero-шапку и блок жанров/описания/кнопки «О фильме»,
    но не включает раскрываемую панель #event-kp-about-panel, чтобы обложка не растягивалась при раскрытии. */
 .event-kp-backdrop-wrap {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   margin: -14px -20px 0;
-  padding: 24px 20px 12px;
+  padding: 18px 20px 10px;
   overflow: hidden;
   isolation: isolate;
 }
@@ -537,8 +537,8 @@ dialog::backdrop {
   transform: scale(1.12);
 }
 
-/* Трёхзонное затемнение подложки: сверху лёгкое, по центру сильнее для читаемости текста hero,
-   внизу (жанры, короткое описание, «О фильме») обложка едва заметна и растворяется в фоне карточки. */
+/* Плавное затемнение подложки от самого верхнего края (без отдельной светлой полосы):
+   надежно приглушает обложку за текстом hero и мягко растворяет её в фоне карточки к блоку жанров и описания. */
 .event-kp-backdrop-wrap::after {
   content: '';
   position: absolute;
@@ -546,12 +546,10 @@ dialog::backdrop {
   z-index: 0;
   background: linear-gradient(
     180deg,
-    rgb(21 24 30 / 18%) 0%,
-    rgb(21 24 30 / 30%) 14%,
-    rgb(21 24 30 / 64%) 22%,
-    rgb(21 24 30 / 74%) 54%,
-    rgb(21 24 30 / 88%) 64%,
-    rgb(21 24 30 / 95%) 88%,
+    rgb(21 24 30 / 48%) 0%,
+    rgb(21 24 30 / 62%) 32%,
+    rgb(21 24 30 / 82%) 56%,
+    rgb(21 24 30 / 95%) 74%,
     #15181e 100%
   );
   pointer-events: none;
@@ -570,11 +568,11 @@ dialog::backdrop {
   z-index: 1;
   display: block;
   flex: 0 0 auto;
-  width: 104px;
+  width: 108px;
   aspect-ratio: 2 / 3;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 55%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
   object-fit: cover;
 }
 
@@ -593,8 +591,8 @@ dialog::backdrop {
   align-self: flex-start;
   width: auto;
   height: auto;
-  max-width: 230px;
-  max-height: 52px;
+  max-width: 250px;
+  max-height: 56px;
   object-fit: contain;
   object-position: left center;
   filter: drop-shadow(0 2px 8px rgb(0 0 0 / 65%));
@@ -602,7 +600,7 @@ dialog::backdrop {
 
 #event-form .event-kp-title {
   margin: 0;
-  font-size: 1.45rem;
+  font-size: 1.5rem;
   font-weight: 800;
   line-height: 1.15;
   color: #ffffff;
@@ -611,9 +609,9 @@ dialog::backdrop {
 
 .event-kp-original-title {
   margin: 0;
-  font-size: 0.9rem;
-  color: #c2c9d6;
-  text-shadow: 0 1px 4px rgb(0 0 0 / 80%);
+  font-size: 0.92rem;
+  color: #a7b0be;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 75%);
 }
 
 .event-kp-meta {
@@ -621,20 +619,20 @@ dialog::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 0.88rem;
-  color: #e2e7f0;
-  text-shadow: 0 1px 4px rgb(0 0 0 / 80%);
+  font-size: 0.9rem;
+  color: #d5dce6;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 75%);
 }
 
 .event-kp-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
-  border: 1px solid rgb(255 255 255 / 26%);
+  padding: 2px 7px;
+  border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 5px;
-  background: rgb(20 24 31 / 62%);
-  color: #f3f4f6;
-  font-size: 0.78rem;
+  background: rgb(35 40 50 / 84%);
+  color: #e6ebf2;
+  font-size: 0.8rem;
   font-weight: 600;
   line-height: 1.25;
   text-shadow: none;
@@ -642,31 +640,31 @@ dialog::backdrop {
 
 .event-kp-director {
   margin: 0;
-  font-size: 0.88rem;
-  color: #e2e7f0;
-  text-shadow: 0 1px 4px rgb(0 0 0 / 80%);
+  font-size: 0.9rem;
+  color: #d5dce6;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 75%);
 }
 
 .event-kp-ratings {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .event-kp-rating-pill {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 5px 11px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 8px;
-  background: rgb(24 28 36 / 84%);
-  backdrop-filter: blur(6px);
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 10px;
+  background: rgb(35 40 50 / 88%);
+  backdrop-filter: blur(8px);
 }
 
 .event-kp-rating-score {
-  font-size: 0.98rem;
+  font-size: 1.02rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -688,8 +686,8 @@ dialog::backdrop {
 }
 
 .event-kp-rating-label {
-  font-size: 0.8rem;
-  color: #b4bcc9;
+  font-size: 0.82rem;
+  color: #9ea7b8;
 }
 
 .event-kp-summary {
@@ -704,28 +702,29 @@ dialog::backdrop {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   overflow: hidden;
 }
 
 .event-kp-genre-chip {
   flex: 0 0 auto;
-  padding: 4px 11px;
-  border: 1px solid rgb(255 255 255 / 12%);
+  padding: 5px 13px;
+  border: 1px solid rgb(255 255 255 / 6%);
   border-radius: 999px;
-  background: rgb(255 255 255 / 7%);
-  color: #dce2ec;
-  font-size: 0.82rem;
+  background: rgb(36 41 52 / 92%);
+  color: #d8dee9;
+  font-size: 0.86rem;
+  font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
 }
 
 .event-kp-short-description {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   font-weight: 700;
-  line-height: 1.4;
-  color: #f5f7fa;
+  line-height: 1.42;
+  color: #f4f6f9;
 }
 
 .event-kp-about-toggle {
@@ -735,10 +734,10 @@ dialog::backdrop {
   gap: 8px;
   align-self: flex-start;
   padding: 6px 14px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 8px;
-  background: rgb(255 255 255 / 6%);
-  color: #f3f4f6;
+  background: rgb(36 41 52 / 92%);
+  color: #f4f6f9;
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
