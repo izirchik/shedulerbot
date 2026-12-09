@@ -387,47 +387,20 @@ dialog::backdrop {
   background: rgb(31 35 40 / 55%);
 }
 
-#event-dialog.event-dialog--has-poster {
+#event-dialog {
+  --kp-surface-bg: rgb(38 38 38 / 90%);
+  width: min(700px, calc(100vw - 20px));
+  max-height: calc(100vh - 12px);
   overflow: hidden;
-  isolation: isolate;
-}
-
-#event-dialog.event-dialog--has-poster::before {
-  content: '';
-  position: absolute;
-  inset: -16px;
-  z-index: 0;
-  background-image: var(--dialog-poster-url);
-  background-position: center;
-  background-size: 100% 100%;
-  background-position: center;
-  background-repeat: no-repeat;
-  filter: blur(14px) brightness(0.35);
-  transform: scale(1.08);
-  pointer-events: none;
-
-}
-
-#event-dialog.event-dialog--has-poster::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background: rgb(12 12 12 / 60%);
-  pointer-events: none;
-}
-
-#event-dialog.event-dialog--has-poster #event-form {
-  position: relative;
-  z-index: 1;
-  max-height: 92vh;
 }
 
 #event-form {
   display: grid;
-  gap: 14px;
-  padding: 20px;
-  overflow: auto;
+  gap: 10px;
+  max-height: calc(100vh - 14px);
+  padding: 14px 20px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 #event-form h2 {
@@ -440,8 +413,7 @@ dialog::backdrop {
   align-items: flex-start;
   justify-content: space-between;
   gap: 7px;
-  /* Половина от grid gap (#event-form: 14px) для уменьшения отступа до поля «Название» в 2 раза. */
-  margin-bottom: -7px;
+  margin-bottom: -4px;
 }
 
 .event-form-header h2 {
@@ -449,68 +421,12 @@ dialog::backdrop {
   min-width: 0;
 }
 
-.event-poster-preview {
-  display: block;
-  flex: 0 0 auto;
-  width: auto;
-  height: auto;
-  max-width: 180px;
-  max-height: 165px;
-  border: 1px solid rgb(255 255 255 / 18%);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 45%);
-  object-fit: cover;
-}
-
-#event-dialog.event-dialog--has-kinopoisk {
-  --kp-surface-bg: rgb(38 38 38 / 90%);
-  width: min(700px, calc(100vw - 20px));
-  max-height: calc(100vh - 12px);
-  overflow: hidden;
-}
-
-#event-dialog.event-dialog--has-kinopoisk::before,
-#event-dialog.event-dialog--has-kinopoisk::after {
-  display: none;
-}
-
-#event-dialog.event-dialog--has-kinopoisk #event-form {
-  gap: 10px;
-  max-height: calc(100vh - 14px);
-  padding: 14px 20px 16px;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-#event-dialog.event-dialog--has-kinopoisk #event-form label {
-  gap: 4px;
-}
-
-#event-dialog.event-dialog--has-kinopoisk #event-form .event-kpid-field {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-}
-
-#event-dialog.event-dialog--has-kinopoisk #event-form input:not([type="checkbox"]),
-#event-dialog.event-dialog--has-kinopoisk #event-form select {
-  min-height: 36px;
-  padding: 6px 9px;
-  border: 0;
-  background: var(--kp-surface-bg);
-}
-
-#event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button {
+#event-form .dialog-actions button {
   border: 0;
 }
 
-#event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button:not(.danger-button) {
+#event-form .dialog-actions button:not(.danger-button) {
   background: var(--kp-surface-bg);
-}
-
-#event-dialog.event-dialog--has-kinopoisk #event-form .checkbox-label {
-  gap: 6px;
 }
 
 .event-kp-section {
@@ -574,6 +490,10 @@ dialog::backdrop {
   gap: 16px;
 }
 
+.event-kp-hero--media {
+  align-items: center;
+}
+
 .event-kp-poster {
   position: relative;
   z-index: 1;
@@ -585,6 +505,11 @@ dialog::backdrop {
   border-radius: 10px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
   object-fit: cover;
+}
+
+.event-kp-poster--wide {
+  width: 176px;
+  aspect-ratio: 16 / 9;
 }
 
 .event-kp-hero-content {
@@ -971,14 +896,22 @@ dialog::backdrop {
 }
 
 /* Статус failed в заголовке карточки: «Ошибка выполнения» красным, отдельно от названия. */
-#event-form-title .event-status-label--error {
+#event-form-title .event-status-label--error,
+.event-kp-status--error {
   color: #ff8182;
 }
 
-#event-form label,
-#event-form .event-kpid-field {
+#event-form label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+  font-weight: 600;
+}
+
+#event-form .event-kpid-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
   font-weight: 600;
 }
 
@@ -996,17 +929,18 @@ dialog::backdrop {
 #event-form input:not([type="checkbox"]),
 #event-form select {
   width: 100%;
-  min-height: 38px;
-  padding: 7px 9px;
-  border: 1px solid #d0d7de;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 0;
   border-radius: 6px;
   color: inherit;
-  background: white;
+  background: var(--kp-surface-bg);
 }
 
 #event-form .checkbox-label {
   display: flex;
   align-items: flex-start;
+  gap: 6px;
   font-weight: 400;
 }
 
@@ -1073,6 +1007,10 @@ dialog::backdrop {
 
   .event-kp-poster {
     width: 88px;
+  }
+
+  .event-kp-poster--wide {
+    width: 132px;
   }
 
   .event-kp-logo {

@@ -37,6 +37,15 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const isEmbeddedCalendar = new URLSearchParams(window.location.search).has('embed');
 const initialCompactMode = !isAdminCalendar && new URLSearchParams(window.location.search).get('view') !== 'full';
+const EVENT_STATUS_LABELS = {
+  scheduled: 'Запланировано',
+  processing: 'Выполняется',
+  command_sent: 'Команда отправлена',
+  completed: 'Выполнено',
+  watched: 'Смотрели',
+  failed: 'Ошибка выполнения',
+  missed: 'Пропущено',
+};
 const FULL_HEADER_TOOLBAR = {
   left: '',
   center: 'prev,today,next',
@@ -56,6 +65,7 @@ const state = {
   botOnline: false,
   pendingAuthorization: null,
   selectedEvent: null,
+  eventDialogOpenSeq: 0,
   isSaving: false,
   isCompactMode: initialCompactMode,
   compactSlide: null,
@@ -81,10 +91,10 @@ const eventErrorPanel = document.querySelector('#event-error-panel');
 const eventErrorPanelText = document.querySelector('#event-error-panel-text');
 const eventForm = document.querySelector('#event-form');
 const eventError = document.querySelector('#event-error');
-const eventPosterPreview = document.querySelector('#event-poster-preview');
 const eventFormHeader = document.querySelector('#event-form-header');
 const eventKpSection = document.querySelector('#event-kp-section');
 const eventKpHeroBg = document.querySelector('#event-kp-hero-bg');
+const eventKpHero = document.querySelector('#event-kp-hero');
 const eventKpPoster = document.querySelector('#event-kp-poster');
 const eventKpLogo = document.querySelector('#event-kp-logo');
 const eventKpTitle = document.querySelector('#event-kp-title');
@@ -92,6 +102,7 @@ const eventKpOriginalTitle = document.querySelector('#event-kp-original-title');
 const eventKpMeta = document.querySelector('#event-kp-meta');
 const eventKpDirector = document.querySelector('#event-kp-director');
 const eventKpRatings = document.querySelector('#event-kp-ratings');
+const eventKpSummary = document.querySelector('#event-kp-summary');
 const eventKpGenres = document.querySelector('#event-kp-genres');
 const eventKpShortDescription = document.querySelector('#event-kp-short-description');
 const eventKpAboutToggle = document.querySelector('#event-kp-about-toggle');
@@ -156,11 +167,8 @@ function registerCalendarControls() {
   });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   calendarDialog.addEventListener('close', () => {
-    clearEventDialogPoster();
+    state.eventDialogOpenSeq += 1;
     clearEventKinopoiskView();
-  });
-  eventPosterPreview.addEventListener('error', () => {
-    eventPosterPreview.hidden = true;
   });
   eventKpHeroBg.addEventListener('error', handleEventKinopoiskHeroBgError);
   eventKpPoster.addEventListener('error', () => {
@@ -175,8 +183,9 @@ function registerCalendarControls() {
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
   document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
-  document.querySelector('#event-kind').addEventListener('change', updateEventKindFields);
-  document.querySelector('#event-media-url').addEventListener('input', updateEventDialogPoster);
+  document.querySelector('#event-kind').addEventListener('change', () => updateEventKindFields());
+  document.querySelector('#event-media-url').addEventListener('input', () => syncEventDialogHeader());
+  document.querySelector('#event-title').addEventListener('input', () => syncEventDialogHeader());
   document.querySelector('#mine-only').addEventListener('change', applyMineFilter);
   if (isAdminCalendar) {
     window.addEventListener('message', handleAdminPosterSettingsMessage);
@@ -961,7 +970,7 @@ function applyCalendarChange(change) {
     renderEventFormTitle(event, true);
     renderEventKpid(event);
     applyEventFormAccessState(event, false);
-    updateEventDialogPoster();
+    syncEventDialogHeader();
     if (!eventErrorPanel.hidden && event.error_message) {
       eventErrorPanelText.textContent = event.error_message;
     }
@@ -1151,15 +1160,18 @@ function openSelectedEventError() {
   button.setAttribute('aria-expanded', 'true');
 }
 
+// Конвейер открытия карточки события: заполнение полей → загрузка метаданных Кинопоиска (при наличии kpid,
+// до showModal чтобы исключить мелькание старого вида) → единый рендер шапки → открытие диалога.
 /**
  * Открывает форму создания или редактирования выбранного события.
  * @param {object | null} event Сохранённое событие либо null для создания.
  * @param {Date | null} [selectedStart=null] Начало диапазона выбранного слота.
  * @param {Date | null} [selectedEnd=null] Конец диапазона выбранного слота.
  * @param {boolean} [readOnly=false] Открывает событие только для просмотра.
- * @returns {void} Заполняет и показывает форму.
+ * @returns {Promise<void>} Завершается после рендера шапки и открытия модального диалога.
  */
-function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly = false) {
+async function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly = false) {
+  const openSeq = ++state.eventDialogOpenSeq;
   const isEditing = Boolean(event);
   state.selectedEvent = event;
   eventForm.reset();
@@ -1179,12 +1191,14 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   renderEventKpid(event);
   applyEventFormAccessState(event, readOnly);
   updateSkipWarning();
-  updateEventKindFields();
-  updateEventDialogPoster();
+  updateEventKindFields({ skipHeaderSync: true });
   clearEventKinopoiskView();
+  let kinopoiskInfo = null;
   if (event?.id && parseSafeHttpUrl(event?.kpid)) {
-    void loadEventKinopoiskInfo(event);
+    kinopoiskInfo = await fetchEventKinopoiskInfo(event.id);
+    if (state.eventDialogOpenSeq !== openSeq || state.selectedEvent?.id !== event.id) return;
   }
+  syncEventDialogHeader(kinopoiskInfo);
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
   // В режиме просмотра поля выше disabled, и showModal() переводит автофокус на ссылку Кинопоиска.
@@ -1195,18 +1209,19 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
 }
 
 /**
- * Сбрасывает шапку и раскрывающийся блок «О фильме» к штатному виду карточки события.
- * @returns {void} Скрывает секцию Кинопоиска, сворачивает спойлеры и возвращает стандартный заголовок.
+ * Сбрасывает hero-шапку и раскрывающийся блок «О фильме» к базовому заголовку карточки события.
+ * @returns {void} Скрывает hero-секцию, сворачивает спойлеры и возвращает стандартный заголовок.
  */
 function clearEventKinopoiskView() {
-  calendarDialog.classList.remove('event-dialog--has-kinopoisk');
   eventFormHeader.hidden = false;
   eventKpSection.hidden = true;
+  eventKpHero.classList.remove('event-kp-hero--media');
   eventKpHeroBg.hidden = true;
   eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
   eventKpHeroBg.dataset.fallbackPoster = '';
   eventKpHeroBg.removeAttribute('src');
   eventKpPoster.hidden = true;
+  eventKpPoster.classList.remove('event-kp-poster--wide');
   eventKpPoster.removeAttribute('src');
   eventKpLogo.hidden = true;
   eventKpLogo.removeAttribute('src');
@@ -1220,6 +1235,7 @@ function clearEventKinopoiskView() {
   eventKpDirector.textContent = '';
   eventKpRatings.hidden = true;
   eventKpRatings.replaceChildren();
+  eventKpSummary.hidden = true;
   eventKpGenres.hidden = true;
   eventKpGenres.replaceChildren();
   eventKpShortDescription.hidden = true;
@@ -1259,56 +1275,118 @@ function toggleEventKinopoiskFacts() {
   eventKpFactsToggle.setAttribute('aria-expanded', String(!isExpanded));
 }
 
-// Конвейер загрузки метаданных Кинопоиска: чтение кеша → fetch /calendar/api/events/:id/kinopoisk →
-// проверка актуальности выбранного события → renderEventKinopoiskView.
+// Конвейер загрузки метаданных Кинопоиска: чтение кеша → fetch /calendar/api/events/:id/kinopoisk → сохранение в кеш.
 /**
- * Загружает сохранённые метаданные Кинопоиска для выбранного события и отрисовывает расширенную шапку.
- * @param {object} event Выбранное событие календаря со ссылкой kpid.
- * @returns {Promise<void>} Завершается после попытки загрузки и рендера; ошибки не ломают карточку.
+ * Загружает сохранённые метаданные Кинопоиска для события по его идентификатору с кешированием в памяти.
+ * @param {string} eventId Идентификатор события в БД.
+ * @returns {Promise<object | null>} Объект kinopoisk_info либо null при отсутствии данных или сетевой ошибке.
  */
-async function loadEventKinopoiskInfo(event) {
-  const eventId = event.id;
+async function fetchEventKinopoiskInfo(eventId) {
   if (state.kinopoiskInfoCache.has(eventId)) {
-    const cached = state.kinopoiskInfoCache.get(eventId);
-    if (cached?.film && state.selectedEvent?.id === eventId) {
-      renderEventKinopoiskView(event, cached);
-    }
-    return;
+    return state.kinopoiskInfoCache.get(eventId);
   }
   try {
     const response = await fetch(`/calendar/api/events/${encodeURIComponent(eventId)}/kinopoisk`, {
       headers: { Accept: 'application/json' },
     });
-    if (!response.ok) return;
+    if (!response.ok) return null;
     const payload = await response.json();
     const kinopoiskInfo = payload?.kinopoiskInfo ?? null;
     state.kinopoiskInfoCache.set(eventId, kinopoiskInfo);
-    if (kinopoiskInfo?.film && state.selectedEvent?.id === eventId) {
-      renderEventKinopoiskView(event, kinopoiskInfo);
-    }
+    return kinopoiskInfo;
   } catch {
     // Сетевой сбой загрузки метаданных не мешает просмотру и редактированию самого события.
+    return null;
   }
 }
 
-// Конвейер отрисовки карточки Кинопоиска: шапка hero → жанры (до 5 в 1 строку) →
-// короткое описание → блок «О фильме» (описание, актёры, награды, скрытые факты) → переключение классов диалога.
+/**
+ * Синхронизирует шапку карточки события в едином hero-стиле для Кинопоиска, YouTube и событий с постером.
+ * @param {object | null} [kinopoiskInfo=null] Явно переданный снимок kinopoisk_info (иначе берётся из кеша).
+ * @returns {void} Отрисовывает hero-шапку либо возвращает базовый заголовок.
+ */
+function syncEventDialogHeader(kinopoiskInfo = null) {
+  const event = state.selectedEvent;
+  const resolvedKinopoiskInfo = kinopoiskInfo
+      || (event?.id && state.kinopoiskInfoCache.has(event.id) ? state.kinopoiskInfoCache.get(event.id) : null);
+  if (resolvedKinopoiskInfo?.film && event) {
+    renderEventKinopoiskView(event, resolvedKinopoiskInfo);
+    return;
+  }
+  const posterUrl = resolveEventDialogPosterUrl();
+  if (posterUrl) {
+    renderEventPosterHero(event, posterUrl);
+    return;
+  }
+  clearEventKinopoiskView();
+}
+
+// Конвейер отрисовки карточки Кинопоиска: сброс → шапка hero → жанры (до 5 в 1 строку) →
+// короткое описание → блок «О фильме» (описание, актёры, награды, скрытые факты) → показ hero-секции.
 /**
  * Заполняет расширенную шапку Кинопоиска и блок «О фильме» для открытого события.
  * @param {object} event Выбранное событие календаря.
  * @param {object} kinopoiskInfo Снимок метаданных из kinopoisk_info.
- * @returns {void} Обновляет DOM карточки и переключает диалог в режим Кинопоиска.
+ * @returns {void} Обновляет DOM карточки и включает hero-секцию Кинопоиска.
  */
 function renderEventKinopoiskView(event, kinopoiskInfo) {
   const film = kinopoiskInfo.film;
   if (!film || typeof film !== 'object') return;
+  clearEventKinopoiskView();
   renderEventKinopoiskHero(event, film, kinopoiskInfo.staff);
   renderEventKinopoiskGenres(film);
   renderEventKinopoiskShortDescription(film);
   renderEventKinopoiskAbout(kinopoiskInfo);
-  calendarDialog.classList.add('event-dialog--has-kinopoisk');
+  eventKpSummary.hidden = eventKpGenres.hidden && eventKpShortDescription.hidden && eventKpAboutToggle.hidden;
   eventFormHeader.hidden = true;
   eventKpSection.hidden = false;
+}
+
+/**
+ * Отрисовывает единую hero-шапку для YouTube и событий с постером без метаданных Кинопоиска.
+ * В качестве фона всегда используется заблюренный постер с тем же монохромным градиентом.
+ * @param {object | null} event Выбранное событие календаря либо null при создании.
+ * @param {string} posterUrl Проверенный URL постера или миниатюры YouTube.
+ * @returns {void} Обновляет DOM внутри #event-kp-section.
+ */
+function renderEventPosterHero(event, posterUrl) {
+  clearEventKinopoiskView();
+  const mediaUrl = event?.media_url || document.querySelector('#event-media-url').value;
+  const isYouTube = isYouTubePosterUrl(posterUrl) || Boolean(extractYouTubeVideoId(mediaUrl));
+  const titleText = String(event?.title || document.querySelector('#event-title').value || 'Новое событие').trim();
+  eventKpHero.classList.toggle('event-kp-hero--media', isYouTube);
+  renderEventKinopoiskHeroBackdrop(null, posterUrl);
+  eventKpPoster.classList.toggle('event-kp-poster--wide', isYouTube);
+  eventKpPoster.src = posterUrl;
+  eventKpPoster.alt = titleText;
+  eventKpPoster.hidden = false;
+  eventKpTitle.textContent = titleText;
+  eventKpTitle.hidden = false;
+  renderEventPosterMeta(event, isYouTube);
+  eventFormHeader.hidden = true;
+  eventKpSection.hidden = false;
+}
+
+/**
+ * Заполняет строку метаданных hero-шапки для YouTube и событий с постером: статус события и бейдж YouTube.
+ * @param {object | null} event Выбранное событие календаря либо null при создании.
+ * @param {boolean} isYouTube Признак видео с YouTube.
+ * @returns {void} Обновляет #event-kp-meta.
+ */
+function renderEventPosterMeta(event, isYouTube) {
+  eventKpMeta.replaceChildren();
+  if (event?.status) {
+    const statusText = document.createElement('span');
+    statusText.textContent = EVENT_STATUS_LABELS[event.status] || event.status;
+    if (event.status === 'failed') {
+      statusText.className = 'event-kp-status--error';
+    }
+    eventKpMeta.append(statusText);
+  }
+  if (isYouTube) {
+    eventKpMeta.append(createKinopoiskBadge('YouTube'));
+  }
+  eventKpMeta.hidden = eventKpMeta.childNodes.length === 0;
 }
 
 /**
@@ -1335,13 +1413,20 @@ function renderEventKinopoiskHero(event, film, staff) {
 }
 
 /**
- * Устанавливает подложку шапки Кинопоиска: coverUrl без размытия либо заблюренный постер при отсутствии обложки.
+ * Устанавливает подложку hero-шапки: coverUrl без размытия для Кинопоиска либо заблюренный постер (YouTube и фолбек).
  * Использует тег <img> вместо CSS background-image, чтобы ошибка загрузки coverUrl гарантированно переключала фон на постер.
- * @param {string | null} coverUrl Безопасный URL обложки фильма (coverUrl).
- * @param {string | null} posterUrl Безопасный URL постера для фолбека.
- * @returns {void} Обновляет #event-kp-hero-bg.
+ * @param {string | null} coverUrl Безопасный URL обложки фильма (coverUrl) либо null.
+ * @param {string | null} posterUrl Безопасный URL постера для заблюренного фона.
+ * @returns {void} Обновляет #event-kp-hero-bg с учётом настройки showDialogPosters.
  */
 function renderEventKinopoiskHeroBackdrop(coverUrl, posterUrl) {
+  if (!state.posterSettings.showDialogPosters) {
+    eventKpHeroBg.hidden = true;
+    eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
+    eventKpHeroBg.dataset.fallbackPoster = '';
+    eventKpHeroBg.removeAttribute('src');
+    return;
+  }
   if (coverUrl) {
     eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
     eventKpHeroBg.dataset.fallbackPoster = posterUrl || '';
@@ -1845,35 +1930,6 @@ function stripHtmlToText(rawHtml) {
 }
 
 /**
- * Обновляет заблюренный постер-фон и миниатюру постера карточки #event-dialog, включая live-превью по ссылке YouTube.
- * @returns {void} Добавляет или снимает класс .event-dialog--has-poster, CSS-переменную фона и <img> справа от заголовка.
- */
-function updateEventDialogPoster() {
-  const posterUrl = resolveEventDialogPosterUrl();
-  if (!posterUrl) {
-    clearEventDialogPoster();
-    return;
-  }
-  calendarDialog.style.setProperty('--dialog-poster-url', formatCssUrl(posterUrl));
-  calendarDialog.classList.add('event-dialog--has-poster');
-  if (eventPosterPreview.getAttribute('src') !== posterUrl) {
-    eventPosterPreview.src = posterUrl;
-  }
-  eventPosterPreview.hidden = false;
-}
-
-/**
- * Снимает постер-фон и скрывает миниатюру постера на карточке #event-dialog.
- * @returns {void} Очищает CSS-класс, переменную фона и атрибут src миниатюры.
- */
-function clearEventDialogPoster() {
-  calendarDialog.classList.remove('event-dialog--has-poster');
-  calendarDialog.style.removeProperty('--dialog-poster-url');
-  eventPosterPreview.hidden = true;
-  eventPosterPreview.removeAttribute('src');
-}
-
-/**
  * Вычисляет URL постера для открытой карточки #event-dialog с учётом настройки и live-ввода YouTube.
  * @returns {string | null} Проверенный URL постера либо null.
  */
@@ -1890,6 +1946,21 @@ function resolveEventDialogPosterUrl() {
     return event?.kpid ? parseSafeHttpUrl(event.poster) : null;
   }
   return event?.kpid ? parseSafeHttpUrl(event.poster) : null;
+}
+
+/**
+ * Проверяет, принадлежит ли URL миниатюре YouTube (горизонтальное соотношение 16:9).
+ * @param {string | null} posterUrl URL постера.
+ * @returns {boolean} True для доменов миниатюр YouTube.
+ */
+function isYouTubePosterUrl(posterUrl) {
+  if (!posterUrl) return false;
+  try {
+    const host = new URL(posterUrl).hostname.replace(/^www\./, '');
+    return host === 'i.ytimg.com' || host === 'img.youtube.com';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1989,18 +2060,9 @@ function renderEventFormTitle(event, isEditing) {
     title.textContent = 'Новое событие';
     return;
   }
-  const statusLabels = {
-    scheduled: 'Запланировано',
-    processing: 'Выполняется',
-    command_sent: 'Команда отправлена',
-    completed: 'Выполнено',
-    watched: 'Смотрели',
-    failed: 'Ошибка выполнения',
-    missed: 'Пропущено',
-  };
   title.append(`${event.title} — `);
   const statusLabel = document.createElement('span');
-  statusLabel.textContent = statusLabels[event.status] || event.status;
+  statusLabel.textContent = EVENT_STATUS_LABELS[event.status] || event.status;
   if (event.status === 'failed') {
     statusLabel.className = 'event-status-label--error';
   }
@@ -2403,15 +2465,18 @@ function updateSkipWarning() {
 
 /**
  * Переключает поля медиа и команды и синхронизирует обязательность полей формы.
+ * @param {{skipHeaderSync?: boolean}} [options] Опции обновления; skipHeaderSync подавляет промежуточный рендер шапки.
  * @returns {void} Показывает только раздел выбранного типа.
  */
-function updateEventKindFields() {
+function updateEventKindFields(options = {}) {
   const isCommand = document.querySelector('#event-kind').value === 'command';
   document.querySelector('#media-fields').hidden = isCommand;
   document.querySelector('#command-fields').hidden = !isCommand;
   document.querySelector('#event-media-url').required = !isCommand;
   document.querySelector('#event-command-query').required = isCommand;
-  updateEventDialogPoster();
+  if (!options.skipHeaderSync) {
+    syncEventDialogHeader();
+  }
 }
 
 /**
@@ -2452,7 +2517,7 @@ function applyPosterSettings(nextSettings) {
     rerenderCalendarEvents();
   }
   if (calendarDialog.open) {
-    updateEventDialogPoster();
+    syncEventDialogHeader();
   }
 }
 
