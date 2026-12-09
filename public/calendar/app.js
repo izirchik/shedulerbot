@@ -1187,6 +1187,11 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   }
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
+  // В режиме просмотра поля выше disabled, и showModal() переводит автофокус на ссылку Кинопоиска.
+  const kpidLink = document.querySelector('#event-kpid-link');
+  if (document.activeElement === kpidLink) {
+    kpidLink.blur();
+  }
 }
 
 /**

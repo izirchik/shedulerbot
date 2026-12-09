@@ -988,6 +988,11 @@ dialog::backdrop {
   overflow-wrap: anywhere;
 }
 
+.event-kpid-link:focus,
+.event-kpid-link:focus-visible {
+  outline: none;
+}
+
 #event-form input:not([type="checkbox"]),
 #event-form select {
   width: 100%;
