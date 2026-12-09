@@ -3,6 +3,7 @@
 // Записи watched создаются только из changeMedia бота: их нельзя менять/отменять, удаление — как у прошедших событий.
 
 import { parseMediaLink } from './media-link.js';
+import { fetchKinopoiskInfo, parseKinopoiskUrl } from './kinopoisk.js';
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/events');
@@ -12,8 +13,6 @@ const MAX_WATCHED_EXCLUSIONS = 500;
 const MAX_EXCLUSION_LENGTH = 2000;
 // Полная ссылка Кинопоиска в title: хранится целиком в kpid и вырезается из названия карточки.
 const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
-// Извлечение числового ID фильма или сериала из ссылки Кинопоиска для формирования URL постера без API-ключа.
-const KINOPOISK_ID_PATTERN = /^https?:\/\/(?:www\.)?kinopoisk\.ru\/(?:film|series)\/(\d+)(?:[/?#]|$)/i;
 // Стандартный 11-символьный идентификатор ролика YouTube для безопасной сборки URL превью.
 const YOUTUBE_ID_PATTERN = /^[\w-]{11}$/;
 // Ник после "by " в конце title (символы ника CyTube: буквы, цифры, _ и -); вырезается из названия карточки.
@@ -26,7 +25,7 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     update: (actor, input) => updateEvent(db, can, config, now, actor, input),
     cancel: (actor, input) => cancelEvent(db, can, actor, input),
     deletePast: (actor, input) => deletePastEvent(db, can, actor, input),
-    recordWatched: (media) => recordWatchedMedia(db, now, media),
+    recordWatched: (media) => recordWatchedMedia(db, config, now, media),
     getWatchedExclusions: () => db.getWatchedExclusions(),
     saveWatchedExclusions: (urls) => saveWatchedExclusions(db, urls),
     getPosterSettings: () => db.getPosterSettings(),
@@ -46,7 +45,8 @@ async function createEvent(db, can, config, now, actor, input) {
   }
   checkPermission(can, actor, 'create', event);
   await checkUpcomingLimit(db, config, actor.username);
-  const saved = await db.insertEvent({ ...event, createdBy: actor.username });
+  const kinopoiskInfo = await fetchKinopoiskInfo(event.kpid, config.kinopoiskApiKey);
+  const saved = await db.insertEvent({ ...event, createdBy: actor.username, kinopoiskInfo });
   log.info({ eventId: saved.id, createdBy: actor.username, startAt: saved.start_at }, 'Новое событие сохранено');
   return saved;
 }
@@ -123,16 +123,17 @@ async function findEditableEvent(db, input) {
 }
 
 // Конвейер записи просмотра: buildMediaUrl → isUrlExcluded → findUnfinishedWatchedEvent (дубль) →
-// parseWatchedTitle → buildWatchedEvent → db.insertEvent (БД + RAM).
+// parseWatchedTitle → fetchKinopoiskInfo → buildWatchedEvent → db.insertEvent (БД + RAM).
 /**
  * Создаёт запись просмотра (status = 'watched') для нового медиа комнаты.
  * @param {object} db RAM-состояние планировщика с write-through в PostgreSQL.
+ * @param {object} config Настройки приложения, включая kinopoiskApiKey.
  * @param {() => Date} now Источник текущего времени.
  * @param {{title: string, type: string, id: string, seconds: number, uid: number | null, queueby: string}} media Описание медиа из changeMedia.
  * @returns {Promise<object | null>} Сохранённая запись либо null, если медиа исключено или уже записано.
  * @throws {Error} Передаёт ошибку INSERT или неинициализированного RAM-состояния.
  */
-async function recordWatchedMedia(db, now, media) {
+async function recordWatchedMedia(db, config, now, media) {
   if (!media?.type || !media?.id) {
     log.warn({}, 'Запись просмотра пропущена: нет type/id медиа');
     return null;
@@ -150,7 +151,8 @@ async function recordWatchedMedia(db, now, media) {
     return null;
   }
   const titleInfo = parseWatchedTitle(media.title, media.queueby);
-  const event = buildWatchedEvent(media, mediaUrl, titleInfo, now());
+  const kinopoiskInfo = await fetchKinopoiskInfo(titleInfo.kpid, config.kinopoiskApiKey);
+  const event = buildWatchedEvent(media, mediaUrl, titleInfo, now(), kinopoiskInfo);
   const saved = await db.insertEvent(event);
   log.info({ eventId: saved.id, mediaUrl, createdBy: saved.created_by, kpid: saved.kpid }, 'Записан просмотр медиа');
   return saved;
@@ -224,9 +226,9 @@ function parseWatchedTitle(title, queueby) {
  * @returns {string | null} URL изображения постера либо null.
  */
 function resolveEventPoster({ kpid, mediaType, mediaId }) {
-  if (typeof kpid === 'string') {
-    const match = kpid.trim().match(KINOPOISK_ID_PATTERN);
-    if (match) return `https://kinopoiskapiunofficial.tech/images/posters/kp_small/${match[1]}.jpg`;
+  const parsedKinopoisk = parseKinopoiskUrl(kpid);
+  if (parsedKinopoisk) {
+    return `https://kinopoiskapiunofficial.tech/images/posters/kp_small/${parsedKinopoisk.id}.jpg`;
   }
   if (mediaType === 'yt' && typeof mediaId === 'string' && YOUTUBE_ID_PATTERN.test(mediaId)) {
     return `https://i.ytimg.com/vi/${mediaId}/mqdefault.jpg`;
@@ -240,9 +242,10 @@ function resolveEventPoster({ kpid, mediaType, mediaId }) {
  * @param {string} mediaUrl Восстановленный URL медиа.
  * @param {{cleanTitle: string, kpid: string | null, createdBy: string}} titleInfo Результат разбора и очистки title.
  * @param {Date} currentTime Текущее время (start_at).
+ * @param {object | null} [kinopoiskInfo=null] Полные метаданные видео из Kinopoisk API.
  * @returns {object} Поля события со status = 'watched'.
  */
-function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime) {
+function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime, kinopoiskInfo = null) {
   const title = titleInfo.cleanTitle || mediaUrl;
   return {
     kind: 'media',
@@ -259,6 +262,7 @@ function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime) {
     createdBy: titleInfo.createdBy,
     kpid: titleInfo.kpid,
     poster: resolveEventPoster({ kpid: titleInfo.kpid, mediaType: media.type, mediaId: media.id }),
+    kinopoiskInfo,
   };
 }
 
@@ -359,6 +363,7 @@ function validateMediaEvent(input, config, currentTime) {
   const title = validateTitle(input?.title);
   const media = validateMediaUrl(input?.media_url);
   const time = validateTime(input, config, currentTime);
+  const kpid = normalizeKpid(input?.kpid);
   const event = {
     kind: 'media',
     title,
@@ -369,7 +374,8 @@ function validateMediaEvent(input, config, currentTime) {
     commandQuery: null,
     ...time,
     skipCurrent: Boolean(input?.skip_current),
-    poster: resolveEventPoster({ kpid: input?.kpid, mediaType: media.type, mediaId: media.id }),
+    kpid,
+    poster: resolveEventPoster({ kpid, mediaType: media.type, mediaId: media.id }),
   };
   if (log.isLevelEnabled('trace')) {
     log.trace({ event: short(event), raw: event }, 'Нормализованы поля медиа-события');
@@ -394,6 +400,7 @@ function validateCommandEvent(input, config, currentTime) {
     throw fail('invalid', 'Введите текст команды для бота', { field: 'command_query' });
   }
   const time = validateTime(input, config, currentTime);
+  const kpid = normalizeKpid(input?.kpid);
   return {
     kind: 'command',
     title,
@@ -404,8 +411,20 @@ function validateCommandEvent(input, config, currentTime) {
     commandQuery: input.command_query,
     ...time,
     skipCurrent: Boolean(input?.skip_current),
-    poster: resolveEventPoster({ kpid: input?.kpid, mediaType: null, mediaId: null }),
+    kpid,
+    poster: resolveEventPoster({ kpid, mediaType: null, mediaId: null }),
   };
+}
+
+/**
+ * Нормализует необязательное поле kpid (ссылка на Кинопоиск).
+ * @param {*} rawKpid Входное значение kpid.
+ * @returns {string | null} Обрезанная непустая строка либо null.
+ */
+function normalizeKpid(rawKpid) {
+  if (typeof rawKpid !== 'string') return null;
+  const trimmed = rawKpid.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 function validateTitle(title) {

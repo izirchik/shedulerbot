@@ -74,6 +74,7 @@ function readEnv() {
       10,
     ) || 30,
     ...readBotResponsePatterns(),
+    kinopoiskApiKey:       (process.env.KINOPOISK_API_KEY ?? process.env.kinopoisk_api_key ?? '').trim(),
     debugRegistry:         process.env.DEBUG_REGISTRY === '1',
     logLevel:              (process.env.LOG_LEVEL || 'info').trim(),
     debug:                 (process.env.DEBUG || '').trim(),

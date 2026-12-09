@@ -414,6 +414,7 @@ Loader находит `#motd #calendar` и заменяет плейсхолде
 | <code>MAX_UPCOMING_PER_USER</code> | Лимит предстоящих событий пользователя | <code>10</code> |
 | <code>MAX_FUTURE_DAYS</code> | Максимальный горизонт планирования, дни | <code>90</code> |
 | <code>MIN_CREATE_RANK</code> | Минимальный ранг CyTube пользователя для создания событий и <code>skip_current</code> | <code>1.5</code> |
+| <code>KINOPOISK_API_KEY</code> | Ключ <code>X-API-KEY</code> для <code>kinopoiskapiunofficial.tech</code>; при записи события с <code>kpid</code> однократно сохраняет полные метаданные в <code>scheduled_events.kinopoisk_info</code> | Пусто (запросы отключены) |
 | <code>LOG_LEVEL</code> | Базовый уровень Pino для модулей вне DEBUG/TRACE | <code>info</code> |
 | <code>DEBUG</code> | Включает уровень <code>debug</code>: <code>1</code>/<code>*</code> для всех модулей или список имён через запятую | Пусто |
 | <code>TRACE</code> | Включает подробный уровень <code>trace</code> тем же синтаксисом; перекрывает DEBUG | Пусто |

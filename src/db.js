@@ -53,12 +53,23 @@ CREATE INDEX IF NOT EXISTS idx_events_status_start
 
 // Миграция существующих баз: CREATE TABLE IF NOT EXISTS не добавляет колонки в уже созданную таблицу.
 // Ограничения CHECK на status в схеме нет, поэтому статус 'watched' разрешён без изменения constraints.
-// Старые записи не заполняются: poster остаётся NULL до нового создания/редактирования или автозаписи.
+// Старые записи не заполняются: poster и kinopoisk_info остаются NULL до новой записи события.
 const MIGRATE_EVENTS_SQL = `
 ALTER TABLE scheduled_events
   ADD COLUMN IF NOT EXISTS kpid text,
-  ADD COLUMN IF NOT EXISTS poster text;
+  ADD COLUMN IF NOT EXISTS poster text,
+  ADD COLUMN IF NOT EXISTS kinopoisk_info jsonb;
 `;
+
+// Рабочие колонки события для RAM-кеша, Socket.IO и админского списка.
+// kinopoisk_info намеренно не включён: полный JSONB-снимок Кинопоиска весит сотни КБ,
+// пока не выводится в интерфейсе и не должен раздувать RAM и трафик events:list/events:changed.
+const EVENT_COLUMNS = `
+  id, kind, media_url, media_type, media_id, command_id, command_query,
+  title, start_at, end_at, skip_current, status, attempts, locked_at,
+  executed_at, error_message, created_by, version, created_at, updated_at,
+  kpid, poster
+`.trim();
 
 const CREATE_SETTINGS_SQL = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -346,7 +357,7 @@ function buildSchedulerQueries(pool) {
      * @throws {Error} Если запрос загрузки не выполнен.
      */
     loadSchedulerEvents: async () => {
-      const sql = `SELECT * FROM scheduled_events
+      const sql = `SELECT ${EVENT_COLUMNS} FROM scheduled_events
         WHERE start_at >= now() - interval '30 days' OR status IN ('scheduled', 'processing')
         ORDER BY start_at, id;`;
       return (await queryWithTrace(pool, sql, [], 'load scheduler state')).rows;
@@ -359,7 +370,7 @@ function buildSchedulerQueries(pool) {
      */
     markEventsMissed: async (ids) => {
       const sql = `UPDATE scheduled_events SET status = 'missed', updated_at = now()
-        WHERE id = ANY($1::uuid[]) AND status = 'scheduled' RETURNING *;`;
+        WHERE id = ANY($1::uuid[]) AND status = 'scheduled' RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [ids], 'mark missed events')).rows;
     },
     /**
@@ -372,7 +383,7 @@ function buildSchedulerQueries(pool) {
       const sql = `UPDATE scheduled_events SET status = 'failed',
         error_message = 'Выполнение прервано перезапуском; результат CyTube неопределён, автоматический повтор запрещён',
         updated_at = now()
-        WHERE id = ANY($1::uuid[]) AND status = 'processing' RETURNING *;`;
+        WHERE id = ANY($1::uuid[]) AND status = 'processing' RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [ids], 'fail interrupted events')).rows;
     },
     /**
@@ -384,7 +395,7 @@ function buildSchedulerQueries(pool) {
     claimEvent: async (id) => {
       const sql = `UPDATE scheduled_events
         SET status = 'processing', locked_at = now(), attempts = attempts + 1, updated_at = now()
-        WHERE id = $1 AND status = 'scheduled' RETURNING *;`;
+        WHERE id = $1 AND status = 'scheduled' RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [id], 'claim event before execution')).rows[0] || null;
     },
     ...buildStatusTransitionQueries(pool),
@@ -421,7 +432,7 @@ function buildStatusTransitionQueries(pool) {
     markCompleted: async (id) => {
       const sql = `UPDATE scheduled_events
         SET status = 'completed', executed_at = now(), error_message = NULL, updated_at = now()
-        WHERE id = $1 RETURNING *;`;
+        WHERE id = $1 RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [id], 'mark event completed')).rows[0] || null;
     },
     /**
@@ -434,7 +445,7 @@ function buildStatusTransitionQueries(pool) {
     markCommandSent: async (id, botLog) => {
       const sql = `UPDATE scheduled_events
         SET status = 'command_sent', executed_at = COALESCE(executed_at, now()), error_message = $2, updated_at = now()
-        WHERE id = $1 AND status IN ('processing', 'command_sent') RETURNING *;`;
+        WHERE id = $1 AND status IN ('processing', 'command_sent') RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [id, botLog], 'mark event command_sent')).rows[0] || null;
     },
     /**
@@ -445,7 +456,7 @@ function buildStatusTransitionQueries(pool) {
      * @throws {Error} Если запрос обновления не выполнен.
      */
     markFailed: async (id, errorMessage) => {
-      const sql = `UPDATE scheduled_events SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
+      const sql = `UPDATE scheduled_events SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1 RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [id, errorMessage], 'mark event failed')).rows[0] || null;
     },
     /**
@@ -456,7 +467,7 @@ function buildStatusTransitionQueries(pool) {
      * @throws {Error} Если запрос обновления не выполнен.
      */
     requeueEvent: async (id, errorMessage) => {
-      const sql = `UPDATE scheduled_events SET status = 'scheduled', locked_at = NULL, error_message = $2, updated_at = now() WHERE id = $1 RETURNING *;`;
+      const sql = `UPDATE scheduled_events SET status = 'scheduled', locked_at = NULL, error_message = $2, updated_at = now() WHERE id = $1 RETURNING ${EVENT_COLUMNS};`;
       return (await queryWithTrace(pool, sql, [id, errorMessage], 'requeue event')).rows[0] || null;
     },
   };
@@ -511,21 +522,23 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
   const sql = `UPDATE scheduled_events SET status = 'scheduled', start_at = $3, end_at = $4,
     attempts = 0, locked_at = NULL, executed_at = NULL, error_message = NULL,
     version = version + 1, updated_at = now()
-    WHERE id = $1 AND version = $2 AND status = 'failed' AND kind = 'media' RETURNING *;`;
+    WHERE id = $1 AND version = $2 AND status = 'failed' AND kind = 'media' RETURNING ${EVENT_COLUMNS};`;
   return (await queryWithTrace(pool, sql, [id, version, startAt, endAt], 'admin retry failed event')).rows[0] || null;
 }
 
 /**
  * Вставляет медиа-событие, событие-команду или запись просмотра (watched) в PostgreSQL.
+ * Метаданные kinopoisk_info сохраняются один раз при вставке (как JSONB) и не возвращаются в RAM-строке.
  * @param {Pool} pool Пул соединений PostgreSQL.
- * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid и poster по умолчанию null.
- * @returns {Promise<object>} Созданная запись.
+ * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid, poster и kinopoiskInfo по умолчанию null.
+ * @returns {Promise<object>} Созданная запись без тяжёлой колонки kinopoisk_info.
  * @throws {Error} Если запрос вставки не выполнен.
  */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
-    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *;`;
+    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster, kinopoisk_info)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb) RETURNING ${EVENT_COLUMNS};`;
+  const kinopoiskInfoJson = event.kinopoiskInfo ? JSON.stringify(event.kinopoiskInfo) : null;
   const values = [
     event.kind || 'media',
     event.mediaUrl ?? null,
@@ -541,12 +554,14 @@ async function insertEvent(pool, event) {
     event.status ?? 'scheduled',
     event.kpid ?? null,
     event.poster ?? null,
+    kinopoiskInfoJson,
   ];
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }
 
 /**
  * Обновляет событие только при совпадении версии и scheduled-статуса.
+ * Колонки kpid и kinopoisk_info при редактировании не перезаписываются.
  * @param {Pool} pool Пул соединений PostgreSQL.
  * @param {object} event Проверенное изменение с id и version.
  * @returns {Promise<object | null>} Обновлённая запись либо null при конфликте.
@@ -559,7 +574,7 @@ async function updateEvent(pool, event) {
       title = $9, start_at = $10, end_at = $11, skip_current = $12,
       poster = $13,
       version = version + 1, updated_at = now()
-    WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING *;`;
+    WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING ${EVENT_COLUMNS};`;
   const values = [
     event.id,
     event.version,
@@ -588,7 +603,7 @@ async function updateEvent(pool, event) {
 async function deletePastEvent(pool, id) {
   const sql = `DELETE FROM scheduled_events
     WHERE id = $1 AND status <> 'scheduled'
-    RETURNING *;`;
+    RETURNING ${EVENT_COLUMNS};`;
   return (await queryWithTrace(pool, sql, [id], 'delete non-scheduled event')).rows[0] || null;
 }
 
@@ -604,7 +619,7 @@ async function deletePastEvent(pool, id) {
 async function deleteSchedulerEvent(pool, id, version) {
   const sql = `DELETE FROM scheduled_events
     WHERE id = $1 AND version = $2 AND status = 'scheduled'
-    RETURNING *;`;
+    RETURNING ${EVENT_COLUMNS};`;
   return (await queryWithTrace(pool, sql, [id, version], 'delete scheduled event')).rows[0] || null;
 }
 
