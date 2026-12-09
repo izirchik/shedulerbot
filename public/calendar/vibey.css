@@ -584,14 +584,14 @@
 }
 
 :root.dark body button.event-kp-about-toggle {
-  border-color: var(--kp-surface-border, rgb(255 255 255 / 7%));
+  border-color: var(--kp-surface-border, rgb(255 255 255 / 10%));
   color: #f4f6f9;
-  background: var(--kp-surface-bg, rgb(35 40 50 / 88%));
+  background: var(--kp-surface-bg, rgb(38 38 38 / 90%));
 }
 
 :root.dark body button.event-kp-about-toggle:hover {
-  border-color: rgb(255 255 255 / 16%);
-  background: rgb(46 53 67 / 96%);
+  border-color: rgb(255 255 255 / 18%);
+  background: #383838;
 }
 
 :root.dark body button.event-kp-facts-toggle {
@@ -663,7 +663,7 @@
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form select option {
   color: #f4f6f9;
-  background: #232832;
+  background: #262626;
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button:not(.danger-button) {
@@ -673,8 +673,8 @@
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button:not(.danger-button):hover {
-  border-color: rgb(255 255 255 / 16%);
-  background: rgb(46 53 67 / 96%);
+  border-color: rgb(255 255 255 / 18%);
+  background: #383838;
 }
 
 :root.dark .form-warning,
