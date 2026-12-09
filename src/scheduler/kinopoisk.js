@@ -13,7 +13,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // Максимум сохраняемых фактов из /facts (в штуках), чтобы не раздувать JSONB.
 const MAX_FACTS_ITEMS = 20;
 // Максимум сохраняемых участников из /staff (в штуках), чтобы не раздувать JSONB.
-const MAX_STAFF_ITEMS = 5;
+const MAX_STAFF_ITEMS = 8;
 
 /**
  * Извлекает числовой ID и признак сериала из ссылки Кинопоиска.
@@ -47,7 +47,7 @@ function resolveKinopoiskType(kpid, kinopoiskInfo = null) {
 // Конвейер загрузки метаданных: parseKinopoiskUrl → проверка apiKey → requestJson(/films/{id}) →
 // fetchDetailSections → сборка итогового JSONB-объекта.
 /**
- * Загружает базовую карточку фильма/сериала, факты (до 20), награды, команду (до 5)
+ * Загружает базовую карточку фильма/сериала, факты (до 20), награды, команду (до 8)
  * и список сезонов (только для сериалов) из kinopoiskapiunofficial.tech.
  * @param {*} kpid Ссылка на страницу фильма/сериала Кинопоиска.
  * @param {string} apiKey Ключ доступа X-API-KEY; пустая строка отключает запросы.

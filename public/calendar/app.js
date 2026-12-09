@@ -84,7 +84,7 @@ const eventError = document.querySelector('#event-error');
 const eventPosterPreview = document.querySelector('#event-poster-preview');
 const eventFormHeader = document.querySelector('#event-form-header');
 const eventKpSection = document.querySelector('#event-kp-section');
-const eventKpHero = document.querySelector('#event-kp-hero');
+const eventKpHeroBg = document.querySelector('#event-kp-hero-bg');
 const eventKpPoster = document.querySelector('#event-kp-poster');
 const eventKpLogo = document.querySelector('#event-kp-logo');
 const eventKpTitle = document.querySelector('#event-kp-title');
@@ -162,6 +162,7 @@ function registerCalendarControls() {
   eventPosterPreview.addEventListener('error', () => {
     eventPosterPreview.hidden = true;
   });
+  eventKpHeroBg.addEventListener('error', handleEventKinopoiskHeroBgError);
   eventKpPoster.addEventListener('error', () => {
     eventKpPoster.hidden = true;
   });
@@ -1196,8 +1197,10 @@ function clearEventKinopoiskView() {
   calendarDialog.classList.remove('event-dialog--has-kinopoisk');
   eventFormHeader.hidden = false;
   eventKpSection.hidden = true;
-  eventKpHero.classList.remove('event-kp-hero--has-bg', 'event-kp-hero--poster-bg');
-  eventKpHero.style.removeProperty('--kp-hero-bg');
+  eventKpHeroBg.hidden = true;
+  eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
+  eventKpHeroBg.dataset.fallbackPoster = '';
+  eventKpHeroBg.removeAttribute('src');
   eventKpPoster.hidden = true;
   eventKpPoster.removeAttribute('src');
   eventKpLogo.hidden = true;
@@ -1314,12 +1317,7 @@ function renderEventKinopoiskHero(event, film, staff) {
   const filmTitle = String(film.nameRu || film.nameOriginal || film.nameEn || event.title || '').trim();
   const posterUrl = parseSafeHttpUrl(film.posterUrlPreview || film.posterUrl || event.poster);
   const coverUrl = parseSafeHttpUrl(film.coverUrl);
-  const backdropUrl = coverUrl || posterUrl;
-  if (state.posterSettings.showDialogPosters && backdropUrl) {
-    eventKpHero.style.setProperty('--kp-hero-bg', formatCssUrl(backdropUrl));
-    eventKpHero.classList.add('event-kp-hero--has-bg');
-    eventKpHero.classList.toggle('event-kp-hero--poster-bg', !coverUrl);
-  }
+  renderEventKinopoiskHeroBackdrop(coverUrl, posterUrl);
   if (posterUrl) {
     eventKpPoster.src = posterUrl;
     eventKpPoster.alt = filmTitle;
@@ -1329,6 +1327,51 @@ function renderEventKinopoiskHero(event, film, staff) {
   renderEventKinopoiskMeta(film);
   renderEventKinopoiskDirector(staff);
   renderEventKinopoiskRatings(film);
+}
+
+/**
+ * Устанавливает подложку шапки Кинопоиска: coverUrl без размытия либо заблюренный постер при отсутствии обложки.
+ * Использует тег <img> вместо CSS background-image, чтобы ошибка загрузки coverUrl гарантированно переключала фон на постер.
+ * @param {string | null} coverUrl Безопасный URL обложки фильма (coverUrl).
+ * @param {string | null} posterUrl Безопасный URL постера для фолбека.
+ * @returns {void} Обновляет #event-kp-hero-bg.
+ */
+function renderEventKinopoiskHeroBackdrop(coverUrl, posterUrl) {
+  if (coverUrl) {
+    eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
+    eventKpHeroBg.dataset.fallbackPoster = posterUrl || '';
+    eventKpHeroBg.src = coverUrl;
+    eventKpHeroBg.hidden = false;
+    return;
+  }
+  if (posterUrl) {
+    eventKpHeroBg.classList.add('event-kp-hero-bg--blurred');
+    eventKpHeroBg.dataset.fallbackPoster = '';
+    eventKpHeroBg.src = posterUrl;
+    eventKpHeroBg.hidden = false;
+    return;
+  }
+  eventKpHeroBg.hidden = true;
+  eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
+  eventKpHeroBg.dataset.fallbackPoster = '';
+  eventKpHeroBg.removeAttribute('src');
+}
+
+/**
+ * Переключает подложку hero-шапки на заблюренный постер, если coverUrl не загрузился.
+ * @returns {void} Подставляет fallback-постер либо скрывает подложку.
+ */
+function handleEventKinopoiskHeroBgError() {
+  const fallbackPoster = eventKpHeroBg.dataset.fallbackPoster || '';
+  if (!eventKpHeroBg.classList.contains('event-kp-hero-bg--blurred') && fallbackPoster) {
+    eventKpHeroBg.classList.add('event-kp-hero-bg--blurred');
+    eventKpHeroBg.dataset.fallbackPoster = '';
+    eventKpHeroBg.src = fallbackPoster;
+    eventKpHeroBg.hidden = false;
+    return;
+  }
+  eventKpHeroBg.hidden = true;
+  eventKpHeroBg.removeAttribute('src');
 }
 
 /**

@@ -565,6 +565,24 @@
   background: #15181e;
 }
 
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form {
+  scrollbar-width: thin;
+  scrollbar-color: #303642 #15181e;
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form::-webkit-scrollbar {
+  width: 6px;
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form::-webkit-scrollbar-track {
+  background: #15181e;
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #303642;
+}
+
 :root.dark body button.event-kp-about-toggle {
   border-color: rgb(255 255 255 / 14%);
   color: #f3f4f6;
