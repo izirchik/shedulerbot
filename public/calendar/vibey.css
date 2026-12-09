@@ -561,13 +561,13 @@
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk {
-  border-color: #2b313c;
-  background: #15181e;
+  border-color: #303030;
+  background: #171717;
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form {
   scrollbar-width: thin;
-  scrollbar-color: #303642 #15181e;
+  scrollbar-color: #333333 #171717;
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form::-webkit-scrollbar {
@@ -575,12 +575,12 @@
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form::-webkit-scrollbar-track {
-  background: #15181e;
+  background: #171717;
 }
 
 :root.dark #event-dialog.event-dialog--has-kinopoisk #event-form::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: #303642;
+  background: #333333;
 }
 
 :root.dark body button.event-kp-about-toggle {
@@ -643,6 +643,38 @@
 :root.dark #event-dialog.event-dialog--has-poster #event-form input:disabled,
 :root.dark #event-dialog.event-dialog--has-poster #event-form select:disabled {
   background: rgb(20 20 20 / 78%);
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form input:not([type="checkbox"]),
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form select {
+  border-color: var(--kp-surface-border);
+  color: #f4f6f9;
+  background: var(--kp-surface-bg);
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form input:disabled,
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form select:disabled {
+  border-color: var(--kp-surface-border);
+  color: #b8c0cc;
+  background: var(--kp-surface-bg);
+  cursor: default;
+  opacity: 0.88;
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form select option {
+  color: #f4f6f9;
+  background: #232832;
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button:not(.danger-button) {
+  border-color: var(--kp-surface-border);
+  color: #f4f6f9;
+  background: var(--kp-surface-bg);
+}
+
+:root.dark #event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button:not(.danger-button):hover {
+  border-color: rgb(255 255 255 / 16%);
+  background: rgb(46 53 67 / 96%);
 }
 
 :root.dark .form-warning,
