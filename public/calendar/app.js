@@ -25,6 +25,15 @@ const COMPACT_SLIDE_DURATION_MS = 360;
 const COMPACT_SLIDE_CLEANUP_BUFFER_MS = 60;
 // Порог минимального ранга для редактирования по умолчанию; сервер уточняет значение через config.
 const DEFAULT_MIN_CREATE_RANK = 1.5;
+// Максимум отображаемых жанров в шапке Кинопоиска (одна строка с overflow: hidden).
+const MAX_KINOPOISK_GENRES = 5;
+// Максимум стран и режиссёров в компактной строке метаданных шапки Кинопоиска.
+const MAX_KINOPOISK_COUNTRIES = 3;
+const MAX_KINOPOISK_DIRECTORS = 2;
+// Пороги цветовой индикации оценок Кинопоиска и IMDb (зелёный >= 7.0, жёлтый >= 5.0).
+const RATING_HIGH_THRESHOLD = 7;
+const RATING_MID_THRESHOLD = 5;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const isAdminCalendar = /^\/admin\/calendar\/?$/.test(window.location.pathname);
 const isEmbeddedCalendar = new URLSearchParams(window.location.search).has('embed');
 const initialCompactMode = !isAdminCalendar && new URLSearchParams(window.location.search).get('view') !== 'full';
@@ -43,6 +52,7 @@ const state = {
   minCreateRank: DEFAULT_MIN_CREATE_RANK,
   posterSettings: { showChipPosters: true, showDialogPosters: true },
   events: new Map(),
+  kinopoiskInfoCache: new Map(),
   botOnline: false,
   pendingAuthorization: null,
   selectedEvent: null,
@@ -72,6 +82,30 @@ const eventErrorPanelText = document.querySelector('#event-error-panel-text');
 const eventForm = document.querySelector('#event-form');
 const eventError = document.querySelector('#event-error');
 const eventPosterPreview = document.querySelector('#event-poster-preview');
+const eventFormHeader = document.querySelector('#event-form-header');
+const eventKpSection = document.querySelector('#event-kp-section');
+const eventKpHero = document.querySelector('#event-kp-hero');
+const eventKpPoster = document.querySelector('#event-kp-poster');
+const eventKpLogo = document.querySelector('#event-kp-logo');
+const eventKpTitle = document.querySelector('#event-kp-title');
+const eventKpOriginalTitle = document.querySelector('#event-kp-original-title');
+const eventKpMeta = document.querySelector('#event-kp-meta');
+const eventKpDirector = document.querySelector('#event-kp-director');
+const eventKpRatings = document.querySelector('#event-kp-ratings');
+const eventKpGenres = document.querySelector('#event-kp-genres');
+const eventKpShortDescription = document.querySelector('#event-kp-short-description');
+const eventKpAboutToggle = document.querySelector('#event-kp-about-toggle');
+const eventKpAboutPanel = document.querySelector('#event-kp-about-panel');
+const eventKpDescription = document.querySelector('#event-kp-description');
+const eventKpCastSection = document.querySelector('#event-kp-cast-section');
+const eventKpCastList = document.querySelector('#event-kp-cast-list');
+const eventKpAwardsSection = document.querySelector('#event-kp-awards-section');
+const eventKpAwardsHeading = document.querySelector('#event-kp-awards-heading');
+const eventKpAwardsList = document.querySelector('#event-kp-awards-list');
+const eventKpFactsSection = document.querySelector('#event-kp-facts-section');
+const eventKpFactsToggle = document.querySelector('#event-kp-facts-toggle');
+const eventKpFactsHeading = document.querySelector('#event-kp-facts-heading');
+const eventKpFactsList = document.querySelector('#event-kp-facts-list');
 
 /**
  * Настраивает календарь, подключение, форму и подпись локального часового пояса.
@@ -121,10 +155,22 @@ function registerCalendarControls() {
     if (event.target === compactEventDialog) compactEventDialog.close();
   });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
-  calendarDialog.addEventListener('close', clearEventDialogPoster);
+  calendarDialog.addEventListener('close', () => {
+    clearEventDialogPoster();
+    clearEventKinopoiskView();
+  });
   eventPosterPreview.addEventListener('error', () => {
     eventPosterPreview.hidden = true;
   });
+  eventKpPoster.addEventListener('error', () => {
+    eventKpPoster.hidden = true;
+  });
+  eventKpLogo.addEventListener('error', () => {
+    eventKpLogo.hidden = true;
+    eventKpTitle.hidden = false;
+  });
+  eventKpAboutToggle.addEventListener('click', toggleEventKinopoiskAbout);
+  eventKpFactsToggle.addEventListener('click', toggleEventKinopoiskFacts);
   document.querySelector('#event-action').addEventListener('click', () => void performSelectedEventAction());
   document.querySelector('#event-error-action').addEventListener('click', openSelectedEventError);
   document.querySelector('#event-skip-current').addEventListener('change', updateSkipWarning);
@@ -1134,8 +1180,620 @@ function openEventForm(event, selectedStart = null, selectedEnd = null, readOnly
   updateSkipWarning();
   updateEventKindFields();
   updateEventDialogPoster();
+  clearEventKinopoiskView();
+  if (event?.id && parseSafeHttpUrl(event?.kpid)) {
+    void loadEventKinopoiskInfo(event);
+  }
   if (calendarDialog.open) calendarDialog.close();
   calendarDialog.showModal();
+}
+
+/**
+ * Сбрасывает шапку и раскрывающийся блок «О фильме» к штатному виду карточки события.
+ * @returns {void} Скрывает секцию Кинопоиска, сворачивает спойлеры и возвращает стандартный заголовок.
+ */
+function clearEventKinopoiskView() {
+  calendarDialog.classList.remove('event-dialog--has-kinopoisk');
+  eventFormHeader.hidden = false;
+  eventKpSection.hidden = true;
+  eventKpHero.classList.remove('event-kp-hero--has-bg', 'event-kp-hero--poster-bg');
+  eventKpHero.style.removeProperty('--kp-hero-bg');
+  eventKpPoster.hidden = true;
+  eventKpPoster.removeAttribute('src');
+  eventKpLogo.hidden = true;
+  eventKpLogo.removeAttribute('src');
+  eventKpTitle.hidden = true;
+  eventKpTitle.textContent = '';
+  eventKpOriginalTitle.hidden = true;
+  eventKpOriginalTitle.textContent = '';
+  eventKpMeta.hidden = true;
+  eventKpMeta.replaceChildren();
+  eventKpDirector.hidden = true;
+  eventKpDirector.textContent = '';
+  eventKpRatings.hidden = true;
+  eventKpRatings.replaceChildren();
+  eventKpGenres.hidden = true;
+  eventKpGenres.replaceChildren();
+  eventKpShortDescription.hidden = true;
+  eventKpShortDescription.textContent = '';
+  eventKpAboutToggle.hidden = true;
+  eventKpAboutToggle.setAttribute('aria-expanded', 'false');
+  eventKpAboutPanel.hidden = true;
+  eventKpDescription.hidden = true;
+  eventKpDescription.textContent = '';
+  eventKpCastSection.hidden = true;
+  eventKpCastList.replaceChildren();
+  eventKpAwardsSection.hidden = true;
+  eventKpAwardsList.replaceChildren();
+  eventKpFactsSection.hidden = true;
+  eventKpFactsToggle.setAttribute('aria-expanded', 'false');
+  eventKpFactsList.hidden = true;
+  eventKpFactsList.replaceChildren();
+}
+
+/**
+ * Переключает видимость блока «О фильме» под шапкой Кинопоиска.
+ * @returns {void} Раскрывает или сворачивает #event-kp-about-panel.
+ */
+function toggleEventKinopoiskAbout() {
+  const isExpanded = !eventKpAboutPanel.hidden;
+  eventKpAboutPanel.hidden = isExpanded;
+  eventKpAboutToggle.setAttribute('aria-expanded', String(!isExpanded));
+}
+
+/**
+ * Переключает видимость списка интересных фактов и киноляпов (по умолчанию скрыт).
+ * @returns {void} Раскрывает или сворачивает #event-kp-facts-list.
+ */
+function toggleEventKinopoiskFacts() {
+  const isExpanded = !eventKpFactsList.hidden;
+  eventKpFactsList.hidden = isExpanded;
+  eventKpFactsToggle.setAttribute('aria-expanded', String(!isExpanded));
+}
+
+// Конвейер загрузки метаданных Кинопоиска: чтение кеша → fetch /calendar/api/events/:id/kinopoisk →
+// проверка актуальности выбранного события → renderEventKinopoiskView.
+/**
+ * Загружает сохранённые метаданные Кинопоиска для выбранного события и отрисовывает расширенную шапку.
+ * @param {object} event Выбранное событие календаря со ссылкой kpid.
+ * @returns {Promise<void>} Завершается после попытки загрузки и рендера; ошибки не ломают карточку.
+ */
+async function loadEventKinopoiskInfo(event) {
+  const eventId = event.id;
+  if (state.kinopoiskInfoCache.has(eventId)) {
+    const cached = state.kinopoiskInfoCache.get(eventId);
+    if (cached?.film && state.selectedEvent?.id === eventId) {
+      renderEventKinopoiskView(event, cached);
+    }
+    return;
+  }
+  try {
+    const response = await fetch(`/calendar/api/events/${encodeURIComponent(eventId)}/kinopoisk`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) return;
+    const payload = await response.json();
+    const kinopoiskInfo = payload?.kinopoiskInfo ?? null;
+    state.kinopoiskInfoCache.set(eventId, kinopoiskInfo);
+    if (kinopoiskInfo?.film && state.selectedEvent?.id === eventId) {
+      renderEventKinopoiskView(event, kinopoiskInfo);
+    }
+  } catch {
+    // Сетевой сбой загрузки метаданных не мешает просмотру и редактированию самого события.
+  }
+}
+
+// Конвейер отрисовки карточки Кинопоиска: шапка hero → жанры (до 5 в 1 строку) →
+// короткое описание → блок «О фильме» (описание, актёры, награды, скрытые факты) → переключение классов диалога.
+/**
+ * Заполняет расширенную шапку Кинопоиска и блок «О фильме» для открытого события.
+ * @param {object} event Выбранное событие календаря.
+ * @param {object} kinopoiskInfo Снимок метаданных из kinopoisk_info.
+ * @returns {void} Обновляет DOM карточки и переключает диалог в режим Кинопоиска.
+ */
+function renderEventKinopoiskView(event, kinopoiskInfo) {
+  const film = kinopoiskInfo.film;
+  if (!film || typeof film !== 'object') return;
+  renderEventKinopoiskHero(event, film, kinopoiskInfo.staff);
+  renderEventKinopoiskGenres(film);
+  renderEventKinopoiskShortDescription(film);
+  renderEventKinopoiskAbout(kinopoiskInfo);
+  calendarDialog.classList.add('event-dialog--has-kinopoisk');
+  eventFormHeader.hidden = true;
+  eventKpSection.hidden = false;
+}
+
+/**
+ * Отрисовывает hero-шапку Кинопоиска: фон, постер, логотип/название, метаданные, режиссёра и рейтинги.
+ * @param {object} event Событие календаря.
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @param {*} staff Список участников из /staff.
+ * @returns {void} Заполняет узлы внутри #event-kp-hero.
+ */
+function renderEventKinopoiskHero(event, film, staff) {
+  const filmTitle = String(film.nameRu || film.nameOriginal || film.nameEn || event.title || '').trim();
+  const posterUrl = parseSafeHttpUrl(film.posterUrlPreview || film.posterUrl || event.poster);
+  const coverUrl = parseSafeHttpUrl(film.coverUrl);
+  const backdropUrl = coverUrl || posterUrl;
+  if (state.posterSettings.showDialogPosters && backdropUrl) {
+    eventKpHero.style.setProperty('--kp-hero-bg', formatCssUrl(backdropUrl));
+    eventKpHero.classList.add('event-kp-hero--has-bg');
+    eventKpHero.classList.toggle('event-kp-hero--poster-bg', !coverUrl);
+  }
+  if (posterUrl) {
+    eventKpPoster.src = posterUrl;
+    eventKpPoster.alt = filmTitle;
+    eventKpPoster.hidden = false;
+  }
+  renderEventKinopoiskTitle(film, filmTitle);
+  renderEventKinopoiskMeta(film);
+  renderEventKinopoiskDirector(staff);
+  renderEventKinopoiskRatings(film);
+}
+
+/**
+ * Заполняет логотип (или текстовый заголовок) и оригинальное название фильма.
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @param {string} filmTitle Основное отображаемое название.
+ * @returns {void} Обновляет #event-kp-logo, #event-kp-title и #event-kp-original-title.
+ */
+function renderEventKinopoiskTitle(film, filmTitle) {
+  const logoUrl = parseSafeHttpUrl(film.logoUrl);
+  eventKpTitle.textContent = filmTitle;
+  if (logoUrl) {
+    eventKpLogo.src = logoUrl;
+    eventKpLogo.alt = filmTitle;
+    eventKpLogo.hidden = false;
+    eventKpTitle.hidden = true;
+  } else {
+    eventKpLogo.hidden = true;
+    eventKpTitle.hidden = !filmTitle;
+  }
+  const originalTitle = String(film.nameOriginal || film.nameEn || '').trim();
+  if (originalTitle && originalTitle !== filmTitle) {
+    eventKpOriginalTitle.textContent = originalTitle;
+    eventKpOriginalTitle.hidden = false;
+  } else {
+    eventKpOriginalTitle.hidden = true;
+  }
+}
+
+/**
+ * Формирует строку «год • страны • длительность» и бейджи возраста/формата (0+, 3D, IMAX).
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @returns {void} Заполняет #event-kp-meta.
+ */
+function renderEventKinopoiskMeta(film) {
+  eventKpMeta.replaceChildren();
+  const parts = [];
+  const yearLabel = formatKinopoiskYear(film);
+  if (yearLabel) parts.push(yearLabel);
+  const countries = (Array.isArray(film.countries) ? film.countries : [])
+      .map((item) => item?.country)
+      .filter(Boolean)
+      .slice(0, MAX_KINOPOISK_COUNTRIES);
+  if (countries.length > 0) parts.push(countries.join(', '));
+  const lengthLabel = formatKinopoiskLength(film.filmLength);
+  if (lengthLabel) parts.push(lengthLabel);
+  if (parts.length > 0) {
+    const text = document.createElement('span');
+    text.className = 'event-kp-meta-text';
+    text.textContent = parts.join(' • ');
+    eventKpMeta.append(text);
+  }
+  const ageLabel = formatAgeLimit(film.ratingAgeLimits);
+  if (ageLabel) eventKpMeta.append(createKinopoiskBadge(ageLabel));
+  if (film.has3D) eventKpMeta.append(createKinopoiskBadge('3D'));
+  if (film.hasImax) eventKpMeta.append(createKinopoiskBadge('IMAX'));
+  eventKpMeta.hidden = eventKpMeta.childElementCount === 0;
+}
+
+/**
+ * Выводит строку с режиссёрами фильма из списка участников staff.
+ * @param {*} staff Список участников из /staff.
+ * @returns {void} Заполняет #event-kp-director.
+ */
+function renderEventKinopoiskDirector(staff) {
+  const directors = extractStaffByProfession(staff, 'DIRECTOR')
+      .map((person) => person.nameRu || person.nameEn)
+      .filter(Boolean)
+      .slice(0, MAX_KINOPOISK_DIRECTORS);
+  if (directors.length === 0) {
+    eventKpDirector.hidden = true;
+    return;
+  }
+  eventKpDirector.textContent = `• Реж. ${directors.join(', ')}`;
+  eventKpDirector.hidden = false;
+}
+
+/**
+ * Выводит плашки рейтингов КП, IMDb и процента положительных рецензий.
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @returns {void} Заполняет #event-kp-ratings.
+ */
+function renderEventKinopoiskRatings(film) {
+  eventKpRatings.replaceChildren();
+  if (typeof film.ratingKinopoisk === 'number') {
+    const votes = formatVoteCount(film.ratingKinopoiskVoteCount);
+    const label = votes ? `КП • ${votes}` : 'КП';
+    eventKpRatings.append(createRatingPill(film.ratingKinopoisk.toFixed(1), label, resolveRatingToneClass(film.ratingKinopoisk)));
+  }
+  if (typeof film.ratingImdb === 'number') {
+    const votes = formatVoteCount(film.ratingImdbVoteCount);
+    const label = votes ? `IMDb • ${votes}` : 'IMDb';
+    eventKpRatings.append(createRatingPill(film.ratingImdb.toFixed(1), label, resolveRatingToneClass(film.ratingImdb)));
+  }
+  if (typeof film.ratingGoodReview === 'number') {
+    eventKpRatings.append(createRatingPill(`${Math.round(film.ratingGoodReview)}%`, 'рецензий', 'event-kp-rating-score--neutral'));
+  }
+  eventKpRatings.hidden = eventKpRatings.childElementCount === 0;
+}
+
+/**
+ * Выводит до пяти жанров фильма в одну строку с обрезкой по переполнению (overflow: hidden).
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @returns {void} Заполняет #event-kp-genres.
+ */
+function renderEventKinopoiskGenres(film) {
+  eventKpGenres.replaceChildren();
+  const genres = (Array.isArray(film.genres) ? film.genres : [])
+      .map((item) => item?.genre)
+      .filter(Boolean)
+      .slice(0, MAX_KINOPOISK_GENRES);
+  for (const genre of genres) {
+    const chip = document.createElement('span');
+    chip.className = 'event-kp-genre-chip';
+    chip.textContent = genre;
+    eventKpGenres.append(chip);
+  }
+  eventKpGenres.hidden = genres.length === 0;
+}
+
+/**
+ * Выводит короткое описание (лид) под строкой жанров.
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @returns {void} Заполняет #event-kp-short-description.
+ */
+function renderEventKinopoiskShortDescription(film) {
+  const shortText = normalizeKinopoiskText(film.shortDescription || film.slogan || '');
+  if (!shortText) {
+    eventKpShortDescription.hidden = true;
+    return;
+  }
+  eventKpShortDescription.textContent = shortText;
+  eventKpShortDescription.hidden = false;
+}
+
+/**
+ * Заполняет сворачиваемый блок «О фильме»: полное описание, актёры, награды и скрытые по умолчанию факты.
+ * @param {object} kinopoiskInfo Снимок метаданных из kinopoisk_info.
+ * @returns {void} Заполняет #event-kp-about-panel и показывает кнопку «О фильме» при наличии данных.
+ */
+function renderEventKinopoiskAbout(kinopoiskInfo) {
+  const hasDescription = renderEventKinopoiskDescription(kinopoiskInfo.film);
+  const hasCast = renderEventKinopoiskCast(kinopoiskInfo.staff);
+  const hasAwards = renderEventKinopoiskAwards(kinopoiskInfo.awards);
+  const hasFacts = renderEventKinopoiskFacts(kinopoiskInfo.facts);
+  const hasAnyAbout = hasDescription || hasCast || hasAwards || hasFacts;
+  eventKpAboutToggle.hidden = !hasAnyAbout;
+  eventKpAboutToggle.setAttribute('aria-expanded', 'false');
+  eventKpAboutPanel.hidden = true;
+}
+
+/**
+ * Заполняет полное описание фильма в блоке «О фильме».
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @returns {boolean} True, если описание присутствует.
+ */
+function renderEventKinopoiskDescription(film) {
+  const description = normalizeKinopoiskText(film?.description || '');
+  if (!description) {
+    eventKpDescription.hidden = true;
+    return false;
+  }
+  eventKpDescription.textContent = description;
+  eventKpDescription.hidden = false;
+  return true;
+}
+
+/**
+ * Заполняет секцию «В ролях и озвучке» кружочками аватаров, именами и ролями актёров.
+ * @param {*} staff Список участников из /staff.
+ * @returns {boolean} True, если найден хотя бы один актёр.
+ */
+function renderEventKinopoiskCast(staff) {
+  eventKpCastList.replaceChildren();
+  const actors = extractStaffByProfession(staff, 'ACTOR');
+  for (const person of actors) {
+    eventKpCastList.append(createCastCard(person));
+  }
+  eventKpCastSection.hidden = actors.length === 0;
+  return actors.length > 0;
+}
+
+/**
+ * Заполняет секцию «Награды и номинации (N)» карточками премий.
+ * @param {*} awardsData Ответ эндпоинта /awards.
+ * @returns {boolean} True, если есть хотя бы одна награда или номинация.
+ */
+function renderEventKinopoiskAwards(awardsData) {
+  eventKpAwardsList.replaceChildren();
+  const awards = extractItemsArray(awardsData);
+  eventKpAwardsHeading.textContent = `Награды и номинации (${awards.length})`;
+  for (const award of awards) {
+    eventKpAwardsList.append(createAwardCard(award));
+  }
+  eventKpAwardsSection.hidden = awards.length === 0;
+  return awards.length > 0;
+}
+
+/**
+ * Заполняет секцию «Интересные факты и киноляпы (N)»; список фактов скрыт по умолчанию до клика по тогглеру.
+ * @param {*} factsData Ответ эндпоинта /facts.
+ * @returns {boolean} True, если есть хотя бы один факт или киноляп.
+ */
+function renderEventKinopoiskFacts(factsData) {
+  eventKpFactsList.replaceChildren();
+  const facts = extractItemsArray(factsData);
+  eventKpFactsHeading.textContent = `Интересные факты и киноляпы (${facts.length})`;
+  for (const fact of facts) {
+    const cleanText = stripHtmlToText(fact?.text || '');
+    if (!cleanText) continue;
+    eventKpFactsList.append(createFactCard(fact.type, cleanText));
+  }
+  const hasFacts = eventKpFactsList.childElementCount > 0;
+  eventKpFactsSection.hidden = !hasFacts;
+  eventKpFactsToggle.setAttribute('aria-expanded', 'false');
+  eventKpFactsList.hidden = true;
+  return hasFacts;
+}
+
+/**
+ * Создаёт карточку одного актёра/актёра озвучки с круглым фото, именем и ролью.
+ * @param {object} person Запись участника из /staff.
+ * @returns {HTMLDivElement} Элемент карточки актёра.
+ */
+function createCastCard(person) {
+  const card = document.createElement('div');
+  card.className = 'event-kp-cast-card';
+  const nameText = String(person.nameRu || person.nameEn || '').trim();
+  const avatarWrap = document.createElement('div');
+  avatarWrap.className = 'event-kp-cast-avatar';
+  const photoUrl = parseSafeHttpUrl(person.posterUrl);
+  if (photoUrl) {
+    const img = document.createElement('img');
+    img.src = photoUrl;
+    img.alt = nameText;
+    img.loading = 'lazy';
+    img.addEventListener('error', () => {
+      img.remove();
+      avatarWrap.textContent = nameText.slice(0, 1).toUpperCase();
+    });
+    avatarWrap.append(img);
+  } else {
+    avatarWrap.textContent = nameText.slice(0, 1).toUpperCase();
+  }
+  const name = document.createElement('div');
+  name.className = 'event-kp-cast-name';
+  name.textContent = nameText;
+  card.append(avatarWrap, name);
+  const roleText = String(person.description || '').trim();
+  if (roleText) {
+    const role = document.createElement('div');
+    role.className = 'event-kp-cast-role';
+    role.textContent = roleText;
+    card.append(role);
+  }
+  return card;
+}
+
+/**
+ * Создаёт карточку одной награды или номинации с иконкой премии.
+ * @param {object} award Запись награды из /awards.
+ * @returns {HTMLDivElement} Элемент карточки награды.
+ */
+function createAwardCard(award) {
+  const card = document.createElement('div');
+  card.className = 'event-kp-award-card';
+  const icon = createAwardIcon(award?.name, Boolean(award?.win));
+  const body = document.createElement('div');
+  body.className = 'event-kp-award-body';
+  const title = document.createElement('div');
+  title.className = 'event-kp-award-title';
+  const awardName = String(award?.name || 'Премия').trim();
+  title.textContent = award?.year ? `${awardName} (${award.year})` : awardName;
+  body.append(title);
+  const nominationText = String(award?.nominationName || '').trim();
+  if (nominationText) {
+    const nomination = document.createElement('div');
+    nomination.className = 'event-kp-award-nomination';
+    nomination.textContent = nominationText;
+    body.append(nomination);
+  }
+  card.append(icon, body);
+  return card;
+}
+
+/**
+ * Создаёт векторную иконку награды (статуэтка для «Оскара», кубок для прочих премий).
+ * @param {string | undefined} awardName Название премии.
+ * @param {boolean} isWin Признак победы (золотой оттенок) или номинации (серебряный).
+ * @returns {SVGSVGElement} Встроенный SVG-элемент иконки.
+ */
+function createAwardIcon(awardName, isWin) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '26');
+  svg.setAttribute('height', '26');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('event-kp-award-icon', isWin ? 'event-kp-award-icon--win' : 'event-kp-award-icon--nomination');
+  const isOscar = /оскар|oscar/i.test(String(awardName || ''));
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('fill', 'currentColor');
+  path.setAttribute(
+    'd',
+    isOscar
+      ? 'M12 2a2.2 2.2 0 1 1 0 4.4A2.2 2.2 0 0 1 12 2Zm-2.4 5.4h4.8c.5 0 .9.4.9.9v2.9l-.9 1.6-.6 6.7h1.4v1.5H8.8v-1.5h1.4l-.6-6.7-.9-1.6V8.3c0-.5.4-.9.9-.9Z'
+      : 'M6 3h12v2h3v3a4 4 0 0 1-4 4h-.5A5.5 5.5 0 0 1 13 14.9V18h3v2H8v-2h3v-3.1A5.5 5.5 0 0 1 7.5 12H7a4 4 0 0 1-4-4V5h3V3Zm-1 4v1a2 2 0 0 0 2 2h.1A5.5 5.5 0 0 1 6.5 7H5Zm14 0h-1.5a5.5 5.5 0 0 1-.6 3H17a2 2 0 0 0 2-2V7Z',
+  );
+  svg.append(path);
+  return svg;
+}
+
+/**
+ * Создаёт карточку одного факта или киноляпа с цветным бейджем типа.
+ * @param {string} type Тип записи Кинопоиска ('BLOOPER' или 'FACT').
+ * @param {string} text Очищенный от HTML-тегов текст факта.
+ * @returns {HTMLDivElement} Элемент карточки факта.
+ */
+function createFactCard(type, text) {
+  const card = document.createElement('div');
+  card.className = 'event-kp-fact-card';
+  const isBlooper = String(type || '').toUpperCase() === 'BLOOPER';
+  const badge = document.createElement('span');
+  badge.className = `event-kp-fact-badge ${isBlooper ? 'event-kp-fact-badge--blooper' : 'event-kp-fact-badge--fact'}`;
+  badge.textContent = isBlooper ? 'КИНОЛЯП' : 'ФАКТ';
+  const paragraph = document.createElement('p');
+  paragraph.className = 'event-kp-fact-text';
+  paragraph.textContent = text;
+  card.append(badge, paragraph);
+  return card;
+}
+
+/**
+ * Создаёт компактный бейдж возраста или формата (0+, 3D, IMAX) в строке метаданных.
+ * @param {string} text Подпись бейджа.
+ * @returns {HTMLSpanElement} Элемент span.event-kp-badge.
+ */
+function createKinopoiskBadge(text) {
+  const badge = document.createElement('span');
+  badge.className = 'event-kp-badge';
+  badge.textContent = text;
+  return badge;
+}
+
+/**
+ * Создаёт плашку рейтинга с цветным значением и подписью источника/голосов.
+ * @param {string} scoreText Форматированная оценка (например, '7.5' или '86%').
+ * @param {string} labelText Подпись источника (например, 'КП • 179K').
+ * @param {string} scoreToneClass CSS-класс цвета оценки.
+ * @returns {HTMLDivElement} Элемент плашки рейтинга.
+ */
+function createRatingPill(scoreText, labelText, scoreToneClass) {
+  const pill = document.createElement('div');
+  pill.className = 'event-kp-rating-pill';
+  const score = document.createElement('span');
+  score.className = `event-kp-rating-score ${scoreToneClass}`;
+  score.textContent = scoreText;
+  const label = document.createElement('span');
+  label.className = 'event-kp-rating-label';
+  label.textContent = labelText;
+  pill.append(score, label);
+  return pill;
+}
+
+/**
+ * Выбирает CSS-класс цвета числового рейтинга по стандартным порогам Кинопоиска.
+ * @param {number} score Числовая оценка от 0 до 10.
+ * @returns {string} Имя CSS-класса оттенка оценки.
+ */
+function resolveRatingToneClass(score) {
+  if (score >= RATING_HIGH_THRESHOLD) return 'event-kp-rating-score--high';
+  if (score >= RATING_MID_THRESHOLD) return 'event-kp-rating-score--mid';
+  return 'event-kp-rating-score--low';
+}
+
+/**
+ * Форматирует год или диапазон лет выхода фильма/сериала.
+ * @param {object} film Объект film из ответа Кинопоиска.
+ * @returns {string} Строка года либо пустая строка.
+ */
+function formatKinopoiskYear(film) {
+  if (film.serial && film.startYear) {
+    if (film.endYear && film.endYear !== film.startYear) return `${film.startYear}–${film.endYear}`;
+    return film.completed ? String(film.startYear) : `${film.startYear}–...`;
+  }
+  return film.year ? String(film.year) : '';
+}
+
+/**
+ * Переводит длительность фильма из минут в строку вида «1 ч 36 мин».
+ * @param {number | null | undefined} minutes Длительность в минутах.
+ * @returns {string} Человекочитаемая длительность либо пустая строка.
+ */
+function formatKinopoiskLength(minutes) {
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) return '';
+  const hours = Math.floor(minutes / 60);
+  const mins = Math.round(minutes % 60);
+  if (hours > 0 && mins > 0) return `${hours} ч ${mins} мин`;
+  if (hours > 0) return `${hours} ч`;
+  return `${mins} мин`;
+}
+
+/**
+ * Преобразует возрастной рейтинг Кинопоиска вида 'age0' в '0+'.
+ * @param {string | null | undefined} rawAgeLimits Значение поля ratingAgeLimits.
+ * @returns {string} Строка вида '0+' либо пустая строка.
+ */
+function formatAgeLimit(rawAgeLimits) {
+  const match = String(rawAgeLimits || '').match(/^age(\d+)$/i);
+  return match ? `${match[1]}+` : '';
+}
+
+/**
+ * Сокращает счётчик голосов до формата '179K' или '1.2M'.
+ * @param {number | null | undefined} count Количество оценок.
+ * @returns {string} Сокращённая строка либо пустая строка.
+ */
+function formatVoteCount(count) {
+  if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) return '';
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (count >= 1_000) return `${Math.round(count / 1_000)}K`;
+  return String(count);
+}
+
+/**
+ * Выбирает участников фильма с указанной ролью (DIRECTOR, ACTOR и т.д.).
+ * @param {*} staff Массив или объект { items } из /staff.
+ * @param {string} professionKey Ключ профессии Кинопоиска.
+ * @returns {Array<object>} Отфильтрованный список участников.
+ */
+function extractStaffByProfession(staff, professionKey) {
+  const list = extractItemsArray(staff);
+  return list.filter((person) => person && person.professionKey === professionKey);
+}
+
+/**
+ * Извлекает массив элементов из ответа API формата [...] или { items: [...] }.
+ * @param {*} collection Сырое значение раздела kinopoisk_info.
+ * @returns {Array<object>} Массив элементов (пустой при отсутствии данных).
+ */
+function extractItemsArray(collection) {
+  if (Array.isArray(collection)) return collection;
+  if (Array.isArray(collection?.items)) return collection.items;
+  return [];
+}
+
+/**
+ * Нормализует пробелы и переносы в текстовых описаниях Кинопоиска.
+ * @param {string} rawText Исходная строка описания.
+ * @returns {string} Очищенная строка.
+ */
+function normalizeKinopoiskText(rawText) {
+  return String(rawText || '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Безопасно извлекает чистый текст из HTML-фрагмента факта Кинопоиска без вставки HTML в DOM.
+ * DOMParser разбирает строку в изолированном документе без выполнения скриптов и загрузки ресурсов,
+ * декодируя HTML-сущности (&#171;, &mdash; и др.) и убирая ссылки/теги.
+ * @param {string} rawHtml Строка факта из API Кинопоиска.
+ * @returns {string} Чистый текст для безопасной записи в textContent.
+ */
+function stripHtmlToText(rawHtml) {
+  if (typeof rawHtml !== 'string' || !rawHtml.trim()) return '';
+  const parsed = new DOMParser().parseFromString(rawHtml, 'text/html');
+  return normalizeKinopoiskText(parsed.body?.textContent || '');
 }
 
 /**

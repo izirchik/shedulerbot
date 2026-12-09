@@ -560,6 +560,32 @@
   background: #171717;
 }
 
+:root.dark #event-dialog.event-dialog--has-kinopoisk {
+  border-color: #2b313c;
+  background: #15181e;
+}
+
+:root.dark body button.event-kp-about-toggle {
+  border-color: rgb(255 255 255 / 14%);
+  color: #f3f4f6;
+  background: rgb(255 255 255 / 6%);
+}
+
+:root.dark body button.event-kp-about-toggle:hover {
+  border-color: rgb(255 255 255 / 24%);
+  background: rgb(255 255 255 / 11%);
+}
+
+:root.dark body button.event-kp-facts-toggle {
+  border: 0;
+  color: #f3f4f6;
+  background: transparent;
+}
+
+:root.dark body button.event-kp-facts-toggle:hover {
+  background: rgb(255 255 255 / 5%);
+}
+
 :root.dark .compact-event-time {
   color: #a3a3a3;
 }

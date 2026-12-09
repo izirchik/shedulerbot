@@ -14,6 +14,10 @@ const TEST_PAGE_DIR = fileURLToPath(new URL('../public/test', import.meta.url));
 const CALENDAR_DIR = fileURLToPath(new URL('../public/calendar', import.meta.url));
 const ADMIN_DIR = fileURLToPath(new URL('../public/admin', import.meta.url));
 const FULLCALENDAR_DIR = fileURLToPath(new URL('../node_modules/@fullcalendar', import.meta.url));
+// Проверка UUID идентификатора события для точечного чтения kinopoisk_info без ошибки приведения типов в PostgreSQL.
+const EVENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Время кеширования неизменяемых метаданных Кинопоиска в браузере (5 минут, в секундах).
+const KINOPOISK_CACHE_MAX_AGE_SECONDS = 300;
 // Статический мост не содержит конфигурацию; секреты и адрес бота встраиваются после JSON-экранирования.
 const LOADER_SCRIPT_TEMPLATE = `/**
  * Встраивает календарь в плейсхолдер #motd #calendar и оставляет ограниченный мост подтверждения личности.
@@ -275,6 +279,7 @@ function buildApp(config, bot, scheduler, db) {
   app.use(createHttpLogger());
   app.use('/test', express.static(path.join(TEST_PAGE_DIR)));
   app.use('/calendar', setCalendarHeaders(config));
+  app.get('/calendar/api/events/:id/kinopoisk', createEventKinopoiskHandler(db));
   app.use('/calendar', express.static(CALENDAR_DIR, { index: 'index.html' }));
   app.get('/loader.js', createLoaderHandler(config));
   app.use('/vendor/fullcalendar', express.static(FULLCALENDAR_DIR, { fallthrough: false, maxAge: '1d' }));
@@ -517,6 +522,33 @@ function setAdminPageHeaders(_request, response, next) {
  */
 function createHttpLogger() {
   return (request, response, next) => logHttpRequests(request, response, next);
+}
+
+/**
+ * Создаёт HTTP-обработчик выдачи сохранённых метаданных Кинопоиска одного события для карточки календаря.
+ * @param {object | null} db Фасад БД с методом getEventKinopoiskInfo().
+ * @returns {import('express').RequestHandler} Асинхронный обработчик GET /calendar/api/events/:id/kinopoisk.
+ */
+function createEventKinopoiskHandler(db) {
+  return async (request, response) => {
+    const eventId = String(request.params.id || '').trim();
+    if (!EVENT_ID_PATTERN.test(eventId)) {
+      response.status(400).json({ error: 'invalid_event_id' });
+      return;
+    }
+    if (!db?.getEventKinopoiskInfo) {
+      response.json({ kinopoiskInfo: null });
+      return;
+    }
+    try {
+      const kinopoiskInfo = await db.getEventKinopoiskInfo(eventId);
+      response.set('Cache-Control', `private, max-age=${KINOPOISK_CACHE_MAX_AGE_SECONDS}`);
+      response.json({ kinopoiskInfo: kinopoiskInfo ?? null });
+    } catch (err) {
+      log.warn({ err, eventId }, 'Не удалось загрузить kinopoisk_info события');
+      response.status(500).json({ error: 'kinopoisk_load_failed' });
+    }
+  };
 }
 
 /**

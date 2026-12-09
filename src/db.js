@@ -414,6 +414,13 @@ function buildSchedulerQueries(pool) {
      * @throws {Error} Если запрос обновления не выполнен.
      */
     updateEvent: (event) => updateEvent(pool, event),
+    /**
+     * Загружает сохранённые метаданные Кинопоиска одного события по требованию карточки.
+     * @param {string} id UUID события расписания.
+     * @returns {Promise<object | null>} Объект kinopoisk_info из JSONB либо null.
+     * @throws {Error} Если SQL-запрос завершился ошибкой.
+     */
+    getEventKinopoiskInfo: (id) => getEventKinopoiskInfo(pool, id),
   };
 }
 
@@ -593,6 +600,20 @@ async function updateEvent(pool, event) {
     event.poster ?? null,
   ];
   return (await queryWithTrace(pool, sql, values, 'update event')).rows[0] || null;
+}
+
+/**
+ * Читает сохранённый JSONB-снимок kinopoisk_info для одного события по UUID.
+ * Выделено в отдельный запрос, чтобы не включать тяжёлый JSONB в массовый список событий и RAM-кеш.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {string} id UUID события расписания.
+ * @returns {Promise<object | null>} Объект kinopoisk_info либо null, если запись отсутствует или метаданных нет.
+ * @throws {Error} Если SQL-запрос завершился ошибкой.
+ */
+async function getEventKinopoiskInfo(pool, id) {
+  const sql = 'SELECT kinopoisk_info FROM scheduled_events WHERE id = $1;';
+  const row = (await queryWithTrace(pool, sql, [id], 'select event kinopoisk_info')).rows[0];
+  return row?.kinopoisk_info ?? null;
 }
 
 /**
