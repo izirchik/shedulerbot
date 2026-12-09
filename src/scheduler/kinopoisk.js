@@ -1,4 +1,4 @@
-// src/scheduler/kinopoisk.js — загрузка полной информации о фильме/сериале из kinopoiskapiunofficial.tech.
+// src/scheduler/kinopoisk.js — загрузка выбранной информации о фильме/сериале из kinopoiskapiunofficial.tech.
 // Общается только с внешним HTTP API по X-API-KEY; не знает о БД, RAM-кеше и браузерном UI.
 // При ошибках сети/API возвращает null или частичный объект, не срывая сохранение события.
 
@@ -10,8 +10,10 @@ const API_BASE_URL = 'https://kinopoiskapiunofficial.tech';
 const KINOPOISK_URL_PATTERN = /^https?:\/\/(?:www\.)?kinopoisk\.ru\/(film|series)\/(\d+)(?:[/?#]|$)/i;
 // Таймаут одного HTTP-запроса к API в миллисекундах (10 с, чтобы не подвешивать запись события).
 const REQUEST_TIMEOUT_MS = 10_000;
-// Размер параллельной пачки подзапросов; меньше лимита API 25 req/sec, чтобы избегать 429.
-const BATCH_SIZE = 5;
+// Максимум сохраняемых фактов из /facts (в штуках), чтобы не раздувать JSONB.
+const MAX_FACTS_ITEMS = 20;
+// Максимум сохраняемых участников из /staff (в штуках), чтобы не раздувать JSONB.
+const MAX_STAFF_ITEMS = 10;
 
 /**
  * Извлекает числовой ID и признак сериала из ссылки Кинопоиска.
@@ -28,11 +30,25 @@ function parseKinopoiskUrl(rawUrl) {
   };
 }
 
-// Конвейер загрузки метаданных: parseKinopoiskUrl → проверка apiKey → fetchFilmCard →
-// buildDetailEndpoints → fetchEndpointsInBatches → сборка итогового JSONB-объекта.
 /**
- * Загружает всю доступную информацию о фильме или сериале из kinopoiskapiunofficial.tech.
- * Для пагинируемых эндпоинтов запрашивается первая страница (page=1).
+ * Определяет тип контента Кинопоиска ('film' или 'series') по ответу API и ссылке kpid.
+ * Если API недоступен или ключ не задан, тип определяется по самой ссылке (/film/ или /series/).
+ * @param {*} kpid Ссылка на страницу фильма или сериала Кинопоиска.
+ * @param {object | null} [kinopoiskInfo=null] Загруженные метаданные Kinopoisk API.
+ * @returns {'film' | 'series' | null} Тип контента либо null, если kpid не является ссылкой Кинопоиска.
+ */
+function resolveKinopoiskType(kpid, kinopoiskInfo = null) {
+  const parsed = parseKinopoiskUrl(kpid);
+  if (!parsed) return null;
+  const isSeries = Boolean(kinopoiskInfo?.film?.serial) || parsed.isSeries;
+  return isSeries ? 'series' : 'film';
+}
+
+// Конвейер загрузки метаданных: parseKinopoiskUrl → проверка apiKey → requestJson(/films/{id}) →
+// fetchDetailSections → сборка итогового JSONB-объекта.
+/**
+ * Загружает базовую карточку фильма/сериала, факты (до 20), награды, команду (до 10)
+ * и список сезонов (только для сериалов) из kinopoiskapiunofficial.tech.
  * @param {*} kpid Ссылка на страницу фильма/сериала Кинопоиска.
  * @param {string} apiKey Ключ доступа X-API-KEY; пустая строка отключает запросы.
  * @param {typeof fetch} [fetchFn=fetch] HTTP-клиент (для подмены в проверках).
@@ -49,95 +65,57 @@ async function fetchKinopoiskInfo(kpid, apiKey, fetchFn = fetch) {
   }
 
   const isSeries = Boolean(film.serial) || parsed.isSeries;
-  const endpoints = buildDetailEndpoints(parsed.id, isSeries);
-  const details = await fetchEndpointsInBatches(endpoints, apiKey, fetchFn);
-
-  log.info({
-    kinopoiskId: parsed.id,
-    isSeries,
-    endpointCount: endpoints.length + 1,
-  }, 'Информация о видео получена из Kinopoisk API');
+  const details = await fetchDetailSections(parsed.id, isSeries, apiKey, fetchFn);
+  log.info({ kinopoiskId: parsed.id, isSeries }, 'Информация о видео получена из Kinopoisk API');
 
   return {
     kinopoiskId: parsed.id,
     fetchedAt: new Date().toISOString(),
     film,
-    seasons: details.seasons ?? null,
-    staff: details.staff ?? null,
-    facts: details.facts ?? null,
-    distributions: details.distributions ?? null,
-    boxOffice: details.boxOffice ?? null,
-    awards: details.awards ?? null,
-    videos: details.videos ?? null,
-    similars: details.similars ?? null,
-    relations: details.relations ?? null,
-    sequelsAndPrequels: details.sequelsAndPrequels ?? null,
-    images: details.images ?? null,
-    reviews: details.reviews ?? null,
-    externalSources: details.externalSources ?? null,
+    facts: details.facts,
+    awards: details.awards,
+    staff: details.staff,
+    ...(isSeries ? { seasons: details.seasons } : {}),
   };
 }
 
 /**
- * Формирует список дополнительных эндпоинтов для выбранного фильма или сериала.
- * Пагинируемые эндпоинты (images, reviews, external_sources) берут первую страницу (page=1):
- * в OpenAPI kinopoiskapiunofficial.tech размер страницы фиксирован сервером.
+ * Параллельно запрашивает facts (до MAX_FACTS_ITEMS), awards, staff (до MAX_STAFF_ITEMS)
+ * и seasons (только для сериалов).
  * @param {number} filmId Числовой идентификатор фильма/сериала Кинопоиска.
- * @param {boolean} isSeries Признак сериала (добавляет эндпоинт /seasons).
- * @returns {Array<{key: string, path: string}>} Пары ключа результата и пути API.
+ * @param {boolean} isSeries Признак сериала (включает запрос /seasons).
+ * @param {string} apiKey Ключ доступа X-API-KEY.
+ * @param {typeof fetch} fetchFn HTTP-клиент.
+ * @returns {Promise<{facts: * | null, awards: * | null, staff: * | null, seasons: * | null}>} Дополнительные разделы метаданных.
  */
-function buildDetailEndpoints(filmId, isSeries) {
-  const endpoints = [
-    { key: 'staff', path: `/api/v1/staff?filmId=${filmId}` },
-    { key: 'facts', path: `/api/v2.2/films/${filmId}/facts` },
-    { key: 'distributions', path: `/api/v2.2/films/${filmId}/distributions` },
-    { key: 'boxOffice', path: `/api/v2.2/films/${filmId}/box_office` },
-    { key: 'awards', path: `/api/v2.2/films/${filmId}/awards` },
-    { key: 'videos', path: `/api/v2.2/films/${filmId}/videos` },
-    { key: 'similars', path: `/api/v2.2/films/${filmId}/similars` },
-    { key: 'relations', path: `/api/v2.2/films/${filmId}/relations` },
-    { key: 'sequelsAndPrequels', path: `/api/v2.1/films/${filmId}/sequels_and_prequels` },
-    { key: 'images', path: `/api/v2.2/films/${filmId}/images?type=STILL&page=1` },
-    { key: 'reviews', path: `/api/v2.2/films/${filmId}/reviews?page=1&order=DATE_DESC` },
-    { key: 'externalSources', path: `/api/v2.2/films/${filmId}/external_sources?page=1` },
-  ];
-  if (isSeries) {
-    endpoints.unshift({ key: 'seasons', path: `/api/v2.2/films/${filmId}/seasons` });
-  }
-  return endpoints;
+async function fetchDetailSections(filmId, isSeries, apiKey, fetchFn) {
+  const [facts, awards, staff, seasons] = await Promise.all([
+    requestJson(`/api/v2.2/films/${filmId}/facts`, apiKey, fetchFn),
+    requestJson(`/api/v2.2/films/${filmId}/awards`, apiKey, fetchFn),
+    requestJson(`/api/v1/staff?filmId=${filmId}`, apiKey, fetchFn),
+    isSeries ? requestJson(`/api/v2.2/films/${filmId}/seasons`, apiKey, fetchFn) : Promise.resolve(null),
+  ]);
+  return {
+    facts: limitCollection(facts, MAX_FACTS_ITEMS),
+    awards: awards ?? null,
+    staff: limitCollection(staff, MAX_STAFF_ITEMS),
+    seasons: seasons ?? null,
+  };
 }
 
 /**
- * Выполняет дополнительные запросы к API последовательными пачками по BATCH_SIZE.
- * @param {Array<{key: string, path: string}>} endpoints Список эндпоинтов для загрузки.
- * @param {string} apiKey Ключ доступа X-API-KEY.
- * @param {typeof fetch} fetchFn HTTP-клиент.
- * @returns {Promise<Record<string, *>>} Словарь результатов по ключам эндпоинтов.
+ * Ограничивает число элементов в массиве или объекте формата { items: [...] }.
+ * @param {*} data Ответ эндпоинта API либо null.
+ * @param {number} maxItems Максимальное число сохраняемых элементов.
+ * @returns {* | null} Обрезанная коллекция либо null.
  */
-async function fetchEndpointsInBatches(endpoints, apiKey, fetchFn) {
-  const results = {};
-  for (let offset = 0; offset < endpoints.length; offset += BATCH_SIZE) {
-    const batch = endpoints.slice(offset, offset + BATCH_SIZE);
-    const settled = await Promise.all(
-      batch.map((endpoint) => fetchEndpointEntry(endpoint, apiKey, fetchFn)),
-    );
-    for (const [key, value] of settled) {
-      results[key] = value;
-    }
+function limitCollection(data, maxItems) {
+  if (!data) return null;
+  if (Array.isArray(data)) return data.slice(0, maxItems);
+  if (Array.isArray(data.items)) {
+    return { ...data, items: data.items.slice(0, maxItems) };
   }
-  return results;
-}
-
-/**
- * Загружает один дополнительный эндпоинт и возвращает пару [ключ, данные].
- * @param {{key: string, path: string}} endpoint Описание эндпоинта.
- * @param {string} apiKey Ключ доступа X-API-KEY.
- * @param {typeof fetch} fetchFn HTTP-клиент.
- * @returns {Promise<[string, *]>} Пара ключа и JSON-ответа либо null.
- */
-async function fetchEndpointEntry(endpoint, apiKey, fetchFn) {
-  const data = await requestJson(endpoint.path, apiKey, fetchFn);
-  return [endpoint.key, data];
+  return data;
 }
 
 /**
@@ -178,4 +156,5 @@ async function requestJson(path, apiKey, fetchFn) {
 export {
   fetchKinopoiskInfo,
   parseKinopoiskUrl,
+  resolveKinopoiskType,
 };

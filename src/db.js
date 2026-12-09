@@ -53,11 +53,12 @@ CREATE INDEX IF NOT EXISTS idx_events_status_start
 
 // Миграция существующих баз: CREATE TABLE IF NOT EXISTS не добавляет колонки в уже созданную таблицу.
 // Ограничения CHECK на status в схеме нет, поэтому статус 'watched' разрешён без изменения constraints.
-// Старые записи не заполняются: poster и kinopoisk_info остаются NULL до новой записи события.
+// Старые записи не заполняются: poster, kinopoisk_type и kinopoisk_info остаются NULL до новой записи события.
 const MIGRATE_EVENTS_SQL = `
 ALTER TABLE scheduled_events
   ADD COLUMN IF NOT EXISTS kpid text,
   ADD COLUMN IF NOT EXISTS poster text,
+  ADD COLUMN IF NOT EXISTS kinopoisk_type text,
   ADD COLUMN IF NOT EXISTS kinopoisk_info jsonb;
 `;
 
@@ -68,7 +69,7 @@ const EVENT_COLUMNS = `
   id, kind, media_url, media_type, media_id, command_id, command_query,
   title, start_at, end_at, skip_current, status, attempts, locked_at,
   executed_at, error_message, created_by, version, created_at, updated_at,
-  kpid, poster
+  kpid, poster, kinopoisk_type
 `.trim();
 
 const CREATE_SETTINGS_SQL = `
@@ -530,14 +531,14 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
  * Вставляет медиа-событие, событие-команду или запись просмотра (watched) в PostgreSQL.
  * Метаданные kinopoisk_info сохраняются один раз при вставке (как JSONB) и не возвращаются в RAM-строке.
  * @param {Pool} pool Пул соединений PostgreSQL.
- * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid, poster и kinopoiskInfo по умолчанию null.
+ * @param {object} event Проверенное событие; status по умолчанию 'scheduled', kpid, poster, kinopoiskType и kinopoiskInfo по умолчанию null.
  * @returns {Promise<object>} Созданная запись без тяжёлой колонки kinopoisk_info.
  * @throws {Error} Если запрос вставки не выполнен.
  */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
-    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster, kinopoisk_info)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb) RETURNING ${EVENT_COLUMNS};`;
+    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster, kinopoisk_type, kinopoisk_info)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb) RETURNING ${EVENT_COLUMNS};`;
   const kinopoiskInfoJson = event.kinopoiskInfo ? JSON.stringify(event.kinopoiskInfo) : null;
   const values = [
     event.kind || 'media',
@@ -554,6 +555,7 @@ async function insertEvent(pool, event) {
     event.status ?? 'scheduled',
     event.kpid ?? null,
     event.poster ?? null,
+    event.kinopoiskType ?? null,
     kinopoiskInfoJson,
   ];
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];

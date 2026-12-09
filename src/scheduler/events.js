@@ -3,7 +3,7 @@
 // Записи watched создаются только из changeMedia бота: их нельзя менять/отменять, удаление — как у прошедших событий.
 
 import { parseMediaLink } from './media-link.js';
-import { fetchKinopoiskInfo, parseKinopoiskUrl } from './kinopoisk.js';
+import { fetchKinopoiskInfo, parseKinopoiskUrl, resolveKinopoiskType } from './kinopoisk.js';
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/events');
@@ -46,7 +46,8 @@ async function createEvent(db, can, config, now, actor, input) {
   checkPermission(can, actor, 'create', event);
   await checkUpcomingLimit(db, config, actor.username);
   const kinopoiskInfo = await fetchKinopoiskInfo(event.kpid, config.kinopoiskApiKey);
-  const saved = await db.insertEvent({ ...event, createdBy: actor.username, kinopoiskInfo });
+  const kinopoiskType = resolveKinopoiskType(event.kpid, kinopoiskInfo);
+  const saved = await db.insertEvent({ ...event, createdBy: actor.username, kinopoiskType, kinopoiskInfo });
   log.info({ eventId: saved.id, createdBy: actor.username, startAt: saved.start_at }, 'Новое событие сохранено');
   return saved;
 }
@@ -262,6 +263,7 @@ function buildWatchedEvent(media, mediaUrl, titleInfo, currentTime, kinopoiskInf
     createdBy: titleInfo.createdBy,
     kpid: titleInfo.kpid,
     poster: resolveEventPoster({ kpid: titleInfo.kpid, mediaType: media.type, mediaId: media.id }),
+    kinopoiskType: resolveKinopoiskType(titleInfo.kpid, kinopoiskInfo),
     kinopoiskInfo,
   };
 }

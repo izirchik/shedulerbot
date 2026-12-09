@@ -65,7 +65,7 @@
 | **Валидация и CRUD событий** | `src/scheduler/events.js` | Правила создания/редактирования/отмены/удаления событий (`media` и `command`) |
 | **RAM-состояние и запись в БД** | `src/scheduler/state.js` | Кеш расписания в памяти, запись в PostgreSQL только при изменениях статуса/данных |
 | **Разбор медиа-ссылок** | `src/scheduler/media-link.js` | Преобразование HTTP(S) URL в формат очереди CyTube (`yt`, `vm`, `fi` и др.) |
-| **Метаданные Кинопоиска** | `src/scheduler/kinopoisk.js` | `parseKinopoiskUrl()` и `fetchKinopoiskInfo()`: однократный сбор всех эндпоинтов `kinopoiskapiunofficial.tech` (1-я страница для пагинируемых, `+seasons` для сериалов) в колонку `kinopoisk_info` (`JSONB`) |
+| **Метаданные Кинопоиска** | `src/scheduler/kinopoisk.js` | `parseKinopoiskUrl()`, `resolveKinopoiskType()` и `fetchKinopoiskInfo()`: однократный сбор `film`, `facts` (до 20), `awards`, `staff` (до 10) и `seasons` (только для сериалов) из `kinopoiskapiunofficial.tech` в `kinopoisk_info` (`JSONB`) и типа `'film'`/`'series'` в `kinopoisk_type` |
 
 ### CyTube-бот (`src/bot/`)
 
