@@ -80,55 +80,57 @@
         <img id="event-poster-preview" class="event-poster-preview" alt="" hidden>
       </div>
       <section id="event-kp-section" class="event-kp-section" hidden>
-        <div id="event-kp-hero" class="event-kp-hero">
+        <div class="event-kp-backdrop-wrap">
           <img id="event-kp-hero-bg" class="event-kp-hero-bg" alt="" hidden>
-          <img id="event-kp-poster" class="event-kp-poster" alt="" hidden>
-          <div class="event-kp-hero-content">
-            <img id="event-kp-logo" class="event-kp-logo" alt="" hidden>
-            <h2 id="event-kp-title" class="event-kp-title" hidden></h2>
-            <p id="event-kp-original-title" class="event-kp-original-title" hidden></p>
-            <div id="event-kp-meta" class="event-kp-meta" hidden></div>
-            <p id="event-kp-director" class="event-kp-director" hidden></p>
-            <div id="event-kp-ratings" class="event-kp-ratings" hidden></div>
+          <div id="event-kp-hero" class="event-kp-hero">
+            <img id="event-kp-poster" class="event-kp-poster" alt="" hidden>
+            <div class="event-kp-hero-content">
+              <img id="event-kp-logo" class="event-kp-logo" alt="" hidden>
+              <h2 id="event-kp-title" class="event-kp-title" hidden></h2>
+              <p id="event-kp-original-title" class="event-kp-original-title" hidden></p>
+              <div id="event-kp-meta" class="event-kp-meta" hidden></div>
+              <p id="event-kp-director" class="event-kp-director" hidden></p>
+              <div id="event-kp-ratings" class="event-kp-ratings" hidden></div>
+            </div>
+          </div>
+          <div class="event-kp-summary">
+            <div id="event-kp-genres" class="event-kp-genres" hidden></div>
+            <p id="event-kp-short-description" class="event-kp-short-description" hidden></p>
+            <button
+              id="event-kp-about-toggle"
+              type="button"
+              class="event-kp-about-toggle"
+              aria-expanded="false"
+              aria-controls="event-kp-about-panel"
+              hidden
+            >
+              <span>О фильме</span>
+              <span class="event-kp-toggle-arrow" aria-hidden="true">▾</span>
+            </button>
           </div>
         </div>
-        <div class="event-kp-summary">
-          <div id="event-kp-genres" class="event-kp-genres" hidden></div>
-          <p id="event-kp-short-description" class="event-kp-short-description" hidden></p>
-          <button
-            id="event-kp-about-toggle"
-            type="button"
-            class="event-kp-about-toggle"
-            aria-expanded="false"
-            aria-controls="event-kp-about-panel"
-            hidden
-          >
-            <span>О фильме</span>
-            <span class="event-kp-toggle-arrow" aria-hidden="true">▾</span>
-          </button>
-          <div id="event-kp-about-panel" class="event-kp-about-panel" hidden>
-            <p id="event-kp-description" class="event-kp-description" hidden></p>
-            <div id="event-kp-cast-section" class="event-kp-subsection" hidden>
-              <h3 class="event-kp-subheading">В ролях и озвучке</h3>
-              <div id="event-kp-cast-list" class="event-kp-cast-list"></div>
-            </div>
-            <div id="event-kp-awards-section" class="event-kp-subsection" hidden>
-              <h3 id="event-kp-awards-heading" class="event-kp-subheading">Награды и номинации</h3>
-              <div id="event-kp-awards-list" class="event-kp-awards-list"></div>
-            </div>
-            <div id="event-kp-facts-section" class="event-kp-facts-box" hidden>
-              <button
-                id="event-kp-facts-toggle"
-                type="button"
-                class="event-kp-facts-toggle"
-                aria-expanded="false"
-                aria-controls="event-kp-facts-list"
-              >
-                <span id="event-kp-facts-heading">Интересные факты и киноляпы</span>
-                <span class="event-kp-toggle-arrow" aria-hidden="true">▾</span>
-              </button>
-              <div id="event-kp-facts-list" class="event-kp-facts-list" hidden></div>
-            </div>
+        <div id="event-kp-about-panel" class="event-kp-about-panel" hidden>
+          <p id="event-kp-description" class="event-kp-description" hidden></p>
+          <div id="event-kp-cast-section" class="event-kp-subsection" hidden>
+            <h3 class="event-kp-subheading">В ролях и озвучке</h3>
+            <div id="event-kp-cast-list" class="event-kp-cast-list"></div>
+          </div>
+          <div id="event-kp-awards-section" class="event-kp-subsection" hidden>
+            <h3 id="event-kp-awards-heading" class="event-kp-subheading">Награды и номинации</h3>
+            <div id="event-kp-awards-list" class="event-kp-awards-list"></div>
+          </div>
+          <div id="event-kp-facts-section" class="event-kp-facts-box" hidden>
+            <button
+              id="event-kp-facts-toggle"
+              type="button"
+              class="event-kp-facts-toggle"
+              aria-expanded="false"
+              aria-controls="event-kp-facts-list"
+            >
+              <span id="event-kp-facts-heading">Интересные факты и киноляпы</span>
+              <span class="event-kp-toggle-arrow" aria-hidden="true">▾</span>
+            </button>
+            <div id="event-kp-facts-list" class="event-kp-facts-list" hidden></div>
           </div>
         </div>
       </section>
