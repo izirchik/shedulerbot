@@ -464,7 +464,6 @@ dialog::backdrop {
 
 #event-dialog.event-dialog--has-kinopoisk {
   --kp-surface-bg: rgb(38 38 38 / 90%);
-  --kp-surface-border: rgb(255 255 255 / 10%);
   width: min(700px, calc(100vw - 20px));
   max-height: calc(100vh - 12px);
   overflow: hidden;
@@ -498,12 +497,15 @@ dialog::backdrop {
 #event-dialog.event-dialog--has-kinopoisk #event-form select {
   min-height: 36px;
   padding: 6px 9px;
-  border-color: var(--kp-surface-border);
+  border: 0;
   background: var(--kp-surface-bg);
 }
 
+#event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button {
+  border: 0;
+}
+
 #event-dialog.event-dialog--has-kinopoisk #event-form .dialog-actions button:not(.danger-button) {
-  border-color: var(--kp-surface-border);
   background: var(--kp-surface-bg);
 }
 
@@ -579,7 +581,7 @@ dialog::backdrop {
   flex: 0 0 auto;
   width: 108px;
   aspect-ratio: 2 / 3;
-  border: 1px solid rgb(255 255 255 / 10%);
+  border: 0;
   border-radius: 10px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
   object-fit: cover;
@@ -643,7 +645,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 5px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(8px);
@@ -675,7 +677,7 @@ dialog::backdrop {
   align-items: baseline;
   gap: 7px;
   padding: 6px 12px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 10px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(8px);
@@ -727,7 +729,7 @@ dialog::backdrop {
 .event-kp-genre-chip {
   flex: 0 0 auto;
   padding: 5px 13px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 999px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(8px);
@@ -753,7 +755,7 @@ dialog::backdrop {
   gap: 8px;
   align-self: flex-start;
   padding: 6px 14px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 8px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(8px);
@@ -823,7 +825,7 @@ dialog::backdrop {
   width: 66px;
   height: 66px;
   margin-bottom: 4px;
-  border: 2px solid rgb(255 255 255 / 12%);
+  border: 0;
   border-radius: 50%;
   background: #262626;
   color: #9ca3af;
@@ -864,7 +866,7 @@ dialog::backdrop {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 10px;
   background: var(--kp-surface-bg);
 }
@@ -900,7 +902,7 @@ dialog::backdrop {
 }
 
 .event-kp-facts-box {
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 10px;
   background: rgb(255 255 255 / 2%);
   overflow: hidden;
@@ -936,7 +938,7 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 6px;
   padding: 12px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 8px;
   background: var(--kp-surface-bg);
 }

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="новая шапка для карточки события фикс 5" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="новая шапка для карточки события фикс 6">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -93,15 +97,7 @@
       <workItem from="1796463188715" duration="17000" />
       <workItem from="1796473109438" duration="39779000" />
       <workItem from="1796709420295" duration="6577000" />
-      <workItem from="1796801612353" duration="13119000" />
-    </task>
-    <task id="LOCAL-00042" summary="описание">
-      <option name="closed" value="true" />
-      <created>1796547016841</created>
-      <option name="number" value="00042" />
-      <option name="presentableId" value="LOCAL-00042" />
-      <option name="project" value="LOCAL" />
-      <updated>1796547016841</updated>
+      <workItem from="1796801612353" duration="14282000" />
     </task>
     <task id="LOCAL-00043" summary="описание">
       <option name="closed" value="true" />
@@ -487,7 +483,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796827978696</updated>
     </task>
-    <option name="localTasksCounter" value="91" />
+    <task id="LOCAL-00091" summary="новая шапка для карточки события фикс 6">
+      <option name="closed" value="true" />
+      <created>1796828158764</created>
+      <option name="number" value="00091" />
+      <option name="presentableId" value="LOCAL-00091" />
+      <option name="project" value="LOCAL" />
+      <updated>1796828158767</updated>
+    </task>
+    <option name="localTasksCounter" value="92" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -507,7 +511,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="тест" />
     <MESSAGE value="дата в бейдже календаря" />
     <MESSAGE value="Смягчил цвет сетки календаря в компактном виде в vibey.css:" />
     <MESSAGE value="текущая дата слева" />
@@ -532,7 +535,8 @@
     <MESSAGE value="новая шапка для карточки события фикс 3" />
     <MESSAGE value="новая шапка для карточки события фикс 4" />
     <MESSAGE value="новая шапка для карточки события фикс 5" />
-    <option name="LAST_COMMIT_MESSAGE" value="новая шапка для карточки события фикс 5" />
+    <MESSAGE value="новая шапка для карточки события фикс 6" />
+    <option name="LAST_COMMIT_MESSAGE" value="новая шапка для карточки события фикс 6" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
