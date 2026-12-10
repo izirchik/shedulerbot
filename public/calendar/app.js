@@ -1069,7 +1069,7 @@ function toCalendarEvent(event) {
  */
 function eventColor(status) {
   const colors = {
-    scheduled: '#0969da',
+    scheduled: '#6da3c3',
     processing: '#bf8700',
     command_sent: '#57606a',
     completed: '#1a7f37',

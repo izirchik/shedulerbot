@@ -1082,3 +1082,6 @@ dialog::backdrop {
     max-height: 48px;
   }
 }
+.fc-event-main{
+  color: black!important;
+}

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="тогглер отображения yt видео">
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="синий цвет для выходных">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -121,15 +124,7 @@
       <workItem from="1796709420295" duration="6577000" />
       <workItem from="1796801612353" duration="19403000" />
       <workItem from="1796882932011" duration="7115000" />
-      <workItem from="1796897144015" duration="1684000" />
-    </task>
-    <task id="LOCAL-00052" summary="бот пытается переподключиться после того как его выкинули из комнаты">
-      <option name="closed" value="true" />
-      <created>1796554330428</created>
-      <option name="number" value="00052" />
-      <option name="presentableId" value="LOCAL-00052" />
-      <option name="project" value="LOCAL" />
-      <updated>1796554330428</updated>
+      <workItem from="1796897144015" duration="3783000" />
     </task>
     <task id="LOCAL-00053" summary="бот пытается переподключиться после того как его выкинули из комнаты">
       <option name="closed" value="true" />
@@ -515,7 +510,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796897527387</updated>
     </task>
-    <option name="localTasksCounter" value="101" />
+    <task id="LOCAL-00101" summary="синий цвет для выходных">
+      <option name="closed" value="true" />
+      <created>1796915654511</created>
+      <option name="number" value="00101" />
+      <option name="presentableId" value="LOCAL-00101" />
+      <option name="project" value="LOCAL" />
+      <updated>1796915654513</updated>
+    </task>
+    <option name="localTasksCounter" value="102" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -535,7 +538,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="фон для чипсов и модалок событий" />
     <MESSAGE value="скрытие поля названия из карточки просмотра события" />
     <MESSAGE value="чипс малого календаря название впереди времени теперь" />
     <MESSAGE value="чипс полного  календаря название впереди времени теперь" />
@@ -560,7 +562,8 @@
     <MESSAGE value="шеврон сворачивания календаря" />
     <MESSAGE value="шеврон сворачивания календаря фикс" />
     <MESSAGE value="тогглер отображения yt видео" />
-    <option name="LAST_COMMIT_MESSAGE" value="тогглер отображения yt видео" />
+    <MESSAGE value="синий цвет для выходных" />
+    <option name="LAST_COMMIT_MESSAGE" value="синий цвет для выходных" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
