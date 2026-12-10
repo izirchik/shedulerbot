@@ -112,7 +112,7 @@ button:disabled {
 }
 
 .ios-toggle-input:checked + .ios-toggle-switch {
-  background: #34c759;
+  background: #007aff;
 }
 
 .ios-toggle-input:checked + .ios-toggle-switch::after {
