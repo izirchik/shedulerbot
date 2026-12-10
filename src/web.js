@@ -19,18 +19,20 @@ const EVENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 // Время кеширования неизменяемых метаданных Кинопоиска в браузере (5 минут, в секундах).
 const KINOPOISK_CACHE_MAX_AGE_SECONDS = 300;
 // Статический мост не содержит конфигурацию; секреты и адрес бота встраиваются после JSON-экранирования.
-const LOADER_SCRIPT_TEMPLATE = `/**
+/* global window, document, MutationObserver, requestAnimationFrame, Node */
+/**
  * Встраивает календарь в плейсхолдер #motd #calendar и оставляет ограниченный мост подтверждения личности.
+ * Функция не вызывается на сервере — её исходный код сериализуется через `.toString()` для `/loader.js`.
+ * @param {{serviceOrigin: string, calendarUrl: string, botName: string}} settings Настройки загрузчика.
  * @returns {void} Ничего не возвращает; повторный запуск скрипта игнорируется.
  */
-(() => {
+const LOADER_SCRIPT_TEMPLATE = (settings) => {
   'use strict';
-  const settings = __LOADER_SETTINGS__;
   const FRAME_ID = 'cytube-scheduler-frame';
   // Компактная и полная высоты iframe календаря в MOTD; переключаются по сообщению из iframe.
   const FRAME_COMPACT_HEIGHT = '198px';
   const FRAME_FULL_HEIGHT = 'clamp(460px,72vh,760px)';
-  const FRAME_STYLE = 'width:100%;height:' + FRAME_COMPACT_HEIGHT + ';border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
+  const FRAME_STYLE = 'width:100%;height:1350px ;border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
   // Максимальное время ожидания всплывающего окна PM после отправки challenge; единица — миллисекунды.
@@ -203,8 +205,8 @@ const LOADER_SCRIPT_TEMPLATE = `/**
     const rawUsers = window.CALENDAR_USERS;
     if (rawUsers == null) return null;
     const items = typeof rawUsers === 'string'
-      ? rawUsers.split(',')
-      : (Array.isArray(rawUsers) || rawUsers instanceof Set ? Array.from(rawUsers) : []);
+        ? rawUsers.split(',')
+        : (Array.isArray(rawUsers) || rawUsers instanceof Set ? Array.from(rawUsers) : []);
     const allowedUsers = new Set();
     for (const item of items) {
       if (typeof item !== 'string') continue;
@@ -246,7 +248,7 @@ const LOADER_SCRIPT_TEMPLATE = `/**
   } else {
     document.addEventListener('DOMContentLoaded', startWhenEnabled);
   }
-})();`;
+};
 
 /**
  * Создаёт HTTP-приложение и запускает его на заданном порту.
@@ -320,10 +322,10 @@ function mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth) {
   app.get('/admin', setAdminPageHeaders, sendAdminPage);
   app.get('/admin/calendar', setCalendarHeaders(config), setPrivatePageHeaders, sendCalendarPage);
   app.use(
-    '/admin/api',
-    setPrivatePageHeaders,
-    express.json({ limit: '10kb', strict: true }),
-    createAdminRouter({ config, bot, scheduler, db }),
+      '/admin/api',
+      setPrivatePageHeaders,
+      express.json({ limit: '10kb', strict: true }),
+      createAdminRouter({ config, bot, scheduler, db }),
   );
 }
 
@@ -559,9 +561,9 @@ function createEventKinopoiskHandler(db) {
 function createLoaderHandler(config) {
   return (_request, response) => {
     response
-      .type('application/javascript')
-      .set('Cache-Control', 'no-store')
-      .send(buildLoaderScript(config));
+        .type('application/javascript')
+        .set('Cache-Control', 'no-store')
+        .send(buildLoaderScript(config));
   };
 }
 
@@ -641,8 +643,8 @@ function redactAuthenticationHeaders(headers) {
       continue;
     }
     safeHeaders[name] = Array.isArray(value)
-      ? value.map(String)
-      : String(value);
+        ? value.map(String)
+        : String(value);
   }
   return safeHeaders;
 }
