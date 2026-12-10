@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="шеврон сворачивания календаря" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="шеврон сворачивания календаря фикс">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -118,15 +120,7 @@
       <workItem from="1796473109438" duration="39779000" />
       <workItem from="1796709420295" duration="6577000" />
       <workItem from="1796801612353" duration="19403000" />
-      <workItem from="1796882932011" duration="5077000" />
-    </task>
-    <task id="LOCAL-00049" summary="фича флаг для календаря">
-      <option name="closed" value="true" />
-      <created>1796551529916</created>
-      <option name="number" value="00049" />
-      <option name="presentableId" value="LOCAL-00049" />
-      <option name="project" value="LOCAL" />
-      <updated>1796551529916</updated>
+      <workItem from="1796882932011" duration="7115000" />
     </task>
     <task id="LOCAL-00050" summary="неактивные жлементы для незарегистрированного пользователя">
       <option name="closed" value="true" />
@@ -512,7 +506,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796890961725</updated>
     </task>
-    <option name="localTasksCounter" value="98" />
+    <task id="LOCAL-00098" summary="шеврон сворачивания календаря фикс">
+      <option name="closed" value="true" />
+      <created>1796891780828</created>
+      <option name="number" value="00098" />
+      <option name="presentableId" value="LOCAL-00098" />
+      <option name="project" value="LOCAL" />
+      <updated>1796891780828</updated>
+    </task>
+    <option name="localTasksCounter" value="99" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -532,7 +534,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="стрелки малого календаря" />
     <MESSAGE value="только дата начала в чипсах полного календаря" />
     <MESSAGE value="фон для чипсов и модалок событий" />
     <MESSAGE value="скрытие поля названия из карточки просмотра события" />
@@ -557,7 +558,8 @@
     <MESSAGE value="увеличена высота календаря" />
     <MESSAGE value="увеличена высота календаря 2" />
     <MESSAGE value="шеврон сворачивания календаря" />
-    <option name="LAST_COMMIT_MESSAGE" value="шеврон сворачивания календаря" />
+    <MESSAGE value="шеврон сворачивания календаря фикс" />
+    <option name="LAST_COMMIT_MESSAGE" value="шеврон сворачивания календаря фикс" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

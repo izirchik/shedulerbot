@@ -12,7 +12,11 @@
     <p id="calendar-status" class="calendar-status" role="status" hidden></p>
     <p id="bot-status" class="bot-status" hidden></p>
     <div id="calendar-toolbar-dock" hidden>
-      <span id="timezone-label" class="toolbar-timezone"></span>
+      <label class="ios-toggle-filter youtube-filter">
+        <input id="show-youtube" type="checkbox" class="ios-toggle-input" checked>
+        <span class="ios-toggle-switch" aria-hidden="true"></span>
+        <span>YouTube видео</span>
+      </label>
       <label class="mine-filter"><input id="mine-only" type="checkbox"> Мои события</label>
       <button id="collapse-calendar" type="button" class="secondary-button toolbar-collapse-button" hidden>Свернуть</button>
     </div>

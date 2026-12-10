@@ -235,16 +235,25 @@
   opacity: 0.55;
 }
 
-.vibey-demo.fc .toolbar-timezone {
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  white-space: nowrap;
-}
-
-.vibey-demo.fc .mine-filter {
+.vibey-demo.fc .mine-filter,
+.vibey-demo.fc .ios-toggle-filter {
   color: var(--text-secondary);
   font-size: 0.875rem;
   cursor: pointer;
+  user-select: none;
+}
+
+.vibey-demo.fc .ios-toggle-switch {
+  background: rgba(120, 120, 128, 0.42);
+}
+
+.vibey-demo.fc .ios-toggle-input:checked + .ios-toggle-switch {
+  background: #30d158;
+}
+
+.vibey-demo.fc .ios-toggle-input:focus-visible + .ios-toggle-switch {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 :root.dark body .vibey-demo.fc button.toolbar-collapse-button {

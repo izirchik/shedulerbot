@@ -65,11 +65,58 @@ button:disabled {
   background: #cf222e;
 }
 
-.mine-filter {
+.mine-filter,
+.ios-toggle-filter {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+}
+
+.ios-toggle-filter {
+  position: relative;
+  gap: 8px;
+}
+
+.ios-toggle-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ios-toggle-switch {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.36);
+  transition: background-color 0.2s ease;
+}
+
+.ios-toggle-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s ease;
+}
+
+.ios-toggle-input:checked + .ios-toggle-switch {
+  background: #34c759;
+}
+
+.ios-toggle-input:checked + .ios-toggle-switch::after {
+  transform: translateX(16px);
 }
 
 .calendar-status,

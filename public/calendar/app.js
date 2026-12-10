@@ -84,7 +84,8 @@ const compactNextWeekButton = document.querySelector('#compact-next-week');
 const expandCalendarButton = document.querySelector('#expand-calendar');
 // Элементы правого блока тулбара переносятся внутрь .fc-header-toolbar и возвращаются в скрытый док в компактном режиме.
 const calendarToolbarDock = document.querySelector('#calendar-toolbar-dock');
-const timezoneLabel = document.querySelector('#timezone-label');
+const youtubeFilterLabel = document.querySelector('.youtube-filter');
+const showYouTubeCheckbox = document.querySelector('#show-youtube');
 const mineFilterLabel = document.querySelector('.mine-filter');
 const mineOnlyCheckbox = document.querySelector('#mine-only');
 const collapseCalendarButton = document.querySelector('#collapse-calendar');
@@ -125,13 +126,12 @@ const eventKpFactsHeading = document.querySelector('#event-kp-facts-heading');
 const eventKpFactsList = document.querySelector('#event-kp-facts-list');
 
 /**
- * Настраивает календарь, подключение, форму и подпись локального часового пояса.
+ * Настраивает календарь, подключение и форму события.
  * @returns {Promise<void>} Завершается после настройки календаря и подключения.
  * @throws {Error} Может отклонить Promise, если создание календаря или подключение выбрасывает ошибку.
  */
 async function initializeCalendarPage() {
   document.body.classList.toggle('embedded', isEmbeddedCalendar);
-  timezoneLabel.textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
   setCalendarStatus('');
   registerCalendarControls();
   try {
@@ -193,7 +193,8 @@ function registerCalendarControls() {
   document.querySelector('#event-kind').addEventListener('change', () => updateEventKindFields());
   document.querySelector('#event-media-url').addEventListener('input', () => syncEventDialogHeader());
   document.querySelector('#event-title').addEventListener('input', () => syncEventDialogHeader());
-  mineOnlyCheckbox.addEventListener('change', applyMineFilter);
+  showYouTubeCheckbox.addEventListener('change', applyCalendarFilters);
+  mineOnlyCheckbox.addEventListener('change', applyCalendarFilters);
   if (isAdminCalendar) {
     window.addEventListener('message', handleAdminPosterSettingsMessage);
   }
@@ -344,7 +345,7 @@ function setCompactMode(compact) {
   if (state.calendar && state.events.size > 0) {
     rerenderCalendarEvents();
   } else {
-    applyMineFilter();
+    applyCalendarFilters();
   }
   notifyParentCalendarMode(state.isCompactMode);
   if (wasCompact && !state.isCompactMode) {
@@ -392,13 +393,13 @@ function mountCompactExpandButton() {
 }
 
 /**
- * Размещает подпись часового пояса, фильтр «Мои события» и кнопку «Свернуть» в правом блоке тулбара FullCalendar.
+ * Размещает переключатель YouTube-видео, фильтр «Мои события» и кнопку «Свернуть» в правом блоке тулбара FullCalendar.
  * @returns {void} Переносит элементы в .fc-header-toolbar в полном режиме либо возвращает их в скрытый док в компактном.
  */
 function mountFullToolbarControls() {
-  if (!calendarToolbarDock || !timezoneLabel || !mineFilterLabel || !collapseCalendarButton) return;
+  if (!calendarToolbarDock || !youtubeFilterLabel || !mineFilterLabel || !collapseCalendarButton) return;
   if (state.isCompactMode) {
-    if (timezoneLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(timezoneLabel);
+    if (youtubeFilterLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(youtubeFilterLabel);
     if (mineFilterLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(mineFilterLabel);
     if (collapseCalendarButton.parentElement !== calendarToolbarDock) calendarToolbarDock.append(collapseCalendarButton);
     return;
@@ -408,12 +409,12 @@ function mountFullToolbarControls() {
   if (!rightChunk) return;
   const createEventButton = rightChunk.querySelector('.fc-createEvent-button');
   if (createEventButton) {
-    if (timezoneLabel.parentElement !== rightChunk) rightChunk.insertBefore(timezoneLabel, createEventButton);
+    if (youtubeFilterLabel.parentElement !== rightChunk) rightChunk.insertBefore(youtubeFilterLabel, createEventButton);
     if (mineFilterLabel.parentElement !== rightChunk) rightChunk.insertBefore(mineFilterLabel, createEventButton);
     if (collapseCalendarButton.parentElement !== rightChunk) rightChunk.append(collapseCalendarButton);
     return;
   }
-  if (timezoneLabel.parentElement !== rightChunk) rightChunk.append(timezoneLabel);
+  if (youtubeFilterLabel.parentElement !== rightChunk) rightChunk.append(youtubeFilterLabel);
   if (mineFilterLabel.parentElement !== rightChunk) rightChunk.append(mineFilterLabel);
   if (collapseCalendarButton.parentElement !== rightChunk) rightChunk.append(collapseCalendarButton);
 }
@@ -907,7 +908,7 @@ function connectCalendarSocket() {
     updateCalendarEditingState();
     setCalendarStatus('');
     resolvePendingAuthorization(null, state.actor);
-    applyMineFilter();
+    applyCalendarFilters();
   });
   state.socket.on('edit:denied', (denial) => {
     state.actor = null;
@@ -989,7 +990,7 @@ function replaceCalendarEvents(events) {
     state.events.set(event.id, event);
     state.calendar.addEvent(toCalendarEvent(event));
   }
-  applyMineFilter();
+  applyCalendarFilters();
 }
 
 /**
@@ -1014,7 +1015,7 @@ function applyCalendarChange(change) {
   }
   if (existing) existing.remove();
   state.calendar.addEvent(toCalendarEvent(event));
-  applyMineFilter();
+  applyCalendarFilters();
   if (state.selectedEvent?.id === event.id) {
     state.selectedEvent = event;
     renderEventFormTitle(event, true);
@@ -2582,7 +2583,7 @@ function rerenderCalendarEvents() {
       state.calendar.addEvent(toCalendarEvent(event));
     }
   });
-  applyMineFilter();
+  applyCalendarFilters();
 }
 
 /**
@@ -2605,15 +2606,30 @@ function populateCommandOptions() {
 }
 
 /**
- * Фильтрует видимые записи по подтверждённому автору.
- * @returns {void} Скрывает события других авторов при включённом фильтре.
+ * Проверяет, относится ли событие календаря к видео с YouTube.
+ * @param {object | null | undefined} sourceEvent Исходная запись события.
+ * @returns {boolean} True, если тип медиа, ссылка или постер принадлежат YouTube.
  */
-function applyMineFilter() {
+function isYouTubeCalendarEvent(sourceEvent) {
+  if (!sourceEvent) return false;
+  if (sourceEvent.media_type === 'yt') return true;
+  if (extractYouTubeVideoId(sourceEvent.media_url)) return true;
+  return isYouTubePosterUrl(sourceEvent.poster);
+}
+
+/**
+ * Применяет фильтры шапки полного календаря (показ YouTube-видео и «Мои события»).
+ * @returns {void} Скрывает или показывает события в зависимости от состояния фильтров и режима.
+ */
+function applyCalendarFilters() {
   const onlyMine = !state.isCompactMode && mineOnlyCheckbox.checked;
+  const hideYouTube = !state.isCompactMode && !showYouTubeCheckbox.checked;
   for (const event of state.calendar.getEvents()) {
     const isMine = String(event.extendedProps.created_by || '').toLowerCase()
         === String(state.actor?.username || '').toLowerCase();
-    const nextDisplay = onlyMine && !isMine ? 'none' : 'auto';
+    const isYouTube = isYouTubeCalendarEvent(event.extendedProps?.source);
+    const isHidden = (onlyMine && !isMine) || (hideYouTube && isYouTube);
+    const nextDisplay = isHidden ? 'none' : 'auto';
     if (event.display !== nextDisplay) {
       event.setProp('display', nextDisplay);
     }
