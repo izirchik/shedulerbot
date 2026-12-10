@@ -88,6 +88,7 @@ const timezoneLabel = document.querySelector('#timezone-label');
 const mineFilterLabel = document.querySelector('.mine-filter');
 const mineOnlyCheckbox = document.querySelector('#mine-only');
 const collapseCalendarButton = document.querySelector('#collapse-calendar');
+const collapseCalendarBottomButton = document.querySelector('#collapse-calendar-bottom');
 const calendarDialog = document.querySelector('#event-dialog');
 const compactEventDialog = document.querySelector('#compact-event-dialog');
 const compactEventTime = document.querySelector('#compact-event-time');
@@ -160,10 +161,8 @@ function registerCalendarControls() {
   compactPrevWeekButton.addEventListener('click', () => shiftCompactCalendar(-ROLLING_WEEK_DAYS));
   compactNextWeekButton.addEventListener('click', () => shiftCompactCalendar(ROLLING_WEEK_DAYS));
   expandCalendarButton.addEventListener('click', () => setCompactMode(false));
-  collapseCalendarButton.addEventListener('click', (event) => {
-    event.stopPropagation();
-    setCompactMode(true);
-  });
+  collapseCalendarButton.addEventListener('click', handleCollapseCalendarClick);
+  collapseCalendarBottomButton.addEventListener('click', handleCollapseCalendarClick);
   document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
   window.addEventListener('resize', () => {
     if (state.compactSlide) finishCompactSlide();
@@ -429,7 +428,19 @@ function applyCompactModeClasses() {
   compactPrevWeekButton.hidden = !state.isCompactMode;
   compactNextWeekButton.hidden = !state.isCompactMode;
   expandCalendarButton.hidden = !state.isCompactMode;
-  collapseCalendarButton.hidden = state.isCompactMode || isAdminCalendar;
+  const shouldHideCollapse = state.isCompactMode || isAdminCalendar;
+  collapseCalendarButton.hidden = shouldHideCollapse;
+  collapseCalendarBottomButton.hidden = shouldHideCollapse;
+}
+
+/**
+ * Сворачивает полный календарь в компактный недельный режим.
+ * @param {MouseEvent} event DOM-событие клика по кнопке сворачивания.
+ * @returns {void} Переключает режим без всплытия клика на контейнер календаря.
+ */
+function handleCollapseCalendarClick(event) {
+  event.stopPropagation();
+  setCompactMode(true);
 }
 
 /**
@@ -728,7 +739,7 @@ function handleCompactCalendarClick(event) {
   if (!state.isCompactMode) return;
   if (!(event.target instanceof Element)) return;
   // Клик по чипсу открывает компактный попап события; кнопки раскрытия и сворачивания обрабатывают клик сами.
-  if (event.target.closest('.fc-event, #expand-calendar, #collapse-calendar')) return;
+  if (event.target.closest('.fc-event, #expand-calendar, #collapse-calendar, #collapse-calendar-bottom')) return;
   setCompactMode(false);
 }
 

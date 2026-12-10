@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="увеличена высота календаря">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/AGENTS.md" beforeDir="false" afterPath="$PROJECT_DIR$/AGENTS.md" afterDir="false" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="увеличена высота календаря 2">
       <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/index.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/web.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/web.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -127,15 +124,7 @@
       <workItem from="1796473109438" duration="39779000" />
       <workItem from="1796709420295" duration="6577000" />
       <workItem from="1796801612353" duration="19403000" />
-      <workItem from="1796882932011" duration="3802000" />
-    </task>
-    <task id="LOCAL-00047" summary="клик по компактному календарю открывае полный календарь">
-      <option name="closed" value="true" />
-      <created>1796549251170</created>
-      <option name="number" value="00047" />
-      <option name="presentableId" value="LOCAL-00047" />
-      <option name="project" value="LOCAL" />
-      <updated>1796549251170</updated>
+      <workItem from="1796882932011" duration="4403000" />
     </task>
     <task id="LOCAL-00048" summary="клик по компактному календарю открывае полный календарь">
       <option name="closed" value="true" />
@@ -521,7 +510,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796884463426</updated>
     </task>
-    <option name="localTasksCounter" value="96" />
+    <task id="LOCAL-00096" summary="увеличена высота календаря 2">
+      <option name="closed" value="true" />
+      <created>1796890279710</created>
+      <option name="number" value="00096" />
+      <option name="presentableId" value="LOCAL-00096" />
+      <option name="project" value="LOCAL" />
+      <updated>1796890279712</updated>
+    </task>
+    <option name="localTasksCounter" value="97" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -541,7 +538,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="карта файлов проекта" />
     <MESSAGE value="зеркало плейлиста и сохранение истории просмотренного" />
     <MESSAGE value="стрелки малого календаря" />
     <MESSAGE value="только дата начала в чипсах полного календаря" />
@@ -566,7 +562,8 @@
     <MESSAGE value="новая шапка для карточки события фикс 7" />
     <MESSAGE value="убрана фокус обводка ссылки на кп" />
     <MESSAGE value="увеличена высота календаря" />
-    <option name="LAST_COMMIT_MESSAGE" value="увеличена высота календаря" />
+    <MESSAGE value="увеличена высота календаря 2" />
+    <option name="LAST_COMMIT_MESSAGE" value="увеличена высота календаря 2" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

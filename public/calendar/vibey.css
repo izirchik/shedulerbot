@@ -710,6 +710,18 @@
   background: transparent;
 }
 
+:root.dark body button.collapse-calendar-chevron,
+:root.dark body button.collapse-calendar-chevron:hover,
+:root.dark body button.collapse-calendar-chevron:focus-visible {
+  border: 0;
+  color: #fafafa;
+  background: transparent;
+}
+
+:root.dark body button.collapse-calendar-chevron:focus-visible {
+  outline-color: #fafafa;
+}
+
 /* В малом календаре фон страницы, области вокруг блока и под внешними стрелками совпадает с цветом сетки (--bg-axis). */
 :root.dark:has(body.compact-mode),
 :root.dark body.compact-mode {
