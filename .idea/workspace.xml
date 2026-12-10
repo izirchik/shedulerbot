@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="увеличена высота календаря 2">
-      <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/index.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
-    </list>
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="шеврон сворачивания календаря" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -124,15 +118,7 @@
       <workItem from="1796473109438" duration="39779000" />
       <workItem from="1796709420295" duration="6577000" />
       <workItem from="1796801612353" duration="19403000" />
-      <workItem from="1796882932011" duration="4403000" />
-    </task>
-    <task id="LOCAL-00048" summary="клик по компактному календарю открывае полный календарь">
-      <option name="closed" value="true" />
-      <created>1796550086907</created>
-      <option name="number" value="00048" />
-      <option name="presentableId" value="LOCAL-00048" />
-      <option name="project" value="LOCAL" />
-      <updated>1796550086907</updated>
+      <workItem from="1796882932011" duration="5077000" />
     </task>
     <task id="LOCAL-00049" summary="фича флаг для календаря">
       <option name="closed" value="true" />
@@ -518,7 +504,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796890279712</updated>
     </task>
-    <option name="localTasksCounter" value="97" />
+    <task id="LOCAL-00097" summary="шеврон сворачивания календаря">
+      <option name="closed" value="true" />
+      <created>1796890961725</created>
+      <option name="number" value="00097" />
+      <option name="presentableId" value="LOCAL-00097" />
+      <option name="project" value="LOCAL" />
+      <updated>1796890961725</updated>
+    </task>
+    <option name="localTasksCounter" value="98" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -538,7 +532,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="зеркало плейлиста и сохранение истории просмотренного" />
     <MESSAGE value="стрелки малого календаря" />
     <MESSAGE value="только дата начала в чипсах полного календаря" />
     <MESSAGE value="фон для чипсов и модалок событий" />
@@ -563,7 +556,8 @@
     <MESSAGE value="убрана фокус обводка ссылки на кп" />
     <MESSAGE value="увеличена высота календаря" />
     <MESSAGE value="увеличена высота календаря 2" />
-    <option name="LAST_COMMIT_MESSAGE" value="увеличена высота календаря 2" />
+    <MESSAGE value="шеврон сворачивания календаря" />
+    <option name="LAST_COMMIT_MESSAGE" value="шеврон сворачивания календаря" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
