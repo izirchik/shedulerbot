@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="шеврон сворачивания календаря фикс">
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="тогглер отображения yt видео">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -121,22 +121,7 @@
       <workItem from="1796709420295" duration="6577000" />
       <workItem from="1796801612353" duration="19403000" />
       <workItem from="1796882932011" duration="7115000" />
-    </task>
-    <task id="LOCAL-00050" summary="неактивные жлементы для незарегистрированного пользователя">
-      <option name="closed" value="true" />
-      <created>1796552375768</created>
-      <option name="number" value="00050" />
-      <option name="presentableId" value="LOCAL-00050" />
-      <option name="project" value="LOCAL" />
-      <updated>1796552375780</updated>
-    </task>
-    <task id="LOCAL-00051" summary="неактивные элементы для незарегистрированного пользователя">
-      <option name="closed" value="true" />
-      <created>1796553044409</created>
-      <option name="number" value="00051" />
-      <option name="presentableId" value="LOCAL-00051" />
-      <option name="project" value="LOCAL" />
-      <updated>1796553044409</updated>
+      <workItem from="1796897144015" duration="1684000" />
     </task>
     <task id="LOCAL-00052" summary="бот пытается переподключиться после того как его выкинули из комнаты">
       <option name="closed" value="true" />
@@ -514,7 +499,23 @@
       <option name="project" value="LOCAL" />
       <updated>1796891780828</updated>
     </task>
-    <option name="localTasksCounter" value="99" />
+    <task id="LOCAL-00099" summary="тогглер отображения yt видео">
+      <option name="closed" value="true" />
+      <created>1796897184386</created>
+      <option name="number" value="00099" />
+      <option name="presentableId" value="LOCAL-00099" />
+      <option name="project" value="LOCAL" />
+      <updated>1796897184390</updated>
+    </task>
+    <task id="LOCAL-00100" summary="тогглер отображения yt видео">
+      <option name="closed" value="true" />
+      <created>1796897527387</created>
+      <option name="number" value="00100" />
+      <option name="presentableId" value="LOCAL-00100" />
+      <option name="project" value="LOCAL" />
+      <updated>1796897527387</updated>
+    </task>
+    <option name="localTasksCounter" value="101" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -534,7 +535,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="только дата начала в чипсах полного календаря" />
     <MESSAGE value="фон для чипсов и модалок событий" />
     <MESSAGE value="скрытие поля названия из карточки просмотра события" />
     <MESSAGE value="чипс малого календаря название впереди времени теперь" />
@@ -559,7 +559,8 @@
     <MESSAGE value="увеличена высота календаря 2" />
     <MESSAGE value="шеврон сворачивания календаря" />
     <MESSAGE value="шеврон сворачивания календаря фикс" />
-    <option name="LAST_COMMIT_MESSAGE" value="шеврон сворачивания календаря фикс" />
+    <MESSAGE value="тогглер отображения yt видео" />
+    <option name="LAST_COMMIT_MESSAGE" value="тогглер отображения yt видео" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
