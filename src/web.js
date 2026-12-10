@@ -29,10 +29,15 @@ const KINOPOISK_CACHE_MAX_AGE_SECONDS = 300;
 const LOADER_SCRIPT_TEMPLATE = (settings) => {
   'use strict';
   const FRAME_ID = 'cytube-scheduler-frame';
-  // Компактная и полная высоты iframe календаря в MOTD; переключаются по сообщению из iframe.
+  // Начальная и запасная высота компактного iframe календаря в MOTD до замера изнутри; единица — px.
   const FRAME_COMPACT_HEIGHT = '198px';
-  const FRAME_FULL_HEIGHT = 'clamp(460px,72vh,760px)';
-  const FRAME_STYLE = 'width:100%;height:1350px ;border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
+  // Минимальная высота полного календаря в MOTD, чтобы сетка оставалась работоспособной на низких экранах; единица — px.
+  const FRAME_FULL_MIN_HEIGHT_PX = 460;
+  // Запасной верхний отступ (навбар CyTube + поля MOTD), если позицию iframe измерить нельзя; единица — px.
+  const FRAME_FULL_FALLBACK_TOP_PX = 72;
+  // Нижний отступ от края окна браузера под рамкой полного календаря; единица — px.
+  const FRAME_FULL_BOTTOM_GAP_PX = 16;
+  const FRAME_STYLE = 'width:100%;height:198px;border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
   // Максимальное время ожидания всплывающего окна PM после отправки challenge; единица — миллисекунды.
@@ -40,8 +45,30 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   if (window.__cytubeSchedulerLoader) return;
   window.__cytubeSchedulerLoader = true;
   let activeFrame = null;
+  let isCompactMode = true;
   let syncScheduled = false;
   let stopChallengePmWatcher = null;
+
+  /**
+   * Вычисляет высоту iframe полного календаря на всю доступную высоту окна браузера.
+   * @returns {string} CSS-значение высоты (px или calc(100vh - ...)).
+   */
+  function resolveFullFrameHeight() {
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (!activeFrame || viewportHeight <= 0) {
+      return `max(${FRAME_FULL_MIN_HEIGHT_PX}px, calc(100vh - ${FRAME_FULL_FALLBACK_TOP_PX + FRAME_FULL_BOTTOM_GAP_PX}px))`;
+    }
+    const frameTop = Math.max(0, Math.round(activeFrame.getBoundingClientRect().top));
+    // Если страница прокручена вниз и iframe оказался ниже экрана, используем запасной верхний отступ вместо сжатия до минимума.
+    const effectiveTop = frameTop < viewportHeight - FRAME_FULL_MIN_HEIGHT_PX
+        ? frameTop
+        : FRAME_FULL_FALLBACK_TOP_PX;
+    const targetHeight = Math.max(
+        FRAME_FULL_MIN_HEIGHT_PX,
+        viewportHeight - effectiveTop - FRAME_FULL_BOTTOM_GAP_PX,
+    );
+    return `${targetHeight}px`;
+  }
 
   /**
    * Создаёт iframe календаря с текущими настройками.
@@ -178,10 +205,11 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
     const message = event.data;
     if (!message || typeof message !== 'object') return;
     if (message.type === 'calendar-mode' && typeof message.compact === 'boolean') {
+      isCompactMode = message.compact;
       if (message.compact && typeof message.height === 'number' && message.height >= 120 && message.height <= 900) {
         activeFrame.style.height = Math.ceil(message.height) + 'px';
       } else {
-        activeFrame.style.height = message.compact ? FRAME_COMPACT_HEIGHT : FRAME_FULL_HEIGHT;
+        activeFrame.style.height = message.compact ? FRAME_COMPACT_HEIGHT : resolveFullFrameHeight();
       }
       return;
     }
@@ -195,6 +223,12 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
       msg: 'Авторизация для редактирования календаря. Key: ' + message.challenge,
       meta: {},
     });
+  });
+
+  window.addEventListener('resize', () => {
+    if (!isCompactMode && activeFrame && activeFrame.isConnected) {
+      activeFrame.style.height = resolveFullFrameHeight();
+    }
   });
 
   /**
@@ -579,7 +613,7 @@ function buildLoaderScript(config) {
     calendarUrl: `${serviceOrigin}/calendar/?embed=1`,
     botName: config.cytubeUser,
   });
-  return LOADER_SCRIPT_TEMPLATE.replace('__LOADER_SETTINGS__', settings);
+  return `(${LOADER_SCRIPT_TEMPLATE.toString()})(${settings});\n`;
 }
 
 /**

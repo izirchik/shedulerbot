@@ -47,9 +47,9 @@ const EVENT_STATUS_LABELS = {
   missed: 'Пропущено',
 };
 const FULL_HEADER_TOOLBAR = {
-  left: '',
-  center: 'prev,today,next',
-  right: 'dayGridMonth,timeGridWeek,timeGridDay createEvent',
+  left: 'prev,today,next',
+  center: 'dayGridMonth,timeGridWeek,timeGridDay',
+  right: 'createEvent',
 };
 const adminApiBase = isAdminCalendar
     ? '/admin/api'
@@ -82,6 +82,11 @@ const compactNextWeekButton = document.querySelector('#compact-next-week');
 // Ссылка на кнопку раскрытия хранится вне DOM-запросов: при сдвиге недели FullCalendar пересоздаёт ячейки шапки
 // и отсоединяет вложенную кнопку от document; повторный querySelector вернул бы null и сорвал раскрытие календаря.
 const expandCalendarButton = document.querySelector('#expand-calendar');
+// Элементы правого блока тулбара переносятся внутрь .fc-header-toolbar и возвращаются в скрытый док в компактном режиме.
+const calendarToolbarDock = document.querySelector('#calendar-toolbar-dock');
+const timezoneLabel = document.querySelector('#timezone-label');
+const mineFilterLabel = document.querySelector('.mine-filter');
+const mineOnlyCheckbox = document.querySelector('#mine-only');
 const collapseCalendarButton = document.querySelector('#collapse-calendar');
 const calendarDialog = document.querySelector('#event-dialog');
 const compactEventDialog = document.querySelector('#compact-event-dialog');
@@ -125,7 +130,7 @@ const eventKpFactsList = document.querySelector('#event-kp-facts-list');
  */
 async function initializeCalendarPage() {
   document.body.classList.toggle('embedded', isEmbeddedCalendar);
-  document.querySelector('#timezone-label').textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
+  timezoneLabel.textContent = `Часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальный'}`;
   setCalendarStatus('');
   registerCalendarControls();
   try {
@@ -155,7 +160,10 @@ function registerCalendarControls() {
   compactPrevWeekButton.addEventListener('click', () => shiftCompactCalendar(-ROLLING_WEEK_DAYS));
   compactNextWeekButton.addEventListener('click', () => shiftCompactCalendar(ROLLING_WEEK_DAYS));
   expandCalendarButton.addEventListener('click', () => setCompactMode(false));
-  collapseCalendarButton.addEventListener('click', () => setCompactMode(true));
+  collapseCalendarButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setCompactMode(true);
+  });
   document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
   window.addEventListener('resize', () => {
     if (state.compactSlide) finishCompactSlide();
@@ -186,7 +194,7 @@ function registerCalendarControls() {
   document.querySelector('#event-kind').addEventListener('change', () => updateEventKindFields());
   document.querySelector('#event-media-url').addEventListener('input', () => syncEventDialogHeader());
   document.querySelector('#event-title').addEventListener('input', () => syncEventDialogHeader());
-  document.querySelector('#mine-only').addEventListener('change', applyMineFilter);
+  mineOnlyCheckbox.addEventListener('change', applyMineFilter);
   if (isAdminCalendar) {
     window.addEventListener('message', handleAdminPosterSettingsMessage);
   }
@@ -301,6 +309,7 @@ function createCalendar() {
   });
   state.calendar.render();
   mountCompactExpandButton();
+  mountFullToolbarControls();
   notifyParentCalendarMode(state.isCompactMode);
 }
 
@@ -319,6 +328,7 @@ function setCompactMode(compact) {
     compactEventDialog.close();
   }
   mountCompactExpandButton();
+  mountFullToolbarControls();
   applyCompactModeClasses();
   if (state.calendar) {
     state.calendar.setOption('headerToolbar', state.isCompactMode ? false : FULL_HEADER_TOOLBAR);
@@ -330,6 +340,7 @@ function setCompactMode(compact) {
     state.calendar.updateSize();
   }
   mountCompactExpandButton();
+  mountFullToolbarControls();
   updateCalendarEditingState();
   if (state.calendar && state.events.size > 0) {
     rerenderCalendarEvents();
@@ -379,6 +390,33 @@ function mountCompactExpandButton() {
   if (cornerContainer && expandCalendarButton.parentElement !== cornerContainer) {
     cornerContainer.append(expandCalendarButton);
   }
+}
+
+/**
+ * Размещает подпись часового пояса, фильтр «Мои события» и кнопку «Свернуть» в правом блоке тулбара FullCalendar.
+ * @returns {void} Переносит элементы в .fc-header-toolbar в полном режиме либо возвращает их в скрытый док в компактном.
+ */
+function mountFullToolbarControls() {
+  if (!calendarToolbarDock || !timezoneLabel || !mineFilterLabel || !collapseCalendarButton) return;
+  if (state.isCompactMode) {
+    if (timezoneLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(timezoneLabel);
+    if (mineFilterLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(mineFilterLabel);
+    if (collapseCalendarButton.parentElement !== calendarToolbarDock) calendarToolbarDock.append(collapseCalendarButton);
+    return;
+  }
+  const chunks = document.querySelectorAll('#calendar .fc-header-toolbar .fc-toolbar-chunk');
+  const rightChunk = chunks[chunks.length - 1];
+  if (!rightChunk) return;
+  const createEventButton = rightChunk.querySelector('.fc-createEvent-button');
+  if (createEventButton) {
+    if (timezoneLabel.parentElement !== rightChunk) rightChunk.insertBefore(timezoneLabel, createEventButton);
+    if (mineFilterLabel.parentElement !== rightChunk) rightChunk.insertBefore(mineFilterLabel, createEventButton);
+    if (collapseCalendarButton.parentElement !== rightChunk) rightChunk.append(collapseCalendarButton);
+    return;
+  }
+  if (timezoneLabel.parentElement !== rightChunk) rightChunk.append(timezoneLabel);
+  if (mineFilterLabel.parentElement !== rightChunk) rightChunk.append(mineFilterLabel);
+  if (collapseCalendarButton.parentElement !== rightChunk) rightChunk.append(collapseCalendarButton);
 }
 
 /**
@@ -689,8 +727,8 @@ function finishCompactSlide() {
 function handleCompactCalendarClick(event) {
   if (!state.isCompactMode) return;
   if (!(event.target instanceof Element)) return;
-  // Клик по чипсу открывает компактный попап события; кнопка раскрытия обрабатывает клик сама.
-  if (event.target.closest('.fc-event, #expand-calendar')) return;
+  // Клик по чипсу открывает компактный попап события; кнопки раскрытия и сворачивания обрабатывают клик сами.
+  if (event.target.closest('.fc-event, #expand-calendar, #collapse-calendar')) return;
   setCompactMode(false);
 }
 
@@ -801,16 +839,17 @@ function renderDayHeaderContent(headerArg) {
  */
 function updateVibeyDateBadge(dateInfo) {
   mountCompactExpandButton();
+  mountFullToolbarControls();
   if (state.isCompactMode) {
     notifyParentCalendarMode(true);
     return;
   }
-  const toolbarChunk = document.querySelector('#calendar .fc-toolbar-chunk');
-  if (!toolbarChunk) {
+  const headerToolbar = document.querySelector('#calendar .fc-header-toolbar');
+  if (!headerToolbar) {
     return;
   }
 
-  let dateBadge = toolbarChunk.querySelector('.vibey-date-badge');
+  let dateBadge = headerToolbar.querySelector('.vibey-date-badge');
   if (!dateBadge) {
     dateBadge = document.createElement('span');
     dateBadge.className = 'vibey-date-badge';
@@ -823,7 +862,7 @@ function updateVibeyDateBadge(dateInfo) {
     const yearLabel = document.createElement('span');
     yearLabel.className = 'vibey-date-badge-year';
     dateBadge.append(monthLabel, dayLabel, yearLabel);
-    toolbarChunk.prepend(dateBadge);
+    headerToolbar.prepend(dateBadge);
   }
 
   const currentDate = dateInfo.view.calendar.getDate();
@@ -2559,7 +2598,7 @@ function populateCommandOptions() {
  * @returns {void} Скрывает события других авторов при включённом фильтре.
  */
 function applyMineFilter() {
-  const onlyMine = !state.isCompactMode && document.querySelector('#mine-only').checked;
+  const onlyMine = !state.isCompactMode && mineOnlyCheckbox.checked;
   for (const event of state.calendar.getEvents()) {
     const isMine = String(event.extendedProps.created_by || '').toLowerCase()
         === String(state.actor?.username || '').toLowerCase();

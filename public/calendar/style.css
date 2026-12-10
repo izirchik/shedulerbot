@@ -17,30 +17,13 @@ body {
 main {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 18px 1px 1px;
+  padding: 8px 1px 1px;
 }
 
-.toolbar,
-.toolbar-actions,
 .dialog-actions {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.toolbar {
-  justify-content: space-between;
-  margin-bottom: 12px;
-  padding: 0 11px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 1.4rem;
-}
-
-.toolbar p {
-  margin: 4px 0 0;
 }
 
 button,
@@ -83,11 +66,15 @@ button:disabled {
 }
 
 .mine-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
 }
 
+.calendar-status,
 .bot-status {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   padding: 0 11px;
   color: #57606a;
 }
@@ -102,9 +89,6 @@ button:disabled {
 #calendar {
   flex: 1;
   min-width: 0;
-  height: 65vh;
-  min-height: 520px;
-  max-height: 720px;
   padding: 12px;
   border: 1px solid #d0d7de;
   border-radius: 8px;
@@ -186,47 +170,44 @@ body.compact-mode .compact-week-nav svg {
   background-color: #1a7f37;
 }
 
-/* Встраивание в MOTD комнаты: высоту задаёт iframe, календарь заполняет оставшееся место до 1px снизу без двойной прокрутки.
+/* Полный календарь занимает всю высоту окна (или встроенного iframe) без двойной прокрутки.
    !important нужен потому, что FullCalendar пишет inline height:100% на контейнер календаря. */
-body.embedded main {
-  max-width: none;
-}
-
-body.embedded:not(.compact-mode) main {
+body:not(.compact-mode) main {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   padding: 8px 1px 1px;
 }
 
-body.embedded h1 {
-  font-size: 1.05rem;
-}
-
-body.embedded .toolbar {
-  margin-bottom: 8px;
-  padding: 0 7px;
-}
-
-body.embedded .bot-status {
-  margin-bottom: 8px;
-  padding: 0 7px;
-}
-
-body.embedded:not(.compact-mode) .calendar-stage {
+body:not(.compact-mode) .calendar-stage {
   flex: 1;
   min-height: 0;
   align-items: stretch;
 }
 
-body.embedded:not(.compact-mode) #calendar {
+body:not(.compact-mode) #calendar {
   height: 100% !important;
   min-height: 360px;
   max-height: none;
   padding: 0;
 }
 
-/* Компактный режим перекрывает body.embedded #calendar, чтобы не было пустой полосы и прокрутки. */
+body.embedded main {
+  max-width: none;
+}
+
+body.embedded:not(.compact-mode) main {
+  padding: 1px;
+}
+
+body.embedded .calendar-status,
+body.embedded .bot-status {
+  margin-bottom: 8px;
+  padding: 0 7px;
+}
+
+/* Компактный режим перекрывает полный вид #calendar, чтобы не было пустой полосы и прокрутки. */
 body.compact-mode,
 body.embedded.compact-mode {
   overflow: hidden;
@@ -244,7 +225,7 @@ body.embedded.compact-mode .calendar-stage {
   gap: 4px;
 }
 
-body.compact-mode .toolbar,
+body.compact-mode .calendar-status,
 body.compact-mode .bot-status {
   display: none;
 }
@@ -982,18 +963,7 @@ dialog::backdrop {
   main {
     width: 100%;
     max-width: 100%;
-    padding: 10px 1px 1px;
   }
-
-  .toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .toolbar-actions {
-    flex-wrap: wrap;
-  }
-
 }
 
 @media (max-width: 520px) {
