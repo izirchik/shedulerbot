@@ -324,7 +324,7 @@ async function runCommand(store, bot, config, onChange, event) {
   }
   const waitTimeMs = config.botResponseWaitTimeSec * 1000;
   const author = String(event.created_by || '').trim();
-  const commandText = author ? `${event.command_query};byuser=${window.CLIENT.name}` : event.command_query;
+  const commandText = author ? `${event.command_query};byuser=${author}` : event.command_query;
   let progressChain = Promise.resolve();
   let isFinished = false;
   log.info({
