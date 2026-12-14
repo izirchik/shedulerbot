@@ -1087,6 +1087,4 @@ dialog::backdrop {
 }
 
 .fc-event--watched{
-  border: none;
-  background-color: rgb(161 104 0)!important;
 }

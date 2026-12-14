@@ -123,15 +123,7 @@
       <workItem from="1796801612353" duration="19403000" />
       <workItem from="1796882932011" duration="7115000" />
       <workItem from="1796897144015" duration="5352000" />
-      <workItem from="1797156419329" duration="437000" />
-    </task>
-    <task id="LOCAL-00056" summary="дата в бейдже календаря">
-      <option name="closed" value="true" />
-      <created>1796559888329</created>
-      <option name="number" value="00056" />
-      <option name="presentableId" value="LOCAL-00056" />
-      <option name="project" value="LOCAL" />
-      <updated>1796559888330</updated>
+      <workItem from="1797156419329" duration="1881000" />
     </task>
     <task id="LOCAL-00057" summary="дата в бейдже календаря">
       <option name="closed" value="true" />
@@ -517,7 +509,15 @@
       <option name="project" value="LOCAL" />
       <updated>1797156497054</updated>
     </task>
-    <option name="localTasksCounter" value="105" />
+    <task id="LOCAL-00105" summary="золотой цвет для элементов">
+      <option name="closed" value="true" />
+      <created>1797156873322</created>
+      <option name="number" value="00105" />
+      <option name="presentableId" value="LOCAL-00105" />
+      <option name="project" value="LOCAL" />
+      <updated>1797156873333</updated>
+    </task>
+    <option name="localTasksCounter" value="106" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
