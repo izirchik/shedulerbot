@@ -308,8 +308,8 @@ async function dispatchEvent(store, bot, config, onChange, event) {
 }
 
 /**
- * Отправляет команду целевому медиаботу в PM, обновляет статус command_sent при ответах
- * и при skip_current переключает воспроизведение на первый добавленный медиаботом элемент.
+ * Отправляет команду целевому медиаботу в PM с суффиксом `;byuser=username` (если задан `created_by`),
+ * обновляет статус command_sent при ответах и при skip_current переключает воспроизведение на первый добавленный медиаботом элемент.
  * @param {object} store RAM-хранилище расписания.
  * @param {object} bot Интерфейс операций с CyTube.
  * @param {object} config Настройки mediabotName, времени ожидания и регулярных выражений ответа.
@@ -323,6 +323,8 @@ async function runCommand(store, bot, config, onChange, event) {
     throw new Error('Целевой медиабот не задан в конфигурации (mediabot_name)');
   }
   const waitTimeMs = config.botResponseWaitTimeSec * 1000;
+  const author = String(event.created_by || '').trim();
+  const commandText = author ? `${event.command_query};byuser=${author}` : event.command_query;
   let progressChain = Promise.resolve();
   let isFinished = false;
   log.info({
@@ -335,7 +337,7 @@ async function runCommand(store, bot, config, onChange, event) {
   try {
     result = await bot.sendCommandPm({
       targetBotName: config.mediabotName,
-      commandText: event.command_query,
+      commandText,
       timeoutMs: waitTimeMs,
       successRegex: config.botResponseSuccessRegex,
       errorRegex: config.botResponseErrorRegex,
