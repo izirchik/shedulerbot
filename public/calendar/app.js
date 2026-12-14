@@ -5,8 +5,8 @@ const AUTH_WAIT_MS = 55_000;
 const WRITE_ACK_TIMEOUT_MS = 12_000;
 // Повторная синхронизация часов выполняется раз в 60 секунд; значение задано в миллисекундах.
 const CLOCK_SYNC_INTERVAL_MS = 60_000;
-// Та же минута используется серверной проверкой допустимого начала события.
-const MINIMUM_EVENT_LEAD_MS = 60_000;
+// Шаг поля datetime-local в форме — 1 минута; используется для округления серверного времени к началу текущей минуты.
+const MINUTE_MS = 60_000;
 const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
 const CALENDAR_SLOT_MS = 15 * 60 * 1000;
 // Отступ начальной прокрутки: текущее время сервера попадает примерно на треть видимой сетки; единица — минуты.
@@ -283,7 +283,7 @@ function createCalendar() {
     selectOverlap: true,
     selectAllow: (selection) => !state.isCompactMode
         && canEditCalendar()
-        && selection.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
+        && selection.start.getTime() >= getServerNow().getTime(),
     /**
      * Разрешает перенос только scheduled и проверяет готовность бота и времени.
      * @param {object} dropInfo Данные перемещения события от FullCalendar.
@@ -293,7 +293,7 @@ function createCalendar() {
     eventAllow: (dropInfo, draggedEvent) => !state.isCompactMode
         && draggedEvent.extendedProps.status === 'scheduled'
         && canEditCalendar()
-        && dropInfo.start.getTime() >= getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS,
+        && dropInfo.start.getTime() >= getServerNow().getTime(),
     select: (selection) => openEventForm(null, selection.start, selection.end),
     eventClick: (clickInfo) => handleCalendarEventClick(clickInfo.event.extendedProps.source),
     eventDrop: (changeInfo) => void saveChangedTime(changeInfo.event, changeInfo.revert),
@@ -2211,8 +2211,13 @@ function readEventForm() {
     showEventError('Укажите корректные начало и окончание.');
     return null;
   }
-  if (!state.isClockSynchronized || startAt.getTime() < getServerNow().getTime() + MINIMUM_EVENT_LEAD_MS) {
-    showEventError('Начало должно быть минимум через минуту по времени сервера.');
+  if (!state.isClockSynchronized) {
+    showEventError('Часы ещё синхронизируются с сервером, попробуйте через секунду.');
+    return null;
+  }
+  const currentMinuteStartMs = Math.floor(getServerNow().getTime() / MINUTE_MS) * MINUTE_MS;
+  if (startAt.getTime() < currentMinuteStartMs) {
+    showEventError('Начало не может быть раньше текущей минуты по времени сервера.');
     return null;
   }
   if (kind === 'command') {

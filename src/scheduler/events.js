@@ -17,6 +17,8 @@ const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
 const YOUTUBE_ID_PATTERN = /^[\w-]{11}$/;
 // Ник после "by " в конце title (символы ника CyTube: буквы, цифры, _ и -); вырезается из названия карточки.
 const TITLE_AUTHOR_PATTERN = /(?:^|\s+)by\s+([\w-]{1,20})\s*$/;
+// Допуск для запуска события «прямо сейчас»: UI datetime-local даёт точность до минуты (до 60 с назад) + 10 с на сеть и дрейф часов.
+const IMMEDIATE_START_GRACE_MS = 70_000;
 
 function createEvents({ db, can, config, now = () => new Date() }) {
   log.trace({ maxUpcomingPerUser: config.maxUpcomingPerUser, maxFutureDays: config.maxFutureDays }, 'Модуль событий создан');
@@ -458,7 +460,16 @@ function validateTime(input, config, currentTime) {
   const startAt = new Date(input?.start_at);
   const endAt = new Date(input?.end_at);
   if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) throw fail('invalid', 'Неверное время события', { fields: { start_at: input?.start_at, end_at: input?.end_at }, rule: 'start_at и end_at должны быть корректными датами' });
-  if (startAt.getTime() < currentTime.getTime() + 60_000) throw fail('invalid', 'Начало должно быть минимум через минуту', { field: 'start_at', received: input?.start_at, minimum: new Date(currentTime.getTime() + 60_000).toISOString(), rule: 'начало минимум на 60 секунд позже текущего времени' });
+  const misfireGraceMs = Number.isFinite(config?.misfireGraceSec) ? config.misfireGraceSec * 1000 : IMMEDIATE_START_GRACE_MS;
+  const minStartMs = currentTime.getTime() - Math.min(IMMEDIATE_START_GRACE_MS, misfireGraceMs);
+  if (startAt.getTime() < minStartMs) {
+    throw fail('invalid', 'Начало не может быть в прошлом', {
+      field: 'start_at',
+      received: input?.start_at,
+      minimum: new Date(minStartMs).toISOString(),
+      rule: 'начало не раньше текущего времени с допуском текущей минуты',
+    });
+  }
   if (startAt.getTime() > currentTime.getTime() + config.maxFutureDays * 86_400_000) throw fail('invalid', 'Событие слишком далеко в будущем', { field: 'start_at', received: input?.start_at, maximum: new Date(currentTime.getTime() + config.maxFutureDays * 86_400_000).toISOString(), maxFutureDays: config.maxFutureDays, rule: 'событие должно быть в пределах MAX_FUTURE_DAYS' });
   if (endAt <= startAt || endAt.getTime() - startAt.getTime() > 86_400_000) throw fail('invalid', 'Длительность должна быть от 1 мс до 24 часов', { fields: { start_at: input?.start_at, end_at: input?.end_at }, durationMs: endAt.getTime() - startAt.getTime(), rule: 'end_at позже start_at, длительность не более 24 часов' });
   log.debug({ startAt, endAt, durationMs: endAt.getTime() - startAt.getTime() }, 'Временные поля события прошли проверку');
