@@ -605,40 +605,34 @@
 :root.dark #event-dialog {
   border-color: #303030;
   background: #171717;
+  scrollbar-width: thin;
+  scrollbar-color: #333333 #171717;
 }
 
 :root.dark #event-dialog:has(#event-kp-section:not([hidden])) {
   border-color: rgb(148 163 184 / 18%);
   background: linear-gradient(180deg, #101722 0%, #0d131d 100%);
-}
-
-:root.dark #event-dialog #event-form {
-  scrollbar-width: thin;
-  scrollbar-color: #333333 #171717;
-}
-
-:root.dark #event-dialog:has(#event-kp-section:not([hidden])) #event-form {
   scrollbar-color: rgb(148 163 184 / 26%) #101722;
 }
 
-:root.dark #event-dialog #event-form::-webkit-scrollbar {
+:root.dark #event-dialog::-webkit-scrollbar {
   width: 6px;
 }
 
-:root.dark #event-dialog #event-form::-webkit-scrollbar-track {
+:root.dark #event-dialog::-webkit-scrollbar-track {
   background: #171717;
 }
 
-:root.dark #event-dialog:has(#event-kp-section:not([hidden])) #event-form::-webkit-scrollbar-track {
+:root.dark #event-dialog:has(#event-kp-section:not([hidden]))::-webkit-scrollbar-track {
   background: #101722;
 }
 
-:root.dark #event-dialog #event-form::-webkit-scrollbar-thumb {
+:root.dark #event-dialog::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: #333333;
 }
 
-:root.dark #event-dialog:has(#event-kp-section:not([hidden])) #event-form::-webkit-scrollbar-thumb {
+:root.dark #event-dialog:has(#event-kp-section:not([hidden]))::-webkit-scrollbar-thumb {
   background: rgb(148 163 184 / 26%);
 }
 

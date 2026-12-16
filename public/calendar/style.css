@@ -468,7 +468,8 @@ dialog::backdrop {
   --kp-bg-tint: #101722;
   width: min(700px, calc(100vw - 20px));
   max-height: calc(100vh - 12px);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 #event-form {
@@ -476,10 +477,12 @@ dialog::backdrop {
   z-index: 1;
   display: grid;
   gap: 10px;
-  max-height: calc(100vh - 14px);
   padding: 14px 20px 16px;
-  overflow-x: hidden;
-  overflow-y: auto;
+}
+
+#event-form > :not(.event-kp-dialog-backdrop) {
+  position: relative;
+  z-index: 1;
 }
 
 #event-form h2 {
