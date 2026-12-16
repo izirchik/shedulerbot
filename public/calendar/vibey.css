@@ -671,6 +671,30 @@
   background: #262626;
 }
 
+:root.dark body button.event-dialog-close {
+  border: 0;
+  color: #a3a3a3;
+  background: transparent;
+}
+
+:root.dark body button.event-dialog-close:hover {
+  color: #fafafa;
+  background: transparent;
+}
+
+:root.dark body button.event-dialog-close:focus-visible {
+  outline-color: #a3a3a3;
+}
+
+:root.dark #event-form:has(#event-kp-hero-bg:not([hidden])) button.event-dialog-close {
+  color: rgb(255 255 255 / 78%);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 75%);
+}
+
+:root.dark #event-form:has(#event-kp-hero-bg:not([hidden])) button.event-dialog-close:hover {
+  color: #ffffff;
+}
+
 :root.dark #event-form input:not([type="checkbox"]),
 :root.dark #event-form select {
   border: 0;

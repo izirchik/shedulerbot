@@ -174,6 +174,7 @@ function registerCalendarControls() {
     if (event.target === compactEventDialog) compactEventDialog.close();
   });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
+  document.querySelector('#close-event-dialog').addEventListener('click', () => calendarDialog.close());
   calendarDialog.addEventListener('close', () => {
     state.eventDialogOpenSeq += 1;
     clearEventKinopoiskView();
