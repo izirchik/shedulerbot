@@ -334,6 +334,7 @@ async function runCommand(store, bot, config, onChange, event) {
     skipCurrent: Boolean(event.skip_current),
   }, 'Выполнение события-команды через PM целевому боту');
   let result;
+
   try {
     result = await bot.sendCommandPm({
       targetBotName: config.mediabotName,
