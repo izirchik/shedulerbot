@@ -643,7 +643,7 @@
 }
 
 :root.dark body button.event-kp-about-toggle {
-  border: 1px solid var(--kp-surface-border, rgb(148 163 184 / 15%));
+  border: 0;
   color: #f4f6f9;
   background: var(--kp-surface-bg, rgb(30 41 59 / 64%));
 }

@@ -371,7 +371,7 @@ body.embedded.compact-mode #calendar {
   max-height: 40vh;
   padding: 10px;
   overflow: auto;
-  border: 1px solid #404040;
+  border: 0;
   border-radius: 6px;
   background: #0a0a0a;
 }
@@ -619,7 +619,7 @@ dialog::backdrop {
   max-height: 56px;
   object-fit: contain;
   object-position: left center;
-  filter: drop-shadow(0 2px 8px rgb(0 0 0 / 65%));
+  filter: drop-shadow(0 4px 18px rgb(0 0 0 / 60%)) drop-shadow(0 8px 32px rgb(0 0 0 / 45%));
 }
 
 #event-form .event-kp-title {
@@ -629,8 +629,9 @@ dialog::backdrop {
   line-height: 1.15;
   color: #ffffff;
   text-shadow:
-    0 2px 6px rgb(0 0 0 / 90%),
-    0 3px 15px rgb(0 0 0 / 80%);
+    0 2px 12px rgb(0 0 0 / 68%),
+    0 6px 28px rgb(0 0 0 / 62%),
+    0 10px 44px rgb(0 0 0 / 48%);
 }
 
 .event-kp-original-title {
@@ -638,8 +639,9 @@ dialog::backdrop {
   font-size: 0.92rem;
   color: #a7b0be;
   text-shadow:
-    0 2px 5px rgb(0 0 0 / 95%),
-    0 3px 15px rgb(0 0 0 / 85%);
+    0 2px 10px rgb(0 0 0 / 65%),
+    0 5px 24px rgb(0 0 0 / 60%),
+    0 8px 38px rgb(0 0 0 / 45%);
 }
 
 .event-kp-meta {
@@ -650,15 +652,16 @@ dialog::backdrop {
   font-size: 0.9rem;
   color: #d5dce6;
   text-shadow:
-    0 2px 5px rgb(0 0 0 / 95%),
-    0 3px 15px rgb(0 0 0 / 85%);
+    0 2px 10px rgb(0 0 0 / 65%),
+    0 5px 24px rgb(0 0 0 / 60%),
+    0 8px 38px rgb(0 0 0 / 45%);
 }
 
 .event-kp-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 6px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(10px);
@@ -674,8 +677,9 @@ dialog::backdrop {
   font-size: 0.9rem;
   color: #d5dce6;
   text-shadow:
-    0 2px 5px rgb(0 0 0 / 95%),
-    0 3px 15px rgb(0 0 0 / 85%);
+    0 2px 10px rgb(0 0 0 / 65%),
+    0 5px 24px rgb(0 0 0 / 60%),
+    0 8px 38px rgb(0 0 0 / 45%);
 }
 
 .event-kp-ratings {
@@ -690,7 +694,7 @@ dialog::backdrop {
   align-items: baseline;
   gap: 7px;
   padding: 6px 12px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 10px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(10px);
@@ -742,7 +746,7 @@ dialog::backdrop {
 .event-kp-genre-chip {
   flex: 0 0 auto;
   padding: 5px 13px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 999px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(10px);
@@ -768,7 +772,7 @@ dialog::backdrop {
   gap: 8px;
   align-self: flex-start;
   padding: 6px 14px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 999px;
   background: var(--kp-surface-bg);
   backdrop-filter: blur(10px);
@@ -915,7 +919,7 @@ dialog::backdrop {
 }
 
 .event-kp-facts-box {
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 12px;
   background: rgb(20 29 43 / 55%);
   overflow: hidden;
@@ -951,7 +955,7 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 6px;
   padding: 12px;
-  border: 1px solid var(--kp-surface-border);
+  border: 0;
   border-radius: 10px;
   background: rgb(30 41 59 / 48%);
 }
