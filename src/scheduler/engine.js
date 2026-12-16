@@ -347,6 +347,7 @@ async function runCommand(store, bot, config, onChange, event) {
         ));
       },
     });
+
   } finally {
     isFinished = true;
     await progressChain;
