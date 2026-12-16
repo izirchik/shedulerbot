@@ -175,6 +175,16 @@ function registerCalendarControls() {
   });
   document.querySelector('#close-dialog').addEventListener('click', () => calendarDialog.close());
   document.querySelector('#close-event-dialog').addEventListener('click', () => calendarDialog.close());
+  let isEventDialogBackdropPress = false;
+  calendarDialog.addEventListener('pointerdown', (event) => {
+    isEventDialogBackdropPress = event.target === calendarDialog;
+  });
+  calendarDialog.addEventListener('click', (event) => {
+    if (isEventDialogBackdropPress && event.target === calendarDialog) {
+      calendarDialog.close();
+    }
+    isEventDialogBackdropPress = false;
+  });
   calendarDialog.addEventListener('close', () => {
     state.eventDialogOpenSeq += 1;
     clearEventKinopoiskView();
