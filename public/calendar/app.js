@@ -101,6 +101,7 @@ const eventError = document.querySelector('#event-error');
 const eventFormHeader = document.querySelector('#event-form-header');
 const eventKpSection = document.querySelector('#event-kp-section');
 const eventKpHeroBg = document.querySelector('#event-kp-hero-bg');
+const eventKpHeroBgBlur = document.querySelector('#event-kp-hero-bg-blur');
 const eventKpHero = document.querySelector('#event-kp-hero');
 const eventKpPoster = document.querySelector('#event-kp-poster');
 const eventKpLogo = document.querySelector('#event-kp-logo');
@@ -1267,10 +1268,7 @@ function clearEventKinopoiskView() {
   eventFormHeader.hidden = false;
   eventKpSection.hidden = true;
   eventKpHero.classList.remove('event-kp-hero--media');
-  eventKpHeroBg.hidden = true;
-  eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
-  eventKpHeroBg.dataset.fallbackPoster = '';
-  eventKpHeroBg.removeAttribute('src');
+  setEventKinopoiskHeroBackdropImages(null, false, '');
   eventKpPoster.hidden = true;
   eventKpPoster.classList.remove('event-kp-poster--wide');
   eventKpPoster.removeAttribute('src');
@@ -1464,55 +1462,64 @@ function renderEventKinopoiskHero(event, film, staff) {
 }
 
 /**
- * Устанавливает подложку hero-шапки: coverUrl без размытия для Кинопоиска либо заблюренный постер (YouTube и фолбек).
- * Использует тег <img> вместо CSS background-image, чтобы ошибка загрузки coverUrl гарантированно переключала фон на постер.
- * @param {string | null} coverUrl Безопасный URL обложки фильма (coverUrl) либо null.
- * @param {string | null} posterUrl Безопасный URL постера для заблюренного фона.
- * @returns {void} Обновляет #event-kp-hero-bg с учётом настройки showDialogPosters.
+ * Синхронизирует оба слоя подложки hero-шапки (чёткий и заблюренный альфа-градиентом) по URL.
+ * @param {string | null} imageUrl Безопасный URL изображения либо null для скрытия обоих слоёв.
+ * @param {boolean} isFallbackPoster true, если подложка строится из постера вместо обложки coverUrl.
+ * @param {string} fallbackPoster Запасной URL постера при ошибке загрузки coverUrl.
+ * @returns {void} Обновляет #event-kp-hero-bg и #event-kp-hero-bg-blur.
  */
-function renderEventKinopoiskHeroBackdrop(coverUrl, posterUrl) {
-  if (!state.posterSettings.showDialogPosters) {
+function setEventKinopoiskHeroBackdropImages(imageUrl, isFallbackPoster, fallbackPoster) {
+  if (!imageUrl) {
     eventKpHeroBg.hidden = true;
     eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
     eventKpHeroBg.dataset.fallbackPoster = '';
     eventKpHeroBg.removeAttribute('src');
+    eventKpHeroBgBlur.hidden = true;
+    eventKpHeroBgBlur.removeAttribute('src');
     return;
   }
-  if (coverUrl) {
-    eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
-    eventKpHeroBg.dataset.fallbackPoster = posterUrl || '';
-    eventKpHeroBg.src = coverUrl;
-    eventKpHeroBg.hidden = false;
-    return;
-  }
-  if (posterUrl) {
-    eventKpHeroBg.classList.add('event-kp-hero-bg--blurred');
-    eventKpHeroBg.dataset.fallbackPoster = '';
-    eventKpHeroBg.src = posterUrl;
-    eventKpHeroBg.hidden = false;
-    return;
-  }
-  eventKpHeroBg.hidden = true;
-  eventKpHeroBg.classList.remove('event-kp-hero-bg--blurred');
-  eventKpHeroBg.dataset.fallbackPoster = '';
-  eventKpHeroBg.removeAttribute('src');
+  eventKpHeroBg.classList.toggle('event-kp-hero-bg--blurred', isFallbackPoster);
+  eventKpHeroBg.dataset.fallbackPoster = fallbackPoster;
+  eventKpHeroBg.src = imageUrl;
+  eventKpHeroBg.hidden = false;
+  eventKpHeroBgBlur.src = imageUrl;
+  eventKpHeroBgBlur.hidden = false;
 }
 
 /**
- * Переключает подложку hero-шапки на заблюренный постер, если coverUrl не загрузился.
+ * Устанавливает подложку hero-шапки: coverUrl без размытия сверху + заблюренный слой снизу, либо постер-фолбек.
+ * Использует тег <img> вместо CSS background-image, чтобы ошибка загрузки coverUrl гарантированно переключала фон на постер.
+ * @param {string | null} coverUrl Безопасный URL обложки фильма (coverUrl) либо null.
+ * @param {string | null} posterUrl Безопасный URL постера для фолбек-фона.
+ * @returns {void} Обновляет #event-kp-hero-bg и #event-kp-hero-bg-blur с учётом настройки showDialogPosters.
+ */
+function renderEventKinopoiskHeroBackdrop(coverUrl, posterUrl) {
+  if (!state.posterSettings.showDialogPosters) {
+    setEventKinopoiskHeroBackdropImages(null, false, '');
+    return;
+  }
+  if (coverUrl) {
+    setEventKinopoiskHeroBackdropImages(coverUrl, false, posterUrl || '');
+    return;
+  }
+  if (posterUrl) {
+    setEventKinopoiskHeroBackdropImages(posterUrl, true, '');
+    return;
+  }
+  setEventKinopoiskHeroBackdropImages(null, false, '');
+}
+
+/**
+ * Переключает оба слоя подложки hero-шапки на постер, если coverUrl не загрузился.
  * @returns {void} Подставляет fallback-постер либо скрывает подложку.
  */
 function handleEventKinopoiskHeroBgError() {
   const fallbackPoster = eventKpHeroBg.dataset.fallbackPoster || '';
   if (!eventKpHeroBg.classList.contains('event-kp-hero-bg--blurred') && fallbackPoster) {
-    eventKpHeroBg.classList.add('event-kp-hero-bg--blurred');
-    eventKpHeroBg.dataset.fallbackPoster = '';
-    eventKpHeroBg.src = fallbackPoster;
-    eventKpHeroBg.hidden = false;
+    setEventKinopoiskHeroBackdropImages(fallbackPoster, true, '');
     return;
   }
-  eventKpHeroBg.hidden = true;
-  eventKpHeroBg.removeAttribute('src');
+  setEventKinopoiskHeroBackdropImages(null, false, '');
 }
 
 /**

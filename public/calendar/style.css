@@ -546,17 +546,12 @@ dialog::backdrop {
   transform: scale(1.12);
 }
 
-/* Прогрессивное размытие нижней части подложки перед переходом в заблюренную подложку карточки. */
-.event-kp-backdrop-wrap::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  mask-image: linear-gradient(180deg, transparent 10%, rgb(0 0 0 / 85%) 58%, #000 100%);
-  -webkit-mask-image: linear-gradient(180deg, transparent 10%, rgb(0 0 0 / 85%) 58%, #000 100%);
-  pointer-events: none;
+/* Второй слой подложки: заблюренная картинка с альфа-маской (сверху прозрачно, снизу непрозрачно). */
+.event-kp-hero-bg-blur {
+  filter: blur(20px) saturate(1.1);
+  transform: scale(1.12);
+  mask-image: linear-gradient(180deg, transparent 0%, transparent 14%, rgb(0 0 0 / 72%) 46%, #000 74%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, transparent 14%, rgb(0 0 0 / 72%) 46%, #000 74%);
 }
 
 /* Плавное затемнение с голубоватым тинтом: сохраняет видимость обложки вверху за hero
