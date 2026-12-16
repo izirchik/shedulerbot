@@ -463,20 +463,17 @@ dialog::backdrop {
 }
 
 #event-dialog {
-  --kp-surface-bg: rgb(38 38 38 / 90%);
-  --kp-surface-border: rgb(255 255 255 / 8%);
+  --kp-surface-bg: rgb(30 41 59 / 64%);
+  --kp-surface-border: rgb(148 163 184 / 15%);
   --kp-bg-tint: #101722;
   width: min(700px, calc(100vw - 20px));
   max-height: calc(100vh - 12px);
   overflow: hidden;
 }
 
-#event-dialog:has(#event-kp-section:not([hidden])) {
-  --kp-surface-bg: rgb(30 41 59 / 64%);
-  --kp-surface-border: rgb(148 163 184 / 15%);
-}
-
 #event-form {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 10px;
   max-height: calc(100vh - 14px);
@@ -516,26 +513,31 @@ dialog::backdrop {
   flex-direction: column;
 }
 
-/* Обёртка подложки coverUrl охватывает hero-шапку и блок жанров/описания/кнопки «О фильме»,
-   но не включает раскрываемую панель #event-kp-about-panel, чтобы обложка не растягивалась при раскрытии. */
+/* Полноразмерная подложка карточки #event-dialog: сверху чёткое изображение, снизу заблюренное на всю высоту. */
+.event-kp-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
 .event-kp-backdrop-wrap {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  margin: -14px -20px 0;
-  padding: 18px 20px 10px;
-  overflow: hidden;
-  isolation: isolate;
 }
 
 .event-kp-hero-bg {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  left: 0;
   z-index: 0;
   display: block;
   width: 100%;
-  height: 100%;
+  height: min(340px, 100%);
   object-fit: cover;
   object-position: center 20%;
   pointer-events: none;
@@ -546,28 +548,29 @@ dialog::backdrop {
   transform: scale(1.12);
 }
 
-/* Второй слой подложки: заблюренная картинка с альфа-маской (сверху прозрачно, снизу непрозрачно). */
+/* Второй слой подложки на всю карточку: заблюренная картинка с альфа-маской (сверху прозрачно, снизу непрозрачно). */
 .event-kp-hero-bg-blur {
-  filter: blur(20px) saturate(1.1);
+  inset: 0;
+  z-index: 1;
+  height: 100%;
+  filter: blur(26px) saturate(1.1);
   transform: scale(1.12);
-  mask-image: linear-gradient(180deg, transparent 0%, transparent 14%, rgb(0 0 0 / 72%) 46%, #000 74%);
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, transparent 14%, rgb(0 0 0 / 72%) 46%, #000 74%);
+  mask-image: linear-gradient(180deg, transparent 0, transparent 90px, rgb(0 0 0 / 78%) 220px, #000 320px);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 90px, rgb(0 0 0 / 78%) 220px, #000 320px);
 }
 
-/* Плавное затемнение с голубоватым тинтом: сохраняет видимость обложки вверху за hero
-   и мягко растворяет её в заблюренной подложке карточки к жанрам и описанию. */
-.event-kp-backdrop-wrap::after {
+/* Голубоватый тинт поверх подложки на всю высоту карточки с сохранением читаемости текста. */
+.event-kp-dialog-backdrop:has(#event-kp-hero-bg:not([hidden]))::after {
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 2;
   background: linear-gradient(
     180deg,
-    rgb(11 17 27 / 32%) 0%,
-    rgb(13 20 32 / 54%) 34%,
-    rgb(15 22 34 / 82%) 62%,
-    rgb(16 23 34 / 95%) 82%,
-    var(--kp-bg-tint) 100%
+    rgb(11 17 27 / 28%) 0,
+    rgb(13 20 32 / 52%) 180px,
+    rgb(15 22 34 / 72%) 320px,
+    rgb(16 23 34 / 78%) 100%
   );
   pointer-events: none;
 }
@@ -1076,10 +1079,6 @@ dialog::backdrop {
 }
 
 @media (max-width: 520px) {
-  .event-kp-backdrop-wrap {
-    padding: 18px 16px 12px;
-  }
-
   .event-kp-hero {
     gap: 12px;
   }

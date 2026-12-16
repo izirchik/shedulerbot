@@ -643,9 +643,9 @@
 }
 
 :root.dark body button.event-kp-about-toggle {
-  border: 1px solid var(--kp-surface-border, rgb(255 255 255 / 8%));
+  border: 1px solid var(--kp-surface-border, rgb(148 163 184 / 15%));
   color: #f4f6f9;
-  background: var(--kp-surface-bg, rgb(38 38 38 / 90%));
+  background: var(--kp-surface-bg, rgb(30 41 59 / 64%));
 }
 
 :root.dark body button.event-kp-about-toggle:hover {
@@ -708,7 +708,7 @@
 }
 
 :root.dark #event-form .dialog-actions button:not(.danger-button):hover {
-  background: #383838;
+  background: rgb(51 65 85 / 72%);
 }
 
 :root.dark .form-warning,
