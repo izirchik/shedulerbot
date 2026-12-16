@@ -500,7 +500,7 @@
   background-image: var(--event-poster-url);
   background-position: center;
   background-size: cover;
-  filter: blur(4px) brightness(0.42);
+  filter: brightness(0.42);
   transform: scale(1.1);
   pointer-events: none;
   background-size: 100% 100%;
