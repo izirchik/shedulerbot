@@ -464,9 +464,16 @@ dialog::backdrop {
 
 #event-dialog {
   --kp-surface-bg: rgb(38 38 38 / 90%);
+  --kp-surface-border: rgb(255 255 255 / 8%);
+  --kp-bg-tint: #101722;
   width: min(700px, calc(100vw - 20px));
   max-height: calc(100vh - 12px);
   overflow: hidden;
+}
+
+#event-dialog:has(#event-kp-section:not([hidden])) {
+  --kp-surface-bg: rgb(30 41 59 / 64%);
+  --kp-surface-border: rgb(148 163 184 / 15%);
 }
 
 #event-form {
@@ -539,8 +546,21 @@ dialog::backdrop {
   transform: scale(1.12);
 }
 
-/* Плавное монохромное затемнение подложки от самого верхнего края (без синего оттенка):
-   надежно приглушает обложку за текстом hero и мягко растворяет её в фоне карточки к блоку жанров и описания. */
+/* Прогрессивное размытие нижней части подложки перед переходом в заблюренную подложку карточки. */
+.event-kp-backdrop-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  mask-image: linear-gradient(180deg, transparent 10%, rgb(0 0 0 / 85%) 58%, #000 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 10%, rgb(0 0 0 / 85%) 58%, #000 100%);
+  pointer-events: none;
+}
+
+/* Плавное затемнение с голубоватым тинтом: сохраняет видимость обложки вверху за hero
+   и мягко растворяет её в заблюренной подложке карточки к жанрам и описанию. */
 .event-kp-backdrop-wrap::after {
   content: '';
   position: absolute;
@@ -548,11 +568,11 @@ dialog::backdrop {
   z-index: 0;
   background: linear-gradient(
     180deg,
-    rgb(23 23 23 / 68%) 0%,
-    rgb(23 23 23 / 78%) 32%,
-    rgb(23 23 23 / 89%) 56%,
-    rgb(23 23 23 / 96%) 74%,
-    #171717 100%
+    rgb(11 17 27 / 32%) 0%,
+    rgb(13 20 32 / 54%) 34%,
+    rgb(15 22 34 / 82%) 62%,
+    rgb(16 23 34 / 95%) 82%,
+    var(--kp-bg-tint) 100%
   );
   pointer-events: none;
 }
@@ -645,10 +665,10 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border: 0;
-  border-radius: 5px;
+  border: 1px solid var(--kp-surface-border);
+  border-radius: 6px;
   background: var(--kp-surface-bg);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
   color: #e6ebf2;
   font-size: 0.8rem;
   font-weight: 600;
@@ -677,10 +697,10 @@ dialog::backdrop {
   align-items: baseline;
   gap: 7px;
   padding: 6px 12px;
-  border: 0;
+  border: 1px solid var(--kp-surface-border);
   border-radius: 10px;
   background: var(--kp-surface-bg);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
 }
 
 .event-kp-rating-score {
@@ -729,10 +749,10 @@ dialog::backdrop {
 .event-kp-genre-chip {
   flex: 0 0 auto;
   padding: 5px 13px;
-  border: 0;
+  border: 1px solid var(--kp-surface-border);
   border-radius: 999px;
   background: var(--kp-surface-bg);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
   color: #d8dee9;
   font-size: 0.86rem;
   font-weight: 500;
@@ -755,10 +775,10 @@ dialog::backdrop {
   gap: 8px;
   align-self: flex-start;
   padding: 6px 14px;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid var(--kp-surface-border);
+  border-radius: 999px;
   background: var(--kp-surface-bg);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
   color: #f4f6f9;
   font-size: 0.9rem;
   font-weight: 600;
@@ -902,9 +922,9 @@ dialog::backdrop {
 }
 
 .event-kp-facts-box {
-  border: 0;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 2%);
+  border: 1px solid var(--kp-surface-border);
+  border-radius: 12px;
+  background: rgb(20 29 43 / 55%);
   overflow: hidden;
 }
 
@@ -938,9 +958,9 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 6px;
   padding: 12px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--kp-surface-bg);
+  border: 1px solid var(--kp-surface-border);
+  border-radius: 10px;
+  background: rgb(30 41 59 / 48%);
 }
 
 .event-kp-fact-badge {
