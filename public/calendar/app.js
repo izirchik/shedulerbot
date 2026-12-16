@@ -405,7 +405,8 @@ function mountCompactExpandButton() {
 }
 
 /**
- * Размещает переключатель YouTube-видео, фильтр «Мои события» и кнопку «Свернуть» в правом блоке тулбара FullCalendar.
+ * Размещает переключатель YouTube-видео и фильтр «Мои события» в правом блоке тулбара FullCalendar,
+ * помечает кнопку месяца как calendar-mode и переносит кнопку «Свернуть» сразу после блока режимов.
  * @returns {void} Переносит элементы в .fc-header-toolbar в полном режиме либо возвращает их в скрытый док в компактном.
  */
 function mountFullToolbarControls() {
@@ -416,19 +417,32 @@ function mountFullToolbarControls() {
     if (collapseCalendarButton.parentElement !== calendarToolbarDock) calendarToolbarDock.append(collapseCalendarButton);
     return;
   }
-  const chunks = document.querySelectorAll('#calendar .fc-header-toolbar .fc-toolbar-chunk');
+  const headerToolbar = document.querySelector('#calendar .fc-header-toolbar');
+  if (!headerToolbar) return;
+  const dayGridMonthButton = headerToolbar.querySelector('.fc-dayGridMonth-button');
+  if (dayGridMonthButton) {
+    dayGridMonthButton.classList.add('calendar-mode');
+    dayGridMonthButton.dataset.calendarMode = 'true';
+  }
+  const modeChunk = dayGridMonthButton ? dayGridMonthButton.closest('.fc-toolbar-chunk') : null;
+  if (modeChunk && modeChunk.parentElement === headerToolbar) {
+    if (collapseCalendarButton.parentElement !== headerToolbar || collapseCalendarButton.previousElementSibling !== modeChunk) {
+      modeChunk.after(collapseCalendarButton);
+    }
+  } else if (collapseCalendarButton.parentElement !== headerToolbar) {
+    headerToolbar.append(collapseCalendarButton);
+  }
+  const chunks = headerToolbar.querySelectorAll('.fc-toolbar-chunk');
   const rightChunk = chunks[chunks.length - 1];
   if (!rightChunk) return;
   const createEventButton = rightChunk.querySelector('.fc-createEvent-button');
   if (createEventButton) {
     if (youtubeFilterLabel.parentElement !== rightChunk) rightChunk.insertBefore(youtubeFilterLabel, createEventButton);
     if (mineFilterLabel.parentElement !== rightChunk) rightChunk.insertBefore(mineFilterLabel, createEventButton);
-    if (collapseCalendarButton.parentElement !== rightChunk) rightChunk.append(collapseCalendarButton);
     return;
   }
   if (youtubeFilterLabel.parentElement !== rightChunk) rightChunk.append(youtubeFilterLabel);
   if (mineFilterLabel.parentElement !== rightChunk) rightChunk.append(mineFilterLabel);
-  if (collapseCalendarButton.parentElement !== rightChunk) rightChunk.append(collapseCalendarButton);
 }
 
 /**

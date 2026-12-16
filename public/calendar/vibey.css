@@ -121,9 +121,14 @@
 }
 
 .vibey-demo.fc .fc-toolbar.fc-header-toolbar {
+  position: relative;
   margin: 0;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-secondary);
+}
+
+.vibey-demo.fc .fc-toolbar.fc-header-toolbar:has(> #collapse-calendar:not([hidden])) {
+  padding-right: 116px;
 }
 
 .vibey-demo.fc .fc-toolbar-chunk {
@@ -257,6 +262,10 @@
 }
 
 :root.dark body .vibey-demo.fc button.toolbar-collapse-button {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 2;
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid var(--border-primary);
