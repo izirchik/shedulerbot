@@ -31,12 +31,10 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   const FRAME_ID = 'cytube-scheduler-frame';
   // Начальная и запасная высота компактного iframe календаря в MOTD до замера изнутри; единица — px.
   const FRAME_COMPACT_HEIGHT = '198px';
-  // Минимальная высота полного календаря в MOTD, чтобы сетка оставалась работоспособной на низких экранах; единица — px.
-  const FRAME_FULL_MIN_HEIGHT_PX = 460;
-  // Запасной верхний отступ (навбар CyTube + поля MOTD), если позицию iframe измерить нельзя; единица — px.
-  const FRAME_FULL_FALLBACK_TOP_PX = 72;
-  // Нижний отступ от края окна браузера под рамкой полного календаря; единица — px.
-  const FRAME_FULL_BOTTOM_GAP_PX = 16;
+  // Минимальная высота развёрнутого календаря в MOTD (совпадает с min-height #calendar); единица — px.
+  const FRAME_FULL_MIN_HEIGHT_PX = 360;
+  // Доля высоты окна браузера для развёрнутого iframe календаря (половина экрана).
+  const FRAME_FULL_VIEWPORT_RATIO = 0.5;
   const FRAME_STYLE = 'width:100%;height:198px;border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
@@ -50,22 +48,17 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   let stopChallengePmWatcher = null;
 
   /**
-   * Вычисляет высоту iframe полного календаря на всю доступную высоту окна браузера.
-   * @returns {string} CSS-значение высоты (px или calc(100vh - ...)).
+   * Вычисляет высоту iframe развёрнутого календаря в половину высоты окна браузера.
+   * @returns {string} CSS-значение высоты (px или max(..., 50vh)).
    */
   function resolveFullFrameHeight() {
     const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-    if (!activeFrame || viewportHeight <= 0) {
-      return `max(${FRAME_FULL_MIN_HEIGHT_PX}px, calc(100vh - ${FRAME_FULL_FALLBACK_TOP_PX + FRAME_FULL_BOTTOM_GAP_PX}px))`;
+    if (viewportHeight <= 0) {
+      return `max(${FRAME_FULL_MIN_HEIGHT_PX}px, ${FRAME_FULL_VIEWPORT_RATIO * 100}vh)`;
     }
-    const frameTop = Math.max(0, Math.round(activeFrame.getBoundingClientRect().top));
-    // Если страница прокручена вниз и iframe оказался ниже экрана, используем запасной верхний отступ вместо сжатия до минимума.
-    const effectiveTop = frameTop < viewportHeight - FRAME_FULL_MIN_HEIGHT_PX
-        ? frameTop
-        : FRAME_FULL_FALLBACK_TOP_PX;
     const targetHeight = Math.max(
         FRAME_FULL_MIN_HEIGHT_PX,
-        viewportHeight - effectiveTop - FRAME_FULL_BOTTOM_GAP_PX,
+        Math.round(viewportHeight * FRAME_FULL_VIEWPORT_RATIO),
     );
     return `${targetHeight}px`;
   }
