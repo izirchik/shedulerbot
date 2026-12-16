@@ -543,11 +543,6 @@ dialog::backdrop {
   pointer-events: none;
 }
 
-.event-kp-hero-bg--blurred {
-  filter: blur(14px) brightness(0.75);
-  transform: scale(1.12);
-}
-
 /* Второй слой подложки на всю карточку: заблюренная картинка с альфа-маской (сверху прозрачно, снизу непрозрачно). */
 .event-kp-hero-bg-blur {
   inset: 0;
