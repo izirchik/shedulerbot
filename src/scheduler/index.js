@@ -19,6 +19,7 @@ const ADMIN_RETRY_DELAY_MS = 15_000;
 function createScheduler({
   db,
   bot,
+  moovieApi = null,
   config,
   can = denyUnauthorized,
   now,
@@ -43,13 +44,14 @@ function createScheduler({
     }
   };
 
-  const engine = createEngine({ store: state, bot, config, onChange: notifyChange, now, setTimer, clearTimer });
+  const engine = createEngine({ store: state, bot, moovieApi, config, onChange: notifyChange, now, setTimer, clearTimer });
   const events = createEvents({ db: state, can, config, now });
   const adminApi = createAdminApi(state, engine, notifyChange, now);
   const settingsApi = createSettingsApi(events, settingsListeners);
   log.info({ safeRetryDelayMs: config.schedulerRetryDelayMs }, 'Фасад планировщика создан');
 
   const start = createStart(state, engine);
+  const createBatchFromWebhook = createWebhookBatchHandler(events, engine, notifyChange);
 
   /**
    * Создаёт событие и перепланирует ближайший таймер после подтверждённой записи.
@@ -134,6 +136,7 @@ function createScheduler({
      */
     tick: () => engine.tick(),
     create,
+    createBatchFromWebhook,
     update,
     cancel,
     deletePast,
@@ -194,6 +197,28 @@ function createStart(state, engine) {
       throw new Error('Нельзя запустить планировщик до загрузки RAM-состояния');
     }
     engine.start();
+  };
+}
+
+/**
+ * Создаёт пакетную запись webhook-событий в БД/RAM с перепланированием таймера.
+ * @param {object} events Фасад валидации и записи событий.
+ * @param {object} engine Существующий движок расписания.
+ * @param {Function} notifyChange Callback рассылки изменений календаря.
+ * @returns {(items: Array<object>) => Promise<Array<object>>} Функция сохранения пачки событий.
+ */
+function createWebhookBatchHandler(events, engine, notifyChange) {
+  return async function createBatchFromWebhook(items) {
+    const saved = [];
+    for (const item of items) {
+      const event = await events.createFromWebhook(item);
+      saved.push(event);
+    }
+    engine.reschedule();
+    for (const event of saved) {
+      notifyChange('upsert', event);
+    }
+    return saved;
   };
 }
 

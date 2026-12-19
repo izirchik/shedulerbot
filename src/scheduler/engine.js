@@ -28,6 +28,7 @@ function getCurrentTime() {
 function createEngine({
   store,
   bot,
+  moovieApi = null,
   config,
   onChange,
   now = getCurrentTime,
@@ -41,6 +42,7 @@ function createEngine({
     activeTick: null,
     retryEventId: null,
     retryNotBeforeAt: 0,
+    moovieApi,
   };
 
   /**
@@ -254,7 +256,7 @@ async function executeTick(runtime, store, bot, config, onChange, now) {
 async function processEvent(runtime, store, bot, config, onChange, now, event) {
   log.info({ eventId: event.id, kind: event.kind, attempts: event.attempts, startAt: event.start_at }, 'Начато выполнение события');
   try {
-    const result = await dispatchEvent(store, bot, config, onChange, event);
+    const result = await dispatchEvent(store, bot, runtime.moovieApi, config, onChange, event);
     await saveDispatchSuccess(store, onChange, event, result);
   } catch (err) {
     log.error({ eventId: event.id, err }, 'Ошибка выполнения события');
@@ -295,7 +297,7 @@ async function saveDispatchSuccess(store, onChange, event, result) {
  * @returns {Promise<{outcome: string, botLog?: string}>} Итог внешнего действия.
  * @throws {Error} Бросает ошибку для неподдерживаемого типа события или неудачи выполнения.
  */
-async function dispatchEvent(store, bot, config, onChange, event) {
+async function dispatchEvent(store, bot, moovieApi, config, onChange, event) {
   log.trace({ eventId: event.id, kind: event.kind, raw: event }, 'Выбор обработчика события');
   if (event.kind === 'media') {
     await runMedia(bot, event);
@@ -304,7 +306,75 @@ async function dispatchEvent(store, bot, config, onChange, event) {
   if (event.kind === 'command') {
     return runCommand(store, bot, config, onChange, event);
   }
+  if (event.kind === 'moovieapi') {
+    await runMoovieApi(bot, moovieApi, event);
+    return { outcome: 'completed' };
+  }
   throw new Error(`Неподдерживаемый тип события: ${event.kind}`);
+}
+
+/**
+ * Получает свежую мультиссылку от moovieapi и добавляет медиа в плейлист CyTube.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object | null} moovieApi Клиент moovieapi.
+ * @param {object} event Событие вида moovieapi со статусом processing.
+ * @returns {Promise<void>} Завершается после постановки всех полученных элементов.
+ * @throws {Error} Бросает ошибку при отсутствии клиента, пустом resolve или сбое CyTube.
+ */
+async function runMoovieApi(bot, moovieApi, event) {
+  if (!moovieApi?.isConfigured()) {
+    throw new Error('Интеграция с moovieapi не настроена (MOOVIEAPI_URL)');
+  }
+  const spec = {
+    rezka_url: event.rezka_url,
+    translators: event.media_spec?.translators,
+    items: event.media_spec?.items,
+    username: event.created_by,
+  };
+  const resolved = await moovieApi.resolveMedia(spec);
+  const readyItems = extractResolvedMedia(resolved);
+  if (readyItems.length === 0) {
+    const firstError = resolved?.errors?.[0]?.error || 'moovieapi не вернул ни одной рабочей ссылки';
+    throw new Error(firstError);
+  }
+  await queueResolvedItems(bot, event, readyItems);
+}
+
+/**
+ * Отбирает из ответа moovieapi элементы с готовой ссылкой для очереди CyTube.
+ * @param {object} resolved Ответ POST /api/media/resolve.
+ * @returns {Array<{type: string, id: string}>} Список медиа-объектов для bot.playlist.queue.
+ */
+function extractResolvedMedia(resolved) {
+  const items = Array.isArray(resolved?.items) ? resolved.items : [];
+  const result = [];
+  for (const item of items) {
+    const mediaId = item?.playlist_url || item?.multi_url;
+    if (!item?.ok || !mediaId) continue;
+    const mediaType = item.playlist_url ? (item.playlist_type || 'cm') : 'fi';
+    result.push({ type: mediaType, id: mediaId });
+  }
+  return result;
+}
+
+/**
+ * Ставит все собранные мультиссылки в очередь CyTube с учётом skip_current.
+ * @param {object} bot Интерфейс операций с CyTube.
+ * @param {object} event Событие расписания.
+ * @param {Array<{type: string, id: string}>} mediaList Список медиа для постановки.
+ * @returns {Promise<void>} Завершается после подтверждения всех операций queue/play.
+ */
+async function queueResolvedItems(bot, event, mediaList) {
+  for (let index = 0; index < mediaList.length; index += 1) {
+    const media = mediaList[index];
+    const shouldSkip = Boolean(event.skip_current) && index === 0;
+    const pos = shouldSkip ? 'next' : 'end';
+    const uid = await bot.playlist.queue(media, { pos, temp: true });
+    log.trace({ eventId: event.id, index, uid, pos }, 'Элемент moovieapi добавлен в очередь');
+    if (shouldSkip) {
+      await bot.playlist.play(uid);
+    }
+  }
 }
 
 /**

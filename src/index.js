@@ -7,6 +7,7 @@ import { createDb } from './db.js';
 import { createBot } from './bot/index.js';
 import { createAuth } from './auth/index.js';
 import { createScheduler } from './scheduler/index.js';
+import { createMoovieApiClient } from './moovieapi/index.js';
 import { createConnector } from './connector/index.js';
 import { startWeb, closeServer } from './web.js';
 import { createLogger, stopDebugWarning } from './logger.js';
@@ -39,7 +40,7 @@ async function main() {
 
   const bot = createBot(config);
   const auth = createAuth({ directory: bot.directory, minCreateRank: config.minCreateRank });
-  const scheduler = createScheduler({ db, bot, can: auth.can, config });
+  const scheduler = createScheduler({ db, bot, moovieApi: createMoovieApiClient(config), can: auth.can, config });
   const web = startWeb(config, bot, scheduler, db);
   log.debug({ port: config.port }, 'Основные модули созданы');
 

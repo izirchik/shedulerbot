@@ -1,0 +1,302 @@
+{
+  "film": {
+    "type": "FILM",
+    "year": 2011,
+    "has3D": true,
+    "genres": [
+      {
+        "genre": "мелодрама"
+      },
+      {
+        "genre": "приключения"
+      },
+      {
+        "genre": "комедия"
+      },
+      {
+        "genre": "музыка"
+      },
+      {
+        "genre": "мультфильм"
+      },
+      {
+        "genre": "семейный"
+      },
+      {
+        "genre": "мюзикл"
+      }
+    ],
+    "imdbId": "tt1436562",
+    "nameEn": null,
+    "nameRu": "Рио",
+    "serial": false,
+    "slogan": "Он отправляется в самое удивительное и волшебное место на Земле... домой",
+    "webUrl": "https://www.kinopoisk.ru/film/465674/",
+    "endYear": null,
+    "hasImax": false,
+    "logoUrl": "https://avatars.mds.yandex.net/get-ott/212840/2a0000017255464ebe7d9dcb0679bb3e27b2/orig",
+    "coverUrl": "https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-ott/374297/2a0000017c07680b8156000714e9cb5ba5b0/orig",
+    "lastSync": "2026-11-24T23:51:54.195838",
+    "completed": false,
+    "countries": [
+      {
+        "country": "США"
+      },
+      {
+        "country": "Великобритания"
+      }
+    ],
+    "posterUrl": "https://kinopoiskapiunofficial.tech/images/posters/kp/465674.jpg",
+    "shortFilm": false,
+    "startYear": null,
+    "filmLength": 96,
+    "ratingImdb": 6.9,
+    "ratingMpaa": "g",
+    "description": "Попугай-зануда оставляет свою уютную сытую жизнь в клетке и из Миннесоты отправляется в Рио-де-Жанейро, город грез всех и каждого. Неминуемые встречи, препятствия, опасности и любовь к последней представительнице его рода заставляют нашего героя по-другому посмотреть на мир и из скучного домоседа превратиться в милого симпатягу, узнавшего цену дружбе и смелости.",
+    "kinopoiskId": 465674,
+    "ratingAwait": null,
+    "nameOriginal": "Rio",
+    "reviewsCount": 167,
+    "kinopoiskHDId": "4972852d9ffa7678856e4bcc31bec960",
+    "ratingAgeLimits": "age0",
+    "ratingKinopoisk": 7.5,
+    "ratingRfCritics": null,
+    "editorAnnotation": null,
+    "posterUrlPreview": "https://kinopoiskapiunofficial.tech/images/posters/kp_small/465674.jpg",
+    "productionStatus": null,
+    "ratingAwaitCount": 0,
+    "ratingGoodReview": 86,
+    "shortDescription": "Ради спасения своего вида попугай летит в солнечный Рио. Яркий мультфильм от создателей «Ледникового периода»",
+    "ratingFilmCritics": 6.3,
+    "isTicketsAvailable": false,
+    "ratingImdbVoteCount": 279694,
+    "ratingKinopoiskVoteCount": 179024,
+    "ratingRfCriticsVoteCount": 1,
+    "ratingGoodReviewVoteCount": 136,
+    "ratingFilmCriticsVoteCount": 148
+  },
+  "facts": {
+    "items": [
+      {
+        "text": "В реальности у голубых ар голова не голубая, а белая. Зато полностью голубые гиацинтовые ары.",
+        "type": "BLOOPER",
+        "spoiler": false
+      },
+      {
+        "text": "У Голубчика и Найджела недостаёт по когтю на лапах, а у Жемчужинки по 2 когтя — у реальных домашних какаду и ар 4 когтя, у диких — даже 5, в то время, как у вышеупомянутых персонажей мультфильма — по 3 когтя на лапу.",
+        "type": "BLOOPER",
+        "spoiler": false
+      },
+      {
+        "text": "В мультфильме время от времени на втором плане можно увидеть птиц — персонажей популярной игры «Angry Birds». Интересно, что игра &laquo;Angry Birds Rio&raquo; основана на сюжете этого мультфильма.",
+        "type": "FACT",
+        "spoiler": false
+      },
+      {
+        "text": "По сюжету, Найджел был героем множества телефильмов, пока его не заменил зеленый попугай породы Амазон, представленный в мультфильме сущим ангелом, хотя в природе все наоборот. Амазоны очень агрессивные и хищные по отношению к другим существам птицы, в то время как милому и нежному какаду больше подошла бы роль попугая-ангела.",
+        "type": "BLOOPER",
+        "spoiler": false
+      },
+      {
+        "text": "В русской версии мультфильма вместо песни «Fly Love», исполняемой <a href=\"/name/514/\" class=\"all\">Джейми Фоксом</a> на английском языке, звучит песня «Ararinha», в исполнении <a href=\"/name/74438/\" class=\"all\">Карлиньюса Брауна</a> на португальском языке. В официальном саундтреке мультфильма эта песня отсутствует.",
+        "type": "FACT",
+        "spoiler": false
+      },
+      {
+        "text": "В реальности у голубых ар голова не голубая, а белая. Зато полностью голубые гиацинтовые ары.",
+        "type": "BLOOPER",
+        "spoiler": false
+      },
+      {
+        "text": "У Голубчика и Найджела недостаёт по когтю на лапах, а у Жемчужинки по 2 когтя — у реальных домашних какаду и ар 4 когтя, у диких - даже 5, в то время, как у вышеупомянутых персонажей мультфильма - по 3 когтя на лапу.",
+        "type": "BLOOPER",
+        "spoiler": false
+      },
+      {
+        "text": "По сюжету, Найджел был героем множества телефильмов, пока его не заменил зеленый попугай породы Амазон, представленный в мультфильме сущим ангелом, хотя в природе все наоборот. Амазоны очень агрессивные и хищные по отношению к другим существам птицы, в то время как милому и нежному какаду больше подошла бы роль попугая-ангела.",
+        "type": "BLOOPER",
+        "spoiler": false
+      },
+      {
+        "text": "В мультфильме время от времени на втором плане можно увидеть птиц — персонажей популярной игры «Angry Birds». Интересно, что игра \"Angry Birds Rio\" основана на сюжете этого мультфильма.",
+        "type": "FACT",
+        "spoiler": false
+      },
+      {
+        "text": "В русской версии мультфильма вместо песни «Fly Love», исполняемой <a href=\"/name/514/\" class=\"all\">Джейми Фоксом</a> на английском языке, звучит песня «Ararinha», в исполнении <a href=\"/name/74438/\" class=\"all\">Карлиньюса Брауна</a> на португальском языке. В официальном саундтреке мультфильма эта песня отсутствует.",
+        "type": "FACT",
+        "spoiler": false
+      }
+    ],
+    "total": 10
+  },
+  "staff": [
+    {
+      "nameEn": "Carlos Saldanha",
+      "nameRu": "Карлус Салданья",
+      "staffId": 39390,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_39390.jpg",
+      "description": null,
+      "professionKey": "DIRECTOR",
+      "professionText": "Режиссеры"
+    },
+    {
+      "nameEn": "Jesse Eisenberg",
+      "nameRu": "Джесси Айзенберг",
+      "staffId": 43221,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_43221.jpg",
+      "description": "Blu, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Anne Hathaway",
+      "nameRu": "Энн Хэтэуэй",
+      "staffId": 38703,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_38703.jpg",
+      "description": "Jewel, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Jamie Foxx",
+      "nameRu": "Джейми Фокс",
+      "staffId": 514,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_514.jpg",
+      "description": "Nico, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Will.i.am",
+      "nameRu": "Уилл Ай Эм",
+      "staffId": 696643,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_696643.jpg",
+      "description": "Pedro, озвучка (в титрах: will.i.am)",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Rodrigo Santoro",
+      "nameRu": "Родриго Санторо",
+      "staffId": 32686,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_32686.jpg",
+      "description": "Tulio / Soccer Announcer, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Karen Disher",
+      "nameRu": "Карен Дишер",
+      "staffId": 1235771,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_1235771.jpg",
+      "description": "Mother Bird, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Carlos Ponce",
+      "nameRu": "Карлос Понсе",
+      "staffId": 33353,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_33353.jpg",
+      "description": "Marcel (Lead Smuggler), озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "George Lopez",
+      "nameRu": "Джордж Лопес",
+      "staffId": 36474,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_36474.jpg",
+      "description": "Rafael, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    },
+    {
+      "nameEn": "Jemaine Clement",
+      "nameRu": "Джемейн Клемент",
+      "staffId": 406864,
+      "posterUrl": "https://st.kp.yandex.net/images/actor_iphone/iphone360_406864.jpg",
+      "description": "Nigel, озвучка",
+      "professionKey": "ACTOR",
+      "professionText": "Актеры"
+    }
+  ],
+  "awards": {
+    "items": [
+      {
+        "win": false,
+        "name": "Оскар",
+        "year": 2012,
+        "persons": [
+          {
+            "age": 65,
+            "sex": "FEMALE",
+            "death": null,
+            "growth": null,
+            "nameEn": "Siedah Garrett",
+            "nameRu": "Сида Гаррет",
+            "webUrl": "https://www.kinopoisk.ru/name/58482/",
+            "birthday": "1960-06-24",
+            "posterUrl": "https://kinopoiskapiunofficial.tech/images/actor_posters/kp/58482.jpg",
+            "birthplace": "Лос-Анджелес, Калифорния, США",
+            "deathplace": null,
+            "profession": "Актриса, Композитор",
+            "kinopoiskId": 58482
+          },
+          {
+            "age": 63,
+            "sex": "MALE",
+            "death": null,
+            "growth": null,
+            "nameEn": "Carlinhos Brown",
+            "nameRu": "Карлиньюс Браун",
+            "webUrl": "https://www.kinopoisk.ru/name/74438/",
+            "birthday": "1962-11-23",
+            "posterUrl": "https://kinopoiskapiunofficial.tech/images/actor_posters/kp/74438.jpg",
+            "birthplace": "Сальвадор, Бразилия",
+            "deathplace": null,
+            "profession": "Актер, Композитор",
+            "kinopoiskId": 74438
+          },
+          {
+            "age": 83,
+            "sex": "MALE",
+            "death": "2024-09-05",
+            "growth": 168,
+            "nameEn": "Sergio Mendes",
+            "nameRu": "Серхио Мендес",
+            "webUrl": "https://www.kinopoisk.ru/name/662518/",
+            "birthday": "1941-02-11",
+            "posterUrl": "https://kinopoiskapiunofficial.tech/images/actor_posters/kp/662518.jpg",
+            "birthplace": "Niterói, Rio de Janeiro, Brazil",
+            "deathplace": "Los Angeles, California, USA",
+            "profession": "Актер, Композитор, Группа: играют самих себя",
+            "kinopoiskId": 662518
+          }
+        ],
+        "imageUrl": "https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/10703859/02831fec-a3ac-4180-94ec-7dc3f04f2b8d/orig",
+        "nominationName": "Лучшая песня"
+      },
+      {
+        "win": false,
+        "name": "Жорж",
+        "year": 2012,
+        "persons": [],
+        "imageUrl": "https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/4483445/1fcbf2db-b2f2-43e5-9a74-92d6e8a38951/orig",
+        "nominationName": "Лучший анимационный фильм"
+      },
+      {
+        "win": false,
+        "name": "Сатурн",
+        "year": 2012,
+        "persons": [],
+        "imageUrl": "https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/4483445/1fcbf2db-b2f2-43e5-9a74-92d6e8a38951/orig",
+        "nominationName": "Лучший анимационный фильм"
+      }
+    ],
+    "total": 3
+  },
+  "fetchedAt": "2026-12-09T11:46:48.163Z",
+  "kinopoiskId": 465674
+}

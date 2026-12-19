@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS scheduled_events (
 const CREATE_INDEX_SQL = `
 CREATE INDEX IF NOT EXISTS idx_events_status_start
   ON scheduled_events (status, start_at);
+CREATE INDEX IF NOT EXISTS idx_events_schedule_group
+  ON scheduled_events (schedule_group_id)
+  WHERE schedule_group_id IS NOT NULL;
 `;
 
 // Миграция существующих баз: CREATE TABLE IF NOT EXISTS не добавляет колонки в уже созданную таблицу.
@@ -59,7 +62,53 @@ ALTER TABLE scheduled_events
   ADD COLUMN IF NOT EXISTS kpid text,
   ADD COLUMN IF NOT EXISTS poster text,
   ADD COLUMN IF NOT EXISTS kinopoisk_type text,
-  ADD COLUMN IF NOT EXISTS kinopoisk_info jsonb;
+  ADD COLUMN IF NOT EXISTS kinopoisk_info jsonb,
+  ADD COLUMN IF NOT EXISTS rezka_url text,
+  ADD COLUMN IF NOT EXISTS kp_url text,
+  ADD COLUMN IF NOT EXISTS media_spec jsonb,
+  ADD COLUMN IF NOT EXISTS schedule_group_id text;
+
+DO $$
+DECLARE
+  constraint_row record;
+BEGIN
+  FOR constraint_row IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'scheduled_events'::regclass
+      AND contype = 'c'
+      AND conname NOT IN ('scheduled_events_kind_v2_check', 'scheduled_events_payload_v2_check')
+      AND pg_get_constraintdef(oid) LIKE '%command%'
+  LOOP
+    EXECUTE format('ALTER TABLE scheduled_events DROP CONSTRAINT IF EXISTS %I', constraint_row.conname);
+  END LOOP;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'scheduled_events'::regclass
+      AND conname = 'scheduled_events_kind_v2_check'
+  ) THEN
+    ALTER TABLE scheduled_events
+      ADD CONSTRAINT scheduled_events_kind_v2_check
+      CHECK (kind IN ('media', 'command', 'moovieapi'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'scheduled_events'::regclass
+      AND conname = 'scheduled_events_payload_v2_check'
+  ) THEN
+    ALTER TABLE scheduled_events
+      ADD CONSTRAINT scheduled_events_payload_v2_check
+      CHECK (
+        (kind = 'media'     AND media_url IS NOT NULL AND media_type IS NOT NULL AND media_id IS NOT NULL)
+        OR
+        (kind = 'command'   AND command_id IS NOT NULL AND command_query IS NOT NULL)
+        OR
+        (kind = 'moovieapi' AND rezka_url IS NOT NULL AND media_spec IS NOT NULL)
+      );
+  END IF;
+END $$;
 `;
 
 // Рабочие колонки события для RAM-кеша, Socket.IO и админского списка.
@@ -69,7 +118,7 @@ const EVENT_COLUMNS = `
   id, kind, media_url, media_type, media_id, command_id, command_query,
   title, start_at, end_at, skip_current, status, attempts, locked_at,
   executed_at, error_message, created_by, version, created_at, updated_at,
-  kpid, poster, kinopoisk_type
+  kpid, poster, kinopoisk_type, rezka_url, kp_url, media_spec, schedule_group_id
 `.trim();
 
 const CREATE_SETTINGS_SQL = `
@@ -102,8 +151,8 @@ async function createDb(config) {
   const telemetry = createDatabaseTelemetry();
   pool.databaseTelemetry = telemetry;
   await queryWithTrace(pool, CREATE_TABLE_SQL, [], 'create table', telemetry);
-  await queryWithTrace(pool, CREATE_INDEX_SQL, [], 'create index', telemetry);
   await queryWithTrace(pool, MIGRATE_EVENTS_SQL, [], 'migrate events table', telemetry);
+  await queryWithTrace(pool, CREATE_INDEX_SQL, [], 'create index', telemetry);
   await queryWithTrace(pool, CREATE_SETTINGS_SQL, [], 'create settings table', telemetry);
   log.info({}, 'Подключение установлено, схема проверена');
 
@@ -544,9 +593,10 @@ async function retryFailedEvent(pool, id, version, startAt, endAt) {
  */
 async function insertEvent(pool, event) {
   const sql = `INSERT INTO scheduled_events
-    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster, kinopoisk_type, kinopoisk_info)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb) RETURNING ${EVENT_COLUMNS};`;
+    (kind, media_url, media_type, media_id, command_id, command_query, title, start_at, end_at, skip_current, created_by, status, kpid, poster, kinopoisk_type, kinopoisk_info, rezka_url, kp_url, media_spec, schedule_group_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, $18, $19::jsonb, $20) RETURNING ${EVENT_COLUMNS};`;
   const kinopoiskInfoJson = event.kinopoiskInfo ? JSON.stringify(event.kinopoiskInfo) : null;
+  const mediaSpecJson = event.mediaSpec ? JSON.stringify(event.mediaSpec) : null;
   const values = [
     event.kind || 'media',
     event.mediaUrl ?? null,
@@ -564,6 +614,10 @@ async function insertEvent(pool, event) {
     event.poster ?? null,
     event.kinopoiskType ?? null,
     kinopoiskInfoJson,
+    event.rezkaUrl ?? null,
+    event.kpUrl ?? null,
+    mediaSpecJson,
+    event.scheduleGroupId ?? null,
   ];
   return (await queryWithTrace(pool, sql, values, 'insert event')).rows[0];
 }

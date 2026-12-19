@@ -5,8 +5,6 @@
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/media-link');
-// Ограничение повторяет maxlength формы; единица — символы JavaScript строки URL.
-const MAX_MEDIA_URL_LENGTH = 2000;
 const MEDIA_RULES = [
   { type: 'yt', match: matchYouTube },
   { type: 'vi', match: matchVimeo },
@@ -47,12 +45,12 @@ function parseMediaLink(rawUrl) {
 }
 
 /**
- * Разбирает только ограниченный по длине абсолютный HTTP(S) URL.
+ * Разбирает абсолютный HTTP(S) URL без ограничения длины.
  * @param {*} rawUrl Исходная ссылка.
- * @returns {URL | null} Разобранный URL или null для пустого, длинного, относительного либо опасного URL.
+ * @returns {URL | null} Разобранный URL или null для пустого, относительного либо опасного URL.
  */
 function parseHttpUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > MAX_MEDIA_URL_LENGTH) return null;
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0) return null;
   const normalizedUrl = rawUrl.trim();
   if (!normalizedUrl) return null;
   try {

@@ -57,6 +57,7 @@ function readEnv() {
 
     adminUser:             process.env.ADMIN_USER || '',
     adminPassword:         process.env.ADMIN_PASSWORD || '',
+    ...readWebhookAndMoovieApiOptions(),
 
     // Задержка безопасного повтора в мс; 2000 мс сохраняют прежний интервал между попытками.
     schedulerRetryDelayMs: parseInt(
@@ -80,6 +81,20 @@ function readEnv() {
     debug:                 (process.env.DEBUG || '').trim(),
     trace:                 (process.env.TRACE || '').trim(),
     nodeEnv:               process.env.NODE_ENV || 'development',
+  };
+}
+
+/**
+ * Читает необязательные настройки webhook и сервиса moovieapi.
+ * @returns {{webhookSecret: string, moovieApiUrl: string, moovieApiKey: string, moovieApiTimeoutMs: number}} Параметры интеграции.
+ */
+function readWebhookAndMoovieApiOptions() {
+  return {
+    webhookSecret: (process.env.SCHEDULER_WEBHOOK_SECRET || '').trim(),
+    moovieApiUrl: (process.env.MOOVIEAPI_URL || '').trim().replace(/\/+$/, ''),
+    moovieApiKey: (process.env.MOOVIEAPI_API_KEY || '').trim(),
+    // Таймаут запроса resolve к moovieapi в мс; 30 с покрывает медленные ответы HDRezka/Filmix.
+    moovieApiTimeoutMs: parseInt(process.env.MOOVIEAPI_TIMEOUT_MS, 10) || 30_000,
   };
 }
 

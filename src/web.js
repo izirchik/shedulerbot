@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createLogger, runWithTraceId } from './logger.js';
 import { createAdminRouter } from './admin/index.js';
+import { createWebhookRouter } from './webhook/index.js';
 
 const log = createLogger('web');
 const TEST_PAGE_DIR = fileURLToPath(new URL('../public/test', import.meta.url));
@@ -330,6 +331,13 @@ function buildApp(config, bot, scheduler, db) {
     app.get('/admin-assets/admin.css', setPrivatePageHeaders, sendAdminStylesheet);
     app.get('/admin-assets/admin.js', setPrivatePageHeaders, sendAdminScript);
     mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth);
+  }
+  if (config.webhookSecret && scheduler) {
+    app.use(
+      '/api/webhook',
+      express.json({ limit: '200kb', strict: true }),
+      createWebhookRouter({ config, scheduler }),
+    );
   }
   return app;
 }
@@ -665,7 +673,7 @@ function logHttpRequests(request, response, next) {
 function redactAuthenticationHeaders(headers) {
   const safeHeaders = {};
   for (const [name, value] of Object.entries(headers)) {
-    if (['authorization', 'proxy-authorization'].includes(name.toLowerCase())) {
+    if (['authorization', 'proxy-authorization', 'x-webhook-secret'].includes(name.toLowerCase())) {
       safeHeaders[name] = '[redacted]';
       continue;
     }

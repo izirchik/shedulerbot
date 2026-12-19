@@ -24,6 +24,7 @@ function createEvents({ db, can, config, now = () => new Date() }) {
   log.trace({ maxUpcomingPerUser: config.maxUpcomingPerUser, maxFutureDays: config.maxFutureDays }, 'Модуль событий создан');
   return {
     create: (actor, input) => createEvent(db, can, config, now, actor, input),
+    createFromWebhook: (input) => createWebhookEvent(db, config, now, input),
     update: (actor, input) => updateEvent(db, can, config, now, actor, input),
     cancel: (actor, input) => cancelEvent(db, can, actor, input),
     deletePast: (actor, input) => deletePastEvent(db, can, actor, input),
@@ -51,6 +52,32 @@ async function createEvent(db, can, config, now, actor, input) {
   const kinopoiskType = resolveKinopoiskType(event.kpid, kinopoiskInfo);
   const saved = await db.insertEvent({ ...event, createdBy: actor.username, kinopoiskType, kinopoiskInfo });
   log.info({ eventId: saved.id, createdBy: actor.username, startAt: saved.start_at }, 'Новое событие сохранено');
+  return saved;
+}
+
+/**
+ * Создаёт событие moovieapi, полученное через защищённый webhook.
+ * @param {object} db RAM/БД интерфейс планировщика.
+ * @param {object} config Настройки горизонта планирования и Кинопоиска.
+ * @param {() => Date} now Источник текущего времени.
+ * @param {object} input Данные события из webhook.
+ * @returns {Promise<object>} Сохранённая запись scheduled_events.
+ * @throws {Error} Бросает fail('username_required', ...) или fail('invalid', ...) при ошибке валидации.
+ */
+async function createWebhookEvent(db, config, now, input) {
+  if (log.isLevelEnabled('trace')) {
+    log.trace({ input: short(input), raw: input }, 'Начата проверка webhook-события');
+  }
+  const event = validateMoovieApiEvent(input, config, now());
+  const kinopoiskInfo = await fetchKinopoiskInfo(event.kpid, config.kinopoiskApiKey);
+  const kinopoiskType = resolveKinopoiskType(event.kpid, kinopoiskInfo);
+  const saved = await db.insertEvent({ ...event, kinopoiskType, kinopoiskInfo });
+  log.info({
+    eventId: saved.id,
+    createdBy: saved.created_by,
+    scheduleGroupId: saved.schedule_group_id,
+    startAt: saved.start_at,
+  }, 'Webhook-событие moovieapi сохранено');
   return saved;
 }
 
@@ -442,18 +469,188 @@ function validateTitle(title) {
  * Проверяет безопасный HTTP(S) URL и получает CyTube type/id.
  * @param {*} rawUrl URL из формы или API.
  * @returns {{type: string, id: string, url: string}} Ссылка для хранения и очередь CyTube.
- * @throws {Error} Бросает fail('invalid', ...) для относительных, опасных или длиннее 2000 символов URL.
+ * @throws {Error} Бросает fail('invalid', ...) для пустых, относительных или небезопасных URL.
  */
 function validateMediaUrl(rawUrl) {
   const media = parseMediaLink(rawUrl);
   if (!media) {
-    throw fail('invalid', 'Укажите абсолютную ссылку HTTP или HTTPS длиной не более 2000 символов', {
+    throw fail('invalid', 'Укажите абсолютную ссылку HTTP или HTTPS', {
       field: 'media_url',
       received: rawUrl,
-      rule: 'абсолютный URL со схемой http: или https:, до 2000 символов',
+      rule: 'абсолютный URL со схемой http: или https:',
     });
   }
   return { ...media, url: rawUrl.trim() };
+}
+
+/**
+ * Валидирует поля события moovieapi из webhook.
+ * @param {object} input Входные поля webhook-события.
+ * @param {object} config Настройки горизонта планирования.
+ * @param {Date} currentTime Текущее время для проверок расписания.
+ * @returns {object} Проверенные поля события для записи в БД.
+ * @throws {Error} Бросает fail('username_required', ...) или fail('invalid', ...).
+ */
+function validateMoovieApiEvent(input, config, currentTime) {
+  const createdBy = validateUsername(input?.created_by);
+  const title = validateTitle(input?.title);
+  const rezkaUrl = validateHttpUrlField(input?.rezka_url, 'rezka_url', true);
+  const kpUrl = validateHttpUrlField(input?.kp_url, 'kp_url', false);
+  const mediaSpec = validateMediaSpec(input);
+  const scheduleGroupId = validateScheduleGroupId(input?.schedule_group_id);
+  const time = validateTime(input, config, currentTime);
+
+  return {
+    kind: 'moovieapi',
+    title,
+    rezkaUrl,
+    kpUrl,
+    kpid: kpUrl,
+    mediaSpec,
+    scheduleGroupId,
+    createdBy,
+    ...time,
+    skipCurrent: Boolean(input?.skip_current),
+  };
+}
+
+/**
+ * Проверяет наличие непустого имени пользователя; анонимные события отклоняются.
+ * @param {*} rawUsername Имя автора события.
+ * @returns {string} Нормализованное имя пользователя.
+ * @throws {Error} Бросает fail('username_required', 'Имя пользователя не найдено') для пустого имени.
+ */
+function validateUsername(rawUsername) {
+  const normalized = typeof rawUsername === 'string' ? rawUsername.trim() : '';
+  if (!normalized || normalized.length > 100) {
+    throw fail('username_required', 'Имя пользователя не найдено', {
+      field: 'created_by',
+      rule: 'непустая строка до 100 символов',
+    });
+  }
+  return normalized;
+}
+
+/**
+ * Проверяет абсолютный HTTP(S) URL для полей rezka_url и kp_url.
+ * @param {*} rawUrl Исходное значение ссылки.
+ * @param {string} fieldName Имя проверяемого поля.
+ * @param {boolean} isRequired Признак обязательности поля.
+ * @returns {string | null} Проверенный URL или null для необязательного пустого поля.
+ * @throws {Error} Бросает fail('invalid', ...) при некорректной ссылке.
+ */
+function validateHttpUrlField(rawUrl, fieldName, isRequired) {
+  if (rawUrl === undefined || rawUrl === null || rawUrl === '') {
+    if (!isRequired) return null;
+    throw fail('invalid', `Нужна корректная ссылка ${fieldName}`, { field: fieldName });
+  }
+  if (!parseMediaLink(rawUrl)) {
+    throw fail('invalid', `Поле ${fieldName} должно быть абсолютным HTTP(S) URL`, {
+      field: fieldName,
+      received: short(rawUrl),
+    });
+  }
+  return rawUrl.trim();
+}
+
+/**
+ * Проверяет спецификацию озвучек и серий для отложенного POST /api/media/resolve.
+ * @param {object} input Входные поля webhook-события.
+ * @returns {{translators: Array<string | number>, items: Array<object> | null}} Нормализованная спецификация.
+ * @throws {Error} Бросает fail('invalid', ...) при некорректных озвучках или сериях.
+ */
+function validateMediaSpec(input) {
+  const rawTranslators = input?.translators ?? input?.media_spec?.translators ?? [];
+  if (!Array.isArray(rawTranslators) || rawTranslators.length > 50) {
+    throw fail('invalid', 'Некорректный список озвучек', { field: 'translators' });
+  }
+  const translators = rawTranslators.map(normalizeTranslatorKey);
+  const rawItems = input?.items ?? input?.media_spec?.items ?? null;
+  const items = rawItems === null ? null : validateSeriesItems(rawItems);
+  return { translators, items };
+}
+
+/**
+ * Проверяет один ключ или маску озвучки.
+ * @param {*} entry Элемент массива translators.
+ * @returns {string | number} Проверенный идентификатор озвучки.
+ * @throws {Error} Бросает fail('invalid', ...) для пустого или неподдерживаемого значения.
+ */
+function normalizeTranslatorKey(entry) {
+  if (typeof entry === 'number' && Number.isInteger(entry)) return entry;
+  if (typeof entry === 'string' && entry.trim().length > 0 && entry.trim().length <= 100) {
+    return entry.trim();
+  }
+  throw fail('invalid', 'Некорректный ключ озвучки', { field: 'translators' });
+}
+
+/**
+ * Проверяет массив элементов сериала для resolve.
+ * @param {*} rawItems Массив сезонов и серий.
+ * @returns {Array<object>} Проверенный список элементов сериала.
+ * @throws {Error} Бросает fail('invalid', ...) при неверной структуре.
+ */
+function validateSeriesItems(rawItems) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 500) {
+    throw fail('invalid', 'Некорректный список серий сериала', { field: 'items' });
+  }
+  return rawItems.map(normalizeSeriesItem);
+}
+
+/**
+ * Проверяет один элемент сериала (сезон, серия или список серий).
+ * @param {*} item Объект сезона/серии.
+ * @returns {object} Нормализованный объект элемента.
+ * @throws {Error} Бросает fail('invalid', ...) при некорректных номерах сезона или серии.
+ */
+function normalizeSeriesItem(item) {
+  const season = Number(item?.season);
+  if (!Number.isInteger(season) || season <= 0) {
+    throw fail('invalid', 'Некорректный номер сезона в items', { field: 'items.season' });
+  }
+  const normalized = { season };
+  if (item?.episode !== undefined) {
+    const episode = Number(item.episode);
+    if (!Number.isInteger(episode) || episode <= 0) {
+      throw fail('invalid', 'Некорректный номер серии в items', { field: 'items.episode' });
+    }
+    normalized.episode = episode;
+  }
+  if (Array.isArray(item?.episodes) && item.episodes.length > 0) {
+    normalized.episodes = item.episodes.map(normalizeEpisodeNumber);
+  }
+  if (Array.isArray(item?.translators) && item.translators.length > 0) {
+    normalized.translators = item.translators.map(normalizeTranslatorKey);
+  }
+  return normalized;
+}
+
+/**
+ * Проверяет один номер серии в массиве episodes.
+ * @param {*} rawEpisode Номер серии.
+ * @returns {number} Положительное целое число.
+ * @throws {Error} Бросает fail('invalid', ...) при некорректном номере.
+ */
+function normalizeEpisodeNumber(rawEpisode) {
+  const episode = Number(rawEpisode);
+  if (!Number.isInteger(episode) || episode <= 0) {
+    throw fail('invalid', 'Некорректный номер серии в items.episodes', { field: 'items.episodes' });
+  }
+  return episode;
+}
+
+/**
+ * Проверяет необязательный общий идентификатор группы запланированных событий.
+ * @param {*} rawGroupId Идентификатор группы.
+ * @returns {string | null} Проверенная строка или null.
+ * @throws {Error} Бросает fail('invalid', ...) при слишком длинном значении.
+ */
+function validateScheduleGroupId(rawGroupId) {
+  if (rawGroupId === undefined || rawGroupId === null || rawGroupId === '') return null;
+  if (typeof rawGroupId !== 'string' || rawGroupId.trim().length > 100) {
+    throw fail('invalid', 'Некорректный schedule_group_id', { field: 'schedule_group_id' });
+  }
+  return rawGroupId.trim();
 }
 
 function validateTime(input, config, currentTime) {
