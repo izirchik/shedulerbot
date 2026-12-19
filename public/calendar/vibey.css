@@ -505,14 +505,11 @@
   z-index: 0;
   background-image: var(--event-poster-url);
   background-position: center;
-  background-size: cover;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
   filter: brightness(0.42);
   transform: scale(1.1);
   pointer-events: none;
-  background-size: 100% 100%;
-  background-position: center;
-  background-repeat: no-repeat;
-
 }
 
 .vibey-demo.fc .fc-event.fc-event--has-poster::after {

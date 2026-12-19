@@ -209,9 +209,10 @@ function createStart(state, engine) {
  */
 function createWebhookBatchHandler(events, engine, notifyChange) {
   return async function createBatchFromWebhook(items) {
+    const kinopoiskCache = new Map();
     const saved = [];
     for (const item of items) {
-      const event = await events.createFromWebhook(item);
+      const event = await events.createFromWebhook(item, kinopoiskCache);
       saved.push(event);
     }
     engine.reschedule();

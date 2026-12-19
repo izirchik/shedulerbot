@@ -24,7 +24,7 @@ function createEvents({ db, can, config, now = () => new Date() }) {
   log.trace({ maxUpcomingPerUser: config.maxUpcomingPerUser, maxFutureDays: config.maxFutureDays }, 'Модуль событий создан');
   return {
     create: (actor, input) => createEvent(db, can, config, now, actor, input),
-    createFromWebhook: (input) => createWebhookEvent(db, config, now, input),
+    createFromWebhook: (input, kinopoiskCache) => createWebhookEvent(db, config, now, input, kinopoiskCache),
     update: (actor, input) => updateEvent(db, can, config, now, actor, input),
     cancel: (actor, input) => cancelEvent(db, can, actor, input),
     deletePast: (actor, input) => deletePastEvent(db, can, actor, input),
@@ -61,17 +61,19 @@ async function createEvent(db, can, config, now, actor, input) {
  * @param {object} config Настройки горизонта планирования и Кинопоиска.
  * @param {() => Date} now Источник текущего времени.
  * @param {object} input Данные события из webhook.
+ * @param {Map<string, object | null> | null} [kinopoiskCache=null] Локальный кеш метаданных Кинопоиска на время одной пачки webhook.
  * @returns {Promise<object>} Сохранённая запись scheduled_events.
  * @throws {Error} Бросает fail('username_required', ...) или fail('invalid', ...) при ошибке валидации.
  */
-async function createWebhookEvent(db, config, now, input) {
+async function createWebhookEvent(db, config, now, input, kinopoiskCache = null) {
   if (log.isLevelEnabled('trace')) {
     log.trace({ input: short(input), raw: input }, 'Начата проверка webhook-события');
   }
   const event = validateMoovieApiEvent(input, config, now());
-  const kinopoiskInfo = await fetchKinopoiskInfo(event.kpid, config.kinopoiskApiKey);
+  const kinopoiskInfo = await loadKinopoiskInfoCached(event.kpid, config.kinopoiskApiKey, kinopoiskCache);
   const kinopoiskType = resolveKinopoiskType(event.kpid, kinopoiskInfo);
-  const saved = await db.insertEvent({ ...event, kinopoiskType, kinopoiskInfo });
+  const poster = resolveMoovieApiPoster(event.kpid, kinopoiskInfo);
+  const saved = await db.insertEvent({ ...event, poster, kinopoiskType, kinopoiskInfo });
   log.info({
     eventId: saved.id,
     createdBy: saved.created_by,
@@ -79,6 +81,51 @@ async function createWebhookEvent(db, config, now, input) {
     startAt: saved.start_at,
   }, 'Webhook-событие moovieapi сохранено');
   return saved;
+}
+
+/**
+ * Загружает метаданные Кинопоиска с переиспользованием результата в рамках одной webhook-пачки.
+ * Почему так: при планировании сезона сериала все события имеют один kp_url; без кеша
+ * пачка из 10–20 событий упирается в лимит запросов kinopoiskapiunofficial.tech.
+ * @param {string | null} kpid Ссылка на Кинопоиск.
+ * @param {string} apiKey Ключ Kinopoisk API Unofficial.
+ * @param {Map<string, object | null> | null} cache Локальный кеш пачки либо null.
+ * @returns {Promise<object | null>} Загруженные метаданные Кинопоиска либо null.
+ */
+async function loadKinopoiskInfoCached(kpid, apiKey, cache) {
+  if (!kpid) return null;
+  if (cache && cache.has(kpid)) return cache.get(kpid);
+  const info = await fetchKinopoiskInfo(kpid, apiKey);
+  if (cache) cache.set(kpid, info);
+  return info;
+}
+
+/**
+ * Выбирает фоновое изображение чипса для события moovieapi: сначала coverUrl из Kinopoisk API,
+ * при его отсутствии — постер из Kinopoisk API или стандартный URL постера по ID Кинопоиска.
+ * @param {string | null} kpid Ссылка на страницу фильма или сериала Кинопоиска.
+ * @param {object | null} kinopoiskInfo Загруженные метаданные Kinopoisk API.
+ * @returns {string | null} Безопасный HTTP(S) URL обложки/постера либо null.
+ */
+function resolveMoovieApiPoster(kpid, kinopoiskInfo) {
+  const film = kinopoiskInfo?.film;
+  const coverUrl = pickSafeHttpUrl(film?.coverUrl);
+  if (coverUrl) return coverUrl;
+  const apiPosterUrl = pickSafeHttpUrl(film?.posterUrlPreview) || pickSafeHttpUrl(film?.posterUrl);
+  if (apiPosterUrl) return apiPosterUrl;
+  return resolveEventPoster({ kpid, mediaType: null, mediaId: null });
+}
+
+/**
+ * Возвращает нормализованный абсолютный HTTP(S) URL или null для пустых/небезопасных строк.
+ * @param {*} rawUrl Кандидат на URL изображения.
+ * @returns {string | null} Проверенный URL либо null.
+ */
+function pickSafeHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || !parseMediaLink(trimmed)) return null;
+  return trimmed;
 }
 
 async function updateEvent(db, can, config, now, actor, input) {
@@ -376,7 +423,38 @@ function validateScheduledEvent(input, config, currentTime) {
   const kind = input?.kind || 'media';
   if (kind === 'media') return validateMediaEvent(input, config, currentTime);
   if (kind === 'command') return validateCommandEvent(input, config, currentTime);
+  if (kind === 'moovieapi') return validateMoovieApiUpdate(input, config, currentTime);
   throw fail('invalid', 'Неподдерживаемый тип события', { field: 'kind', received: kind });
+}
+
+/**
+ * Валидирует редактирование запланированного события moovieapi из полного календаря.
+ * Сохраняет существующий poster и kpid, позволяя менять название, ссылку на резку, время и skip_current.
+ * @param {object} input Объединённые поля существующего события и правки пользователя.
+ * @param {object} config Настройки горизонта планирования.
+ * @param {Date} currentTime Текущее время для проверок расписания.
+ * @returns {object} Проверенные поля для updateEvent.
+ * @throws {Error} Бросает fail('invalid', ...) при некорректных полях.
+ */
+function validateMoovieApiUpdate(input, config, currentTime) {
+  const title = validateTitle(input?.title);
+  const rezkaUrl = validateHttpUrlField(input?.rezka_url, 'rezka_url', true);
+  const time = validateTime(input, config, currentTime);
+  const kpid = normalizeKpid(input?.kpid || input?.kp_url);
+  return {
+    kind: 'moovieapi',
+    title,
+    mediaUrl: null,
+    mediaType: null,
+    mediaId: null,
+    commandId: null,
+    commandQuery: null,
+    rezkaUrl,
+    ...time,
+    skipCurrent: input?.skip_current === true,
+    kpid,
+    poster: pickSafeHttpUrl(input?.poster) || resolveEventPoster({ kpid, mediaType: null, mediaId: null }),
+  };
 }
 
 /**
@@ -510,7 +588,7 @@ function validateMoovieApiEvent(input, config, currentTime) {
     scheduleGroupId,
     createdBy,
     ...time,
-    skipCurrent: Boolean(input?.skip_current),
+    skipCurrent: input?.skip_current === true,
   };
 }
 

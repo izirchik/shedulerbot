@@ -1257,14 +1257,14 @@ async function openEventForm(event, selectedStart = null, selectedEnd = null, re
   document.querySelector('#event-error-action').setAttribute('aria-expanded', 'false');
   renderEventFormTitle(event, isEditing);
   document.querySelector('#event-title').value = event?.title || '';
-  document.querySelector('#event-media-url').value = event?.media_url || '';
+  document.querySelector('#event-media-url').value = resolveEventLinkValue(event);
   document.querySelector('#event-command-query').value = event?.command_query || '';
-  document.querySelector('#event-skip-current').checked = Boolean(event?.skip_current);
+  document.querySelector('#event-skip-current').checked = event?.skip_current === true;
   const start = event ? new Date(event.start_at) : selectedStart || getSuggestedStart();
   const end = event ? new Date(event.end_at) : selectedEnd || new Date(start.getTime() + DEFAULT_EVENT_DURATION_MS);
   document.querySelector('#event-start').value = toLocalInputValue(start);
   document.querySelector('#event-end').value = toLocalInputValue(end);
-  document.querySelector('#event-kind').value = isEditing ? (event.kind || 'media') : 'command';
+  syncEventKindSelect(event, isEditing);
   renderEventKpid(event);
   applyEventFormAccessState(event, readOnly);
   updateSkipWarning();
@@ -2256,19 +2256,50 @@ function readEventForm() {
       showEventError('Введите текст команды для бота.');
       return null;
     }
-    return {
-      kind: 'command',
-      title: document.querySelector('#event-title').value,
-      command_query: commandQuery,
-      start_at: startAt.toISOString(),
-      end_at: endAt.toISOString(),
-      skip_current: document.querySelector('#event-skip-current').checked,
-    };
+    return buildFormEventPayload('command', { command_query: commandQuery }, startAt, endAt);
   }
+  const linkField = kind === 'moovieapi' ? 'rezka_url' : 'media_url';
+  return buildFormEventPayload(kind, { [linkField]: document.querySelector('#event-media-url').value }, startAt, endAt);
+}
+
+/**
+ * Возвращает ссылку события для поля «Ссылка»: rezka_url для moovieapi или media_url для медиа.
+ * @param {object | null | undefined} event Событие календаря.
+ * @returns {string} URL для поля #event-media-url.
+ */
+function resolveEventLinkValue(event) {
+  if (event?.kind === 'moovieapi') return event.rezka_url || '';
+  return event?.media_url || '';
+}
+
+/**
+ * Синхронизирует селект типа события, показывая опцию «Ссылка на резку» только для событий moovieapi.
+ * @param {object | null} event Выбранное событие или null при создании.
+ * @param {boolean} isEditing Признак открытия существующего события.
+ * @returns {void} Выставляет видимость опции moovieapi и текущее значение селекта.
+ */
+function syncEventKindSelect(event, isEditing) {
+  const kindSelect = document.querySelector('#event-kind');
+  const moovieApiOption = kindSelect.querySelector('option[value="moovieapi"]');
+  if (moovieApiOption) {
+    moovieApiOption.hidden = event?.kind !== 'moovieapi';
+  }
+  kindSelect.value = isEditing ? (event.kind || 'media') : 'command';
+}
+
+/**
+ * Собирает общие поля payload из формы события календаря.
+ * @param {string} kind Тип события ('command', 'media' или 'moovieapi').
+ * @param {object} extraFields Поля конкретного типа события.
+ * @param {Date} startAt Время начала события.
+ * @param {Date} endAt Время окончания события.
+ * @returns {object} Готовый объект для createEvent или updateEvent.
+ */
+function buildFormEventPayload(kind, extraFields, startAt, endAt) {
   return {
-    kind: 'media',
+    kind,
     title: document.querySelector('#event-title').value,
-    media_url: document.querySelector('#event-media-url').value,
+    ...extraFields,
     start_at: startAt.toISOString(),
     end_at: endAt.toISOString(),
     skip_current: document.querySelector('#event-skip-current').checked,
@@ -2440,10 +2471,11 @@ async function saveChangedTime(event, revert) {
       kind: existing.kind,
       title: existing.title,
       media_url: existing.media_url,
+      rezka_url: existing.rezka_url,
       command_query: existing.command_query,
       start_at: event.start.toISOString(),
       end_at: event.end?.toISOString() || new Date(event.start.getTime() + DEFAULT_EVENT_DURATION_MS).toISOString(),
-      skip_current: existing.skip_current,
+      skip_current: existing.skip_current === true,
     });
     applyCalendarChange({ type: 'upsert', event: changed });
   } catch (error) {

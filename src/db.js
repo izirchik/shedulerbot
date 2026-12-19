@@ -635,7 +635,7 @@ async function updateEvent(pool, event) {
     SET kind = $3, media_url = $4, media_type = $5, media_id = $6,
       command_id = $7, command_query = $8,
       title = $9, start_at = $10, end_at = $11, skip_current = $12,
-      poster = $13,
+      poster = $13, rezka_url = COALESCE($14, rezka_url),
       version = version + 1, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'scheduled' RETURNING ${EVENT_COLUMNS};`;
   const values = [
@@ -652,6 +652,7 @@ async function updateEvent(pool, event) {
     event.endAt,
     event.skipCurrent,
     event.poster ?? null,
+    event.rezkaUrl ?? null,
   ];
   return (await queryWithTrace(pool, sql, values, 'update event')).rows[0] || null;
 }
