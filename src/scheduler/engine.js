@@ -392,6 +392,7 @@ async function runCommand(store, bot, config, onChange, event) {
   if (!config.mediabotName) {
     throw new Error('Целевой медиабот не задан в конфигурации (mediabot_name)');
   }
+
   const waitTimeMs = config.botResponseWaitTimeSec * 1000;
   const author = String(event.created_by || '').trim();
   const commandText = author ? `${event.command_query};byuser=${author}` : event.command_query;
