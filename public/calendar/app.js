@@ -279,7 +279,7 @@ function createCalendar() {
     headerToolbar: state.isCompactMode ? false : FULL_HEADER_TOOLBAR,
     customButtons: {
       createEvent: {
-        text: 'Добавить событие',
+        text: 'Добавить',
         click: () => openEventForm(null),
       },
     },
@@ -411,7 +411,7 @@ function mountCompactExpandButton() {
 }
 
 /**
- * Размещает фильтры и кнопку «Свернуть» в правом блоке тулбара FullCalendar и помечает кнопку месяца как calendar-mode.
+ * Размещает фильтры и кнопки в правом блоке тулбара FullCalendar и помечает кнопку месяца как calendar-mode.
  * @returns {void} Переносит элементы в .fc-header-toolbar в полном режиме либо возвращает их в скрытый док в компактном.
  */
 function mountFullToolbarControls() {
@@ -436,7 +436,7 @@ function mountFullToolbarControls() {
   if (createEventButton) {
     rightChunk.insertBefore(youtubeFilterLabel, createEventButton);
     rightChunk.insertBefore(mineFilterLabel, createEventButton);
-    rightChunk.insertBefore(collapseCalendarButton, createEventButton);
+    createEventButton.after(collapseCalendarButton);
     return;
   }
   rightChunk.append(youtubeFilterLabel, mineFilterLabel, collapseCalendarButton);
