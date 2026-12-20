@@ -79,6 +79,7 @@ const LOGGED_CYTUBE_OUTGOING_EVENTS = [
  * @property {(from: string, text: string) => void} onPm Получен авторизационный PM.
  * @property {() => void} onStateChange Изменилось состояние подключения или реестра.
  * @property {(media: MediaChange) => void} onMedia В комнате началось новое медиа (changeMedia).
+ * @property {(eventName: string) => void} [onPlaylist] Обновилась локальная копия плейлиста комнаты.
  */
 
 /**
@@ -673,19 +674,39 @@ function attachRegistryHandlers(session, socket) {
  */
 function attachPlaylistHandlers(session, socket) {
   const { playlist } = session.registry;
-  onCyTubeEvent(session, socket, 'playlist', (items) => playlist.applyPlaylist(items));
-  onCyTubeEvent(session, socket, 'queue', (data) => playlist.applyQueue(data));
-  onCyTubeEvent(session, socket, 'delete', (data) => playlist.applyDelete(data));
-  onCyTubeEvent(session, socket, 'moveVideo', (data) => playlist.applyMoveVideo(data));
+  const notifyPlaylist = (eventName) => session.callbacks.onPlaylist?.(eventName);
+  onCyTubeEvent(session, socket, 'playlist', (items) => {
+    playlist.applyPlaylist(items);
+    notifyPlaylist('playlist');
+  });
+  onCyTubeEvent(session, socket, 'queue', (data) => {
+    playlist.applyQueue(data);
+    notifyPlaylist('queue');
+  });
+  onCyTubeEvent(session, socket, 'delete', (data) => {
+    playlist.applyDelete(data);
+    notifyPlaylist('delete');
+  });
+  onCyTubeEvent(session, socket, 'moveVideo', (data) => {
+    playlist.applyMoveVideo(data);
+    notifyPlaylist('moveVideo');
+  });
   onCyTubeEvent(session, socket, 'setTemp', (data) => playlist.applySetTemp(data));
-  onCyTubeEvent(session, socket, 'setCurrent', (uid) => playlist.applySetCurrent(uid));
+  onCyTubeEvent(session, socket, 'setCurrent', (uid) => {
+    playlist.applySetCurrent(uid);
+    notifyPlaylist('setCurrent');
+  });
   // На форке CyTube (tv.2ch.su) переключение элемента транслируется входящим jumpTo перед changeMedia.
-  onCyTubeEvent(session, socket, 'jumpTo', (uid) => playlist.applySetCurrent(uid));
+  onCyTubeEvent(session, socket, 'jumpTo', (uid) => {
+    playlist.applySetCurrent(uid);
+    notifyPlaylist('jumpTo');
+  });
   onCyTubeEvent(session, socket, 'changeMedia', (data) => handleChangeMedia(session, data));
 }
 
 /**
- * Собирает описание нового медиа и передаёт его в коллбэк onMedia.
+ * Собирает описание нового медиа, при отсутствии currentUid синхронизирует его по найденному элементу
+ * и передаёт описание в коллбэки onMedia и onPlaylist.
  * @param {ClientSession} session Сессия клиента CyTube.
  * @param {object} data Payload события changeMedia.
  * @returns {void} Ничего не возвращает.
@@ -696,8 +717,12 @@ function handleChangeMedia(session, data) {
     return;
   }
   const media = buildMediaChange(data, session.registry.directory);
+  if (session.registry.directory.getCurrentItem() === null && media.uid !== null) {
+    session.registry.playlist.applySetCurrent(media.uid);
+  }
   log.info({ type: media.type, id: media.id, uid: media.uid, seconds: media.seconds }, 'В комнате сменилось медиа');
   session.callbacks.onMedia(media);
+  session.callbacks.onPlaylist?.('changeMedia');
 }
 
 /**

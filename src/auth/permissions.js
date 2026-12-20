@@ -6,6 +6,8 @@ import { createLogger } from '../logger.js';
 const log = createLogger('auth/permissions');
 // Порог по умолчанию совпадает с модераторским рангом CyTube (1.5).
 const DEFAULT_MIN_CREATE_RANK = 1.5;
+// Ранг модератора канала в CyTube (Rank.Moderator в calzoneman/sync) для кнопок управления плейлистом.
+const MODERATOR_RANK = 2;
 
 /**
  * Создаёт фасад проверки прав для действий календаря.
@@ -51,7 +53,21 @@ function checkPermission(directory, minCreateRank, actor, action, event) {
   if (action === 'create') return checkCreatePermission(directory, minCreateRank, actor, event);
   if (action === 'edit' || action === 'cancel') return checkChangePermission(directory, minCreateRank, actor, action, event);
   if (action === 'deletePast') return checkBothRanks(directory, actor, 'playlistdelete');
+  if (action === 'togglePlaceholderSkip') return checkModeratorRank(actor);
   return deny('forbidden', 'Неизвестное действие');
+}
+
+/**
+ * Проверяет наличие у пользователя ранга модератора канала CyTube (>= 2) для управления автоскипом заглушки.
+ * @param {object} actor Подтверждённый пользователь комнаты.
+ * @returns {{ok: boolean, code?: string, message?: string}} Вердикт по рангу модератора.
+ */
+function checkModeratorRank(actor) {
+  if (typeof actor?.rank !== 'number' || actor.rank < MODERATOR_RANK) {
+    log.trace({ requiredRank: MODERATOR_RANK, actorRank: actor?.rank }, 'Пользователю недостаточно ранга модератора');
+    return deny('forbidden', 'Переключение автоскипа видео-заглушки доступно только модераторам');
+  }
+  return allow();
 }
 
 /**

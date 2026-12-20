@@ -107,6 +107,26 @@
         <p id="poster-settings-error" class="error" role="alert" hidden></p>
       </div>
       <div class="settings-block">
+        <h3>Видео-заглушка канала</h3>
+        <p class="settings-hint">Автоматически пропускает прикреплённое видео-заглушку, когда в плейлисте после него появляются фильмы.</p>
+        <label class="settings-toggle">
+          <input id="placeholder-skip-toggle" type="checkbox" checked>
+          <span>Скип видео-заглушки</span>
+        </label>
+        <label for="placeholder-url-input">Ссылка видео-заглушки</label>
+        <input
+          id="placeholder-url-input"
+          type="url"
+          placeholder="https://youtube.com/watch?v=xORCbIptqcc"
+          autocomplete="off"
+        >
+        <div class="settings-actions">
+          <button id="save-placeholder-settings" type="button">Сохранить</button>
+          <span id="placeholder-settings-status" class="settings-status" role="status"></span>
+        </div>
+        <p id="placeholder-settings-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="settings-block">
         <h3>Исключения</h3>
         <p class="settings-hint">Список URL-исключений для записи событий воспроизведения (через запятую).</p>
         <label for="watched-exclusions-input">URL-исключения</label>

@@ -109,7 +109,7 @@ async function handleConnection(io, socket, auth, scheduler, bot, config) {
   });
   onAppEvent(socket, 'error', (error) => log.error({ socketId: socket.id, err: error }, 'Ошибка сокета браузера'));
   socket.onAny((eventName, ...args) => {
-    if (['disconnect', 'error', 'edit:request', 'event:create', 'event:update', 'event:cancel', 'event:deletePast'].includes(eventName)) return;
+    if (['disconnect', 'error', 'edit:request', 'event:create', 'event:update', 'event:cancel', 'event:deletePast', 'settings:placeholderSkip'].includes(eventName)) return;
     runWithTraceId(`app-socket:${eventName}`, () => {
       if (log.isLevelEnabled('trace')) {
         log.trace({ socketId: socket.id, direction: 'in', eventName, payload: short(args), raw: args }, 'Получено дополнительное событие приложения');
@@ -126,9 +126,13 @@ async function sendInitialState(socket, scheduler, bot, config) {
     const clientConfig = {
       commands: [],
       minCreateRank: config?.minCreateRank,
+      cytubeOrigin: config?.cytubeOrigin ? new URL(config.cytubeOrigin).origin : undefined,
       posterSettings: scheduler.getPosterSettings
         ? scheduler.getPosterSettings()
         : { showChipPosters: true, showDialogPosters: true },
+      placeholderSettings: scheduler.getPlaceholderSettings
+        ? { skipPlaceholder: scheduler.getPlaceholderSettings().skipPlaceholder }
+        : { skipPlaceholder: true },
     };
 
     if (log.isLevelEnabled('trace')) {
@@ -191,6 +195,37 @@ function attachEventHandlers(socket, auth, scheduler, bot) {
     log.trace({ socketId: socket.id, action: 'deletePast', eventId: input?.id }, 'Получен запрос удаления события вне scheduled');
     return runWrite(socket, auth, scheduler, bot, limit, 'deletePast', input, acknowledge);
   });
+  onAppEvent(socket, 'settings:placeholderSkip', (input, acknowledge = () => {}) => {
+    log.trace({ socketId: socket.id, raw: input }, 'Получен запрос переключения автоскипа видео-заглушки');
+    return runPlaceholderSkipWrite(socket, auth, scheduler, bot, limit, input, acknowledge);
+  });
+}
+
+/**
+ * Переключает автоскип видео-заглушки после серверной проверки PM-авторизации и ранга модератора.
+ * @param {import('socket.io').Socket} socket Клиентский сокет.
+ * @param {object} auth Фасад подтверждённых личностей.
+ * @param {object} scheduler Фасад планировщика и настроек.
+ * @param {object} bot Фасад состояния бота.
+ * @param {Function} limit Ограничитель частоты операций записи.
+ * @param {{skipPlaceholder?: boolean}} input Запрошенное состояние переключателя.
+ * @param {Function} acknowledge Callback Socket.IO ack.
+ * @returns {Promise<void>} Завершается после отправки ack-результата.
+ */
+async function runPlaceholderSkipWrite(socket, auth, scheduler, bot, limit, input, acknowledge) {
+  try {
+    checkWriteLimit(limit);
+    checkBotReady(bot);
+    const actor = getActor(auth, socket.id);
+    const saved = await scheduler.setPlaceholderSkip(actor, input);
+    sendAcknowledgement(socket, 'settings:placeholderSkip', acknowledge, {
+      ok: true,
+      placeholderSettings: { skipPlaceholder: saved.skipPlaceholder },
+    });
+  } catch (error) {
+    log.warn({ socketId: socket.id, err: error }, 'Переключение автоскипа видео-заглушки отклонено');
+    sendAcknowledgement(socket, 'settings:placeholderSkip', acknowledge, toErrorResult(error));
+  }
 }
 
 /**
@@ -296,14 +331,17 @@ function broadcastBotState(io, online) {
 }
 
 /**
- * Рассылает обновлённые настройки отображения постеров всем подключённым календарям.
+ * Рассылает обновлённые настройки (постеры или состояние автоскипа видео-заглушки) подключённым клиентам.
+ * Для обратной совместимости оборачивает плоский объект флагов постеров в поле posterSettings.
  * @param {Server} io Socket.IO-сервер.
- * @param {{showChipPosters: boolean, showDialogPosters: boolean}} posterSettings Новые флаги постеров.
+ * @param {object} settingsUpdate Пакет изменённых настроек.
  * @returns {boolean} Результат отправки события Socket.IO.
  */
-function broadcastSettings(io, posterSettings) {
-  log.info({ posterSettings }, 'Рассылка настроек постер-фона календаря');
-  const payload = { posterSettings };
+function broadcastSettings(io, settingsUpdate) {
+  const payload = settingsUpdate?.posterSettings || settingsUpdate?.placeholderSettings
+    ? settingsUpdate
+    : { posterSettings: settingsUpdate };
+  log.info(payload, 'Рассылка обновлённых настроек клиентам');
   log.trace({ event: 'settings:changed', raw: payload }, 'Socket.IO → settings:changed');
   return io.emit('settings:changed', payload);
 }

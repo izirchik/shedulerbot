@@ -59,7 +59,11 @@ const state = {
   calendar: null,
   actor: null,
   minCreateRank: DEFAULT_MIN_CREATE_RANK,
+  cytubeOrigin: null,
   posterSettings: { showChipPosters: true, showDialogPosters: true },
+  placeholderSettings: { skipPlaceholder: true },
+  isPlaceholderStateLoaded: false,
+  isTogglingPlaceholderSkip: false,
   events: new Map(),
   kinopoiskInfoCache: new Map(),
   botOnline: false,
@@ -209,6 +213,8 @@ function registerCalendarControls() {
   mineOnlyCheckbox.addEventListener('change', applyCalendarFilters);
   if (isAdminCalendar) {
     window.addEventListener('message', handleAdminPosterSettingsMessage);
+  } else if (isEmbeddedCalendar) {
+    window.addEventListener('message', handleRoomBridgeMessage);
   }
   eventForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -922,12 +928,17 @@ function updateVibeyDateBadge(dateInfo) {
 function connectCalendarSocket() {
   state.socket = window.io();
   state.socket.on('connect', () => setCalendarStatus(''));
+  state.socket.on('disconnect', () => {
+    state.actor = null;
+    resolvePendingAuthorization(new Error('Соединение с сервером календаря прервано'));
+    updateCalendarEditingState();
+  });
   state.socket.on('connect_error', (error) => setCalendarStatus(`Ошибка подключения: ${error.message}`));
   state.socket.on('events:list', (events) => replaceCalendarEvents(events));
   state.socket.on('events:changed', (change) => applyCalendarChange(change));
   state.socket.on('bot:state', (botState) => updateBotStatus(botState?.online));
   state.socket.on('config', (config) => applyServerConfig(config));
-  state.socket.on('settings:changed', (payload) => applyPosterSettings(payload?.posterSettings));
+  state.socket.on('settings:changed', (payload) => applySettingsUpdate(payload));
   state.socket.on('edit:challenge', (challenge) => forwardChallengeToRoom(challenge?.code));
   state.socket.on('edit:granted', (grant) => {
     state.actor = grant?.actor || null;
@@ -2361,13 +2372,25 @@ function jsonRequest(method, body) {
  * @throws {Error} Если сервер отклонил запрос либо challenge не был подтверждён.
  */
 async function writeWithAuthorization(eventName, payload) {
+  const result = await emitAuthorizedAction(eventName, payload);
+  return result.event;
+}
+
+/**
+ * Отправляет защищённое действие Socket.IO, при необходимости один раз запрашивая PM-авторизацию.
+ * @param {string} eventName Имя события connector.
+ * @param {object} payload Данные операции.
+ * @returns {Promise<object>} Полный успешный ответ ack от сервера.
+ * @throws {Error} Если сервер отклонил операцию либо PM-challenge не подтверждён.
+ */
+async function emitAuthorizedAction(eventName, payload) {
   let result = await emitWrite(eventName, payload);
   if (!result.ok && result.code === 'not_authorized') {
     await requestAuthorization();
     result = await emitWrite(eventName, payload);
   }
   if (!result.ok) throw new Error(result.message || 'Операцию выполнить не удалось');
-  return result.event;
+  return result;
 }
 
 /**
@@ -2457,10 +2480,8 @@ function forwardChallengeToRoom(challenge) {
     setCalendarStatus('Чтобы редактировать, откройте календарь кнопкой в комнате CyTube.');
     return;
   }
-  let parentOrigin;
-  try {
-    parentOrigin = new URL(document.referrer).origin;
-  } catch {
+  const parentOrigin = resolveEmbeddedParentOrigin();
+  if (!parentOrigin) {
     setCalendarStatus('Не удалось определить комнату CyTube для подтверждения.');
     return;
   }
@@ -2619,11 +2640,138 @@ function applyServerConfig(config) {
   if (typeof config?.minCreateRank === 'number' && Number.isFinite(config.minCreateRank)) {
     state.minCreateRank = config.minCreateRank;
   }
+  if (typeof config?.cytubeOrigin === 'string' && config.cytubeOrigin) {
+    state.cytubeOrigin = config.cytubeOrigin;
+  }
   if (config?.posterSettings) {
     applyPosterSettings(config.posterSettings);
   }
+  if (config?.placeholderSettings) {
+    applyPlaceholderSettings(config.placeholderSettings);
+  }
   populateCommandOptions(config?.commands || []);
   updateCalendarEditingState();
+}
+
+/**
+ * Применяет пакет обновлённых настроек из события settings:changed.
+ * @param {{posterSettings?: object, placeholderSettings?: {skipPlaceholder?: boolean}} | null | undefined} payload Пакет настроек.
+ * @returns {void} Обновляет настройки постеров и состояние кнопки автоскипа видео-заглушки.
+ */
+function applySettingsUpdate(payload) {
+  if (payload?.posterSettings) {
+    applyPosterSettings(payload.posterSettings);
+  }
+  if (payload?.placeholderSettings) {
+    applyPlaceholderSettings(payload.placeholderSettings);
+  }
+}
+
+/**
+ * Обновляет локальное состояние автоскипа видео-заглушки и синхронизирует кнопку ⏭ в комнате CyTube.
+ * @param {{skipPlaceholder?: boolean} | null | undefined} nextSettings Настройки видео-заглушки с сервера.
+ * @returns {void} Сохраняет флаг и отправляет его родительскому окну комнаты.
+ */
+function applyPlaceholderSettings(nextSettings) {
+  if (typeof nextSettings?.skipPlaceholder !== 'boolean') return;
+  state.placeholderSettings = { skipPlaceholder: nextSettings.skipPlaceholder };
+  state.isPlaceholderStateLoaded = true;
+  notifyParentPlaceholderSkipState();
+}
+
+/**
+ * Определяет origin родительской страницы комнаты CyTube по document.referrer или серверному cytubeOrigin.
+ * @returns {string | null} Origin родительского окна либо null, если календарь не встроен.
+ */
+function resolveEmbeddedParentOrigin() {
+  if (!isEmbeddedCalendar || window.parent === window) return null;
+  if (document.referrer) {
+    try {
+      return new URL(document.referrer).origin;
+    } catch {
+      // Переходим к резервному origin из серверного config, если браузер обрезал Referer.
+    }
+  }
+  return state.cytubeOrigin || null;
+}
+
+/**
+ * Передаёт актуальное состояние автоскипа видео-заглушки кнопке ⏭ в #plcontrol родительской комнаты CyTube.
+ * @param {string} [errorMessage=''] Сообщение об ошибке последней попытки переключения.
+ * @returns {void} Отправляет postMessage родительскому окну комнаты.
+ */
+function notifyParentPlaceholderSkipState(errorMessage = '') {
+  const parentOrigin = resolveEmbeddedParentOrigin();
+  if (!parentOrigin) return;
+  window.parent.postMessage(
+      {
+        type: 'placeholder-skip-state',
+        skipPlaceholder: state.placeholderSettings.skipPlaceholder,
+        loaded: state.isPlaceholderStateLoaded,
+        pending: state.isTogglingPlaceholderSkip,
+        error: errorMessage,
+      },
+      parentOrigin,
+  );
+}
+
+/**
+ * Обрабатывает команды кнопки ⏭ из #plcontrol родительской страницы комнаты CyTube.
+ * @param {MessageEvent} messageEvent Сообщение postMessage от родительского окна комнаты.
+ * @returns {void} Отправляет текущее состояние или запускает переключение автоскипа.
+ */
+function handleRoomBridgeMessage(messageEvent) {
+  const parentOrigin = resolveEmbeddedParentOrigin();
+  if (!parentOrigin || messageEvent.source !== window.parent || messageEvent.origin !== parentOrigin) {
+    return;
+  }
+  const messageType = messageEvent.data?.type;
+  if (messageType === 'request-placeholder-skip-state') {
+    notifyParentPlaceholderSkipState();
+    return;
+  }
+  if (messageType === 'toggle-placeholder-skip') {
+    void togglePlaceholderSkipFromRoom();
+  }
+}
+
+/**
+ * Переключает автоскип прикреплённого видео-заглушки по нажатию кнопки ⏭ модератором в комнате CyTube.
+ * Если пользователь ещё не авторизован (не кликал на календарь), сначала проходит тот же PM-challenge
+ * авторизации, что и при клике на календарь, после чего сразу выполняет переключение кнопки.
+ * @returns {Promise<void>} Завершается после ответа сервера и уведомления родительского окна.
+ */
+async function togglePlaceholderSkipFromRoom() {
+  if (state.isTogglingPlaceholderSkip || !state.isPlaceholderStateLoaded) return;
+  if (!state.socket?.connected) {
+    notifyParentPlaceholderSkipState('Нет подключения к серверу календаря');
+    return;
+  }
+  if (!state.botOnline) {
+    notifyParentPlaceholderSkipState('Бот не готов к работе');
+    return;
+  }
+  const nextSkipPlaceholder = !state.placeholderSettings.skipPlaceholder;
+  state.isTogglingPlaceholderSkip = true;
+  notifyParentPlaceholderSkipState();
+  try {
+    if (!state.actor) {
+      await requestAuthorization();
+    }
+    const result = await emitAuthorizedAction('settings:placeholderSkip', {
+      skipPlaceholder: nextSkipPlaceholder,
+    });
+    const confirmedSkip = typeof result?.placeholderSettings?.skipPlaceholder === 'boolean'
+        ? result.placeholderSettings.skipPlaceholder
+        : nextSkipPlaceholder;
+    state.placeholderSettings = { skipPlaceholder: confirmedSkip };
+    state.isPlaceholderStateLoaded = true;
+    state.isTogglingPlaceholderSkip = false;
+    notifyParentPlaceholderSkipState();
+  } catch (error) {
+    state.isTogglingPlaceholderSkip = false;
+    notifyParentPlaceholderSkipState(error?.message || 'Не удалось переключить автоскип');
+  }
 }
 
 /**

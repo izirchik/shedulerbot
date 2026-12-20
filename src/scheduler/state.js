@@ -2,6 +2,7 @@
 // Загружает и сохраняет события через db.js; не выполняет запросов на каждом тике.
 // Внешнее выполнение защищается сохранённым processing до обращения к CyTube.
 
+import { DEFAULT_PLACEHOLDER_SETTINGS } from '../db.js';
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/state');
@@ -36,6 +37,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
   const settings = {
     watchedUrlExclusions: [],
     posterSettings: { showChipPosters: true, showDialogPosters: true },
+    placeholderSettings: { ...DEFAULT_PLACEHOLDER_SETTINGS },
   };
   let isInitialized = false;
 
@@ -50,6 +52,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
   return { ...createDeleteEventApi(db, events, scheduledEvents, () => isInitialized),
     ...createWatchedApi(db, events, settings, now, () => isInitialized),
     ...createPosterSettingsApi(db, settings, () => isInitialized),
+    ...createPlaceholderSettingsApi(db, settings, () => isInitialized),
     /**
      * Загружает начальное расписание и восстанавливает прерванные попытки.
      * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
@@ -310,6 +313,39 @@ function createPosterSettingsApi(db, settings, isInitialized) {
 }
 
 /**
+ * Создаёт методы чтения и сохранения настроек автоскипа видео-заглушки с RAM-кешем.
+ * @param {object} db Интерфейс SQL-операций настроек.
+ * @param {{placeholderSettings: {skipPlaceholder: boolean, placeholderUrl: string}}} settings RAM-кеш настроек.
+ * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
+ * @returns {object} Методы getPlaceholderSettings и savePlaceholderSettings.
+ */
+function createPlaceholderSettingsApi(db, settings, isInitialized) {
+  return {
+    /**
+     * Возвращает копию настроек автоскипа видео-заглушки из RAM.
+     * @returns {{skipPlaceholder: boolean, placeholderUrl: string}} Текущие настройки видео-заглушки.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    getPlaceholderSettings: () => {
+      assertInitialized(isInitialized());
+      return { ...settings.placeholderSettings };
+    },
+    /**
+     * Сохраняет настройки автоскипа видео-заглушки в БД и обновляет RAM после подтверждения.
+     * @param {{skipPlaceholder: boolean, placeholderUrl: string}} placeholderSettings Проверенные настройки.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPSERT завершился ошибкой.
+     */
+    savePlaceholderSettings: async (placeholderSettings) => {
+      assertInitialized(isInitialized());
+      const saved = await db.savePlaceholderSettings(placeholderSettings);
+      settings.placeholderSettings = { ...saved };
+      return { ...settings.placeholderSettings };
+    },
+  };
+}
+
+/**
  * Ищет незавершённую (end_at в будущем) запись просмотра указанного медиа.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
  * @param {string} mediaType Тип медиа CyTube.
@@ -372,6 +408,9 @@ async function initializeState(db, events, scheduledEvents, settings, finishInit
   settings.posterSettings = db.loadPosterSettings
     ? await db.loadPosterSettings()
     : { showChipPosters: true, showDialogPosters: true };
+  settings.placeholderSettings = db.loadPlaceholderSettings
+    ? await db.loadPlaceholderSettings()
+    : { ...DEFAULT_PLACEHOLDER_SETTINGS };
   const loadedEvents = await db.loadSchedulerEvents();
   for (const event of loadedEvents) {
     replaceEvent(events, scheduledEvents, event);

@@ -14,7 +14,7 @@ const log = createLogger('bot');
 function createBot(config) {
   log.info({ channel: config.cytubeChannel, username: config.cytubeUser }, 'Создание CyTube-бота');
   const registry = createRegistry(config.cytubeUser);
-  const listeners = { pm: [], state: [], media: [] };
+  const listeners = { pm: [], state: [], media: [], playlist: [] };
   const callbacks = createBotCallbacks(registry, listeners);
   const client = createClient(config, registry, callbacks);
   const playlist = createPlaylist(client.getSocket, config.cytubeUser);
@@ -27,8 +27,8 @@ function createBot(config) {
 /**
  * Создаёт коллбэки клиента, рассылающие события подписчикам фасада.
  * @param {object} registry Реестр комнаты.
- * @param {{pm: Array<Function>, state: Array<Function>, media: Array<Function>}} listeners Списки подписчиков.
- * @returns {{onPm: Function, onStateChange: Function, onMedia: Function}} Коллбэки для bot/client.js.
+ * @param {{pm: Array<Function>, state: Array<Function>, media: Array<Function>, playlist: Array<Function>}} listeners Списки подписчиков.
+ * @returns {{onPm: Function, onStateChange: Function, onMedia: Function, onPlaylist: Function}} Коллбэки для bot/client.js.
  */
 function createBotCallbacks(registry, listeners) {
   let lastOnline = null;
@@ -53,7 +53,11 @@ function createBotCallbacks(registry, listeners) {
     notifyAll(listeners.media, media);
   }
 
-  return { onPm, onStateChange, onMedia };
+  function onPlaylist(eventName) {
+    notifyAll(listeners.playlist, eventName);
+  }
+
+  return { onPm, onStateChange, onMedia, onPlaylist };
 }
 
 function buildBotApi(config, registry, client, playlist, chat, pmCommand, listeners) {
@@ -90,8 +94,8 @@ function buildBotApi(config, registry, client, playlist, chat, pmCommand, listen
 
 /**
  * Создаёт методы подписки на события фасада бота.
- * @param {{pm: Array<Function>, state: Array<Function>, media: Array<Function>}} listeners Списки подписчиков.
- * @returns {{onPm: Function, onState: Function, onMedia: Function}} Методы подписки; каждый возвращает число подписчиков.
+ * @param {{pm: Array<Function>, state: Array<Function>, media: Array<Function>, playlist: Array<Function>}} listeners Списки подписчиков.
+ * @returns {{onPm: Function, onState: Function, onMedia: Function, onPlaylist: Function}} Методы подписки; каждый возвращает число подписчиков.
  */
 function buildSubscriptionApi(listeners) {
   return {
@@ -111,6 +115,15 @@ function buildSubscriptionApi(listeners) {
     onMedia: (listener) => {
       log.trace({}, 'Добавлен подписчик смены медиа');
       return listeners.media.push(listener);
+    },
+    /**
+     * Регистрирует подписчика изменений локальной копии плейлиста комнаты.
+     * @param {(eventName: string) => void} listener Подписчик с именем события CyTube.
+     * @returns {number} Число подписчиков после добавления.
+     */
+    onPlaylist: (listener) => {
+      log.trace({}, 'Добавлен подписчик изменений плейлиста');
+      return listeners.playlist.push(listener);
     },
   };
 }

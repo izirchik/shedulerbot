@@ -4,6 +4,7 @@
 
 import { createEngine } from './engine.js';
 import { createEvents } from './events.js';
+import { createPlaceholderSkipper } from './placeholder-skip.js';
 import { createSchedulerState } from './state.js';
 import { createLogger, short } from '../logger.js';
 
@@ -46,11 +47,19 @@ function createScheduler({
 
   const engine = createEngine({ store: state, bot, moovieApi, config, onChange: notifyChange, now, setTimer, clearTimer });
   const events = createEvents({ db: state, can, config, now });
+  const placeholderSkipper = createPlaceholderSkipper({
+    bot,
+    getPlaceholderSettings: () => (state.isInitialized() ? state.getPlaceholderSettings() : null),
+    now,
+    setTimer,
+    clearTimer,
+  });
+  bot?.onPlaylist?.((eventName) => placeholderSkipper.scheduleCheck(`playlist:${eventName}`));
   const adminApi = createAdminApi(state, engine, notifyChange, now);
-  const settingsApi = createSettingsApi(events, settingsListeners);
+  const settingsApi = createSettingsApi(events, settingsListeners, placeholderSkipper);
   log.info({ safeRetryDelayMs: config.schedulerRetryDelayMs }, 'Фасад планировщика создан');
 
-  const start = createStart(state, engine);
+  const start = createStart(state, engine, placeholderSkipper);
   const createBatchFromWebhook = createWebhookBatchHandler(events, engine, notifyChange);
 
   /**
@@ -116,15 +125,21 @@ function createScheduler({
     initialize: () => state.initialize(),
     start,
     /**
-     * Останавливает таймер и ждёт активное событие.
+     * Останавливает таймеры автоскипа и планировщика, дожидаясь активного события.
      * @returns {Promise<void>} Завершается после остановки движка.
      */
-    stop: () => engine.stop(),
+    stop: () => {
+      placeholderSkipper.stop();
+      return engine.stop();
+    },
     /**
-     * Пересчитывает таймер после изменения доступности бота.
+     * Пересчитывает таймер и проверяет автоскип видео-заглушки после изменения доступности бота.
      * @returns {void} Ничего не возвращает.
      */
-    notifyAvailabilityChanged: () => engine.notifyAvailabilityChanged(),
+    notifyAvailabilityChanged: () => {
+      engine.notifyAvailabilityChanged();
+      placeholderSkipper.scheduleCheck('bot_availability');
+    },
     /**
      * Возвращает состояние движка.
      * @returns {boolean} Признак работающего планировщика.
@@ -161,9 +176,10 @@ function createScheduler({
  * Создаёт методы чтения/сохранения настроек и подписки на изменение настроек постеров.
  * @param {object} events Валидатор операций событий и настроек.
  * @param {Array<Function>} settingsListeners Подписчики на обновление настроек постеров.
- * @returns {object} Методы работы с исключениями и настройками постеров.
+ * @param {object} placeholderSkipper Контроллер автоскипа видео-заглушки.
+ * @returns {object} Методы работы с исключениями, настройками постеров и видео-заглушки.
  */
-function createSettingsApi(events, settingsListeners) {
+function createSettingsApi(events, settingsListeners, placeholderSkipper) {
   return {
     getWatchedExclusions: () => events.getWatchedExclusions(),
     saveWatchedExclusions: (urls) => events.saveWatchedExclusions(urls),
@@ -175,9 +191,35 @@ function createSettingsApi(events, settingsListeners) {
      */
     savePosterSettings: async (posterSettings) => {
       const saved = await events.savePosterSettings(posterSettings);
-      for (const listener of settingsListeners) {
-        listener(saved);
-      }
+      notifySettingsListeners(settingsListeners, { posterSettings: saved });
+      return saved;
+    },
+    getPlaceholderSettings: () => events.getPlaceholderSettings(),
+    /**
+     * Сохраняет настройки автоскипа видео-заглушки, рассылает новое состояние флага и проверяет плейлист.
+     * @param {*} placeholderSettings Переключатель skipPlaceholder и ссылка placeholderUrl.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+     */
+    savePlaceholderSettings: async (placeholderSettings) => {
+      const saved = await events.savePlaceholderSettings(placeholderSettings);
+      placeholderSkipper.notifySettingsChanged();
+      notifySettingsListeners(settingsListeners, {
+        placeholderSettings: { skipPlaceholder: saved.skipPlaceholder },
+      });
+      return saved;
+    },
+    /**
+     * Переключает флаг автоскипа видео-заглушки от имени модератора комнаты, рассылает флаг и проверяет плейлист.
+     * @param {object} actor Подтверждённый модератор комнаты.
+     * @param {{skipPlaceholder?: boolean}} input Новое состояние автоскипа.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+     */
+    setPlaceholderSkip: async (actor, input) => {
+      const saved = await events.setPlaceholderSkip(actor, input);
+      placeholderSkipper.notifySettingsChanged();
+      notifySettingsListeners(settingsListeners, {
+        placeholderSettings: { skipPlaceholder: saved.skipPlaceholder },
+      });
       return saved;
     },
     onSettingsChange: (listener) => settingsListeners.push(listener),
@@ -185,18 +227,32 @@ function createSettingsApi(events, settingsListeners) {
 }
 
 /**
- * Создаёт запуск движка, запрещённый до загрузки RAM-календаря.
+ * Уведомляет подписчиков об изменении клиентских настроек (постеры или флаг автоскипа заглушки).
+ * @param {Array<Function>} settingsListeners Список подписчиков настроек.
+ * @param {object} payload Пакет изменённых настроек для рассылки.
+ * @returns {void} Ничего не возвращает.
+ */
+function notifySettingsListeners(settingsListeners, payload) {
+  for (const listener of settingsListeners) {
+    listener(payload);
+  }
+}
+
+/**
+ * Создаёт запуск движка и начальной проверки автоскипа, запрещённый до загрузки RAM-календаря.
  * @param {object} state RAM-состояние расписания.
  * @param {object} engine Движок расписания.
+ * @param {object} placeholderSkipper Контроллер автоскипа видео-заглушки.
  * @returns {() => void} Функция запуска планировщика.
  * @throws {Error} При вызове до завершения scheduler.initialize().
  */
-function createStart(state, engine) {
+function createStart(state, engine, placeholderSkipper) {
   return function start() {
     if (!state.isInitialized()) {
       throw new Error('Нельзя запустить планировщик до загрузки RAM-состояния');
     }
     engine.start();
+    placeholderSkipper.scheduleCheck('scheduler_start');
   };
 }
 

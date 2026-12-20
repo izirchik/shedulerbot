@@ -57,19 +57,28 @@ function createPlaylist(getSocket, botUsername) {
   }
 
   /**
-   * Переключает текущий элемент и ожидает подтверждение setCurrent.
+   * Переключает текущий элемент и ожидает подтверждение перехода от CyTube.
+   * Необязательный предикат shouldExecute проверяется непосредственно перед отправкой jumpTo
+   * после завершения предшествующих операций в цепочке, чтобы отменить устаревший автоскип.
    * @param {number} uid UID элемента плейлиста.
-   * @returns {Promise<number>} UID после подтверждения перехода.
+   * @param {{shouldExecute?: () => boolean}} [options={}] Условие актуальности перехода на момент отправки.
+   * @returns {Promise<number | null>} UID после подтверждения перехода либо null, если переход отменён предикатом.
    * @throws {Error} Отклоняет Promise при отключении, ошибке отправки или таймауте подтверждения.
    */
-  function play(uid) {
+  function play(uid, options = {}) {
     log.trace({ uid }, 'Операция play поставлена в последовательную очередь');
     return enqueue(
       /**
-       * Выполняет jumpTo после завершения предыдущих операций.
-       * @returns {Promise<number>} UID после подтверждения CyTube.
+       * Выполняет jumpTo после завершения предыдущих операций, если переход ещё актуален.
+       * @returns {Promise<number | null>} UID после подтверждения CyTube либо null при отмене.
        */
-      () => executePlay(getSocket(), uid),
+      () => {
+        if (typeof options?.shouldExecute === 'function' && !options.shouldExecute()) {
+          log.debug({ uid }, 'Операция play пропущена перед отправкой: условие больше не выполняется');
+          return Promise.resolve(null);
+        }
+        return executePlay(getSocket(), uid);
+      },
     );
   }
 
@@ -294,40 +303,45 @@ function executePlay(socket, uid) {
 }
 
 /**
- * Подписывается на setCurrent до отправки, поскольку подтверждение не содержит id запроса.
+ * Подписывается на setCurrent и входящий jumpTo до отправки, поскольку подтверждение не содержит id запроса.
+ * На форке CyTube (tv.2ch.su) переключение элемента может подтверждаться событием jumpTo со строковым или числовым uid.
  * @param {object} socket Сокет CyTube.
  * @param {number} targetUid UID ожидаемого элемента.
- * @param {Function} resolve Завершает операцию после совпавшего setCurrent.
- * @returns {Function} Связывает таймер и возвращает функцию очистки слушателя.
+ * @param {Function} resolve Завершает операцию после совпавшего подтверждения перехода.
+ * @returns {Function} Связывает таймер и возвращает функцию очистки слушателей.
  */
 function attachPlayListener(socket, targetUid, resolve) {
   let timer = null;
+  const expectedUid = Number(targetUid);
 
   /**
    * Завершает ожидание при переходе к целевому UID.
-   * @param {number} currentUid UID, установленный CyTube.
+   * @param {string} eventName Имя входящего события подтверждения.
+   * @param {number | string | {uid?: number | string}} payload UID, установленный CyTube.
    * @returns {void} Ничего не возвращает.
    */
-  const onSetCurrent = (currentUid) => {
-    log.trace({ event: 'setCurrent', currentUid, targetUid }, 'CyTube → setCurrent');
-    if (currentUid !== targetUid) return;
+  const onCurrentChanged = (eventName, payload) => {
+    const currentUid = extractConfirmedUid(payload);
+    log.trace({ event: eventName, currentUid, targetUid: expectedUid }, 'CyTube → подтверждение текущего элемента');
+    if (currentUid !== expectedUid) return;
     cleanup();
-    log.info({ uid: targetUid }, 'CyTube подтвердил переход к элементу плейлиста');
+    log.info({ uid: targetUid, event: eventName }, 'CyTube подтвердил переход к элементу плейлиста');
     resolve(targetUid);
   };
 
   /**
-   * Очищает таймер и отписывает обработчик setCurrent.
+   * Очищает таймер и отписывает обработчики подтверждения перехода.
    * @returns {void} Ничего не возвращает.
    */
   function cleanup() {
     if (timer) clearTimeout(timer);
     socket.off('setCurrent', tracedOnSetCurrent);
+    socket.off('jumpTo', tracedOnJumpTo);
   }
 
   /**
    * Оборачивает setCurrent-обработчик trace-контекстом.
-   * @param {number} currentUid UID, установленный CyTube.
+   * @param {number | string | {uid?: number | string}} currentUid UID, установленный CyTube.
    * @returns {void} Ничего не возвращает.
    */
   const tracedOnSetCurrent = (currentUid) => runWithTraceId(
@@ -336,21 +350,49 @@ function attachPlayListener(socket, targetUid, resolve) {
      * Сохраняет trace-контекст при обработке setCurrent.
      * @returns {void} Ничего не возвращает.
      */
-    () => onSetCurrent(currentUid),
+    () => onCurrentChanged('setCurrent', currentUid),
   );
+
+  /**
+   * Оборачивает jumpTo-обработчик trace-контекстом.
+   * @param {number | string | {uid?: number | string}} currentUid UID, установленный форком CyTube.
+   * @returns {void} Ничего не возвращает.
+   */
+  const tracedOnJumpTo = (currentUid) => runWithTraceId(
+    'cytube:jumpTo',
+    /**
+     * Сохраняет trace-контекст при обработке jumpTo.
+     * @returns {void} Ничего не возвращает.
+     */
+    () => onCurrentChanged('jumpTo', currentUid),
+  );
+
   socket.on('setCurrent', tracedOnSetCurrent);
+  socket.on('jumpTo', tracedOnJumpTo);
 
   return (
     /**
      * Связывает таймер ожидания с очисткой подписки.
      * @param {NodeJS.Timeout} createdTimer Таймер, созданный ожиданием подтверждения.
-     * @returns {Function} Функция очистки таймера и слушателя.
+     * @returns {Function} Функция очистки таймера и слушателей.
      */
     (createdTimer) => {
       timer = createdTimer;
       return cleanup;
     }
   );
+}
+
+/**
+ * Приводит payload подтверждения setCurrent/jumpTo к числовому uid.
+ * @param {number | string | {uid?: number | string}} payload Входящее значение от CyTube.
+ * @returns {number | null} Числовой uid либо null для пустого или некорректного значения.
+ */
+function extractConfirmedUid(payload) {
+  const rawUid = typeof payload === 'object' && payload !== null ? payload.uid : payload;
+  if (rawUid === null || rawUid === undefined || rawUid === '') return null;
+  const numericUid = Number(rawUid);
+  return Number.isFinite(numericUid) ? numericUid : null;
 }
 
 /**

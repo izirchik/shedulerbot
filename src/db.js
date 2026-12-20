@@ -137,6 +137,14 @@ const DEFAULT_POSTER_SETTINGS = Object.freeze({
   showChipPosters: true,
   showDialogPosters: true,
 });
+// Ключ таблицы settings с настройками автоскипа прикреплённого видео-заглушки канала (JSON-объект).
+const PLACEHOLDER_SETTINGS_KEY = 'placeholder_video_settings';
+// Текущая ссылка прикреплённого видео-заглушки на канале по умолчанию.
+const DEFAULT_PLACEHOLDER_VIDEO_URL = 'https://youtube.com/watch?v=xORCbIptqcc';
+const DEFAULT_PLACEHOLDER_SETTINGS = Object.freeze({
+  skipPlaceholder: true,
+  placeholderUrl: DEFAULT_PLACEHOLDER_VIDEO_URL,
+});
 
 /**
  * Создаёт пул PostgreSQL, проверяет схему и возвращает интерфейс доступа к данным.
@@ -758,6 +766,45 @@ function buildSettingsQueries(pool) {
       const saved = await saveSetting(pool, POSTER_SETTINGS_KEY, normalizePosterSettings(posterSettings));
       return normalizePosterSettings(saved);
     },
+    /**
+     * Читает настройки автоскипа прикреплённого видео-заглушки канала.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Нормализованные настройки видео-заглушки.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadPlaceholderSettings: async () => {
+      const value = await getSetting(pool, PLACEHOLDER_SETTINGS_KEY);
+      return normalizePlaceholderSettings(value);
+    },
+    /**
+     * Сохраняет настройки автоскипа прикреплённого видео-заглушки канала.
+     * @param {{skipPlaceholder: boolean, placeholderUrl: string}} placeholderSettings Проверенные настройки видео-заглушки.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые нормализованные настройки.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    savePlaceholderSettings: async (placeholderSettings) => {
+      const saved = await saveSetting(
+        pool,
+        PLACEHOLDER_SETTINGS_KEY,
+        normalizePlaceholderSettings(placeholderSettings),
+      );
+      return normalizePlaceholderSettings(saved);
+    },
+  };
+}
+
+/**
+ * Приводит JSONB-значение настроек видео-заглушки к полному объекту с дефолтной ссылкой и переключателем.
+ * @param {*} value Сырое значение из БД или параметра сохранения.
+ * @returns {{skipPlaceholder: boolean, placeholderUrl: string}} Нормализованные настройки видео-заглушки.
+ */
+function normalizePlaceholderSettings(value) {
+  return {
+    skipPlaceholder: typeof value?.skipPlaceholder === 'boolean'
+      ? value.skipPlaceholder
+      : DEFAULT_PLACEHOLDER_SETTINGS.skipPlaceholder,
+    placeholderUrl: typeof value?.placeholderUrl === 'string'
+      ? value.placeholderUrl.trim()
+      : DEFAULT_PLACEHOLDER_SETTINGS.placeholderUrl,
   };
 }
 
@@ -827,6 +874,8 @@ async function closePool(pool, state) {
 }
 
 export {
+  DEFAULT_PLACEHOLDER_SETTINGS,
+  DEFAULT_PLACEHOLDER_VIDEO_URL,
   createDatabaseTelemetry,
   createDb,
   getDatabaseStatus,

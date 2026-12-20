@@ -176,6 +176,18 @@ function attachSettingsRoutes(router, config, scheduler) {
       response.json(await scheduler.savePosterSettings(request.body));
     },
   ));
+
+  router.get('/settings/placeholder', asyncRoute(
+    (_request, response) => {
+      response.json(scheduler.getPlaceholderSettings());
+    },
+  ));
+
+  router.put('/settings/placeholder', requireAdminMutation(config), asyncRoute(
+    async (request, response) => {
+      response.json(await scheduler.savePlaceholderSettings(request.body));
+    },
+  ));
 }
 
 /**

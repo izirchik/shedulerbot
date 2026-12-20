@@ -7,6 +7,9 @@ const adminApiBase = '/admin/api';
 let currentEvents = [];
 let isWatchedExclusionsDirty = false;
 let isSavingPosterSettings = false;
+let isPlaceholderUrlDirty = false;
+let isSavingPlaceholderSettings = false;
+let lastSavedPlaceholderSkip = true;
 
 /**
  * Настраивает вкладки, кнопки и форму настроек, затем загружает состояние админки.
@@ -24,6 +27,10 @@ function initializeAdminPage() {
   document.querySelector('#save-watched-exclusions').addEventListener('click', () => void saveWatchedExclusions());
   document.querySelector('#poster-chips-toggle').addEventListener('change', () => void savePosterSettings());
   document.querySelector('#poster-dialog-toggle').addEventListener('change', () => void savePosterSettings());
+  document.querySelector('#placeholder-skip-toggle').addEventListener('change', () => void savePlaceholderSettings());
+  document.querySelector('#placeholder-url-input').addEventListener('input', handlePlaceholderUrlInput);
+  document.querySelector('#placeholder-url-input').addEventListener('keydown', handlePlaceholderUrlKeydown);
+  document.querySelector('#save-placeholder-settings').addEventListener('click', () => void savePlaceholderSettings());
   void refreshAdminPage(true);
   window.setInterval(() => void refreshAdminPage(), ADMIN_REFRESH_INTERVAL_MS);
 }
@@ -49,17 +56,19 @@ function showAdminTab(tabName) {
  */
 async function refreshAdminPage(forceReloadSettings = false) {
   try {
-    const [status, events, exclusions, posterSettings] = await Promise.all([
+    const [status, events, exclusions, posterSettings, placeholderSettings] = await Promise.all([
       fetchAdminApi('/status'),
       fetchAdminApi('/events'),
       fetchAdminApi('/settings/watched-exclusions'),
       fetchAdminApi('/settings/posters'),
+      fetchAdminApi('/settings/placeholder'),
     ]);
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
     renderAdminEvents();
     renderWatchedExclusions(exclusions?.urls, forceReloadSettings);
     renderPosterSettings(posterSettings);
+    renderPlaceholderSettings(placeholderSettings, forceReloadSettings);
     document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
       .map((entry) => JSON.stringify(entry))
@@ -518,6 +527,93 @@ function notifyAdminCalendarPosterSettings(posterSettings) {
     { type: 'admin-poster-settings', posterSettings },
     window.location.origin,
   );
+}
+
+/**
+ * Отмечает поле ссылки видео-заглушки изменённым, чтобы фоновый refresh не затёр несохранённый ввод.
+ * @returns {void} Сбрасывает прошлый статус сохранения и скрывает ошибку.
+ */
+function handlePlaceholderUrlInput() {
+  isPlaceholderUrlDirty = true;
+  document.querySelector('#placeholder-settings-status').textContent = '';
+  document.querySelector('#placeholder-settings-error').hidden = true;
+}
+
+/**
+ * Сохраняет настройки видео-заглушки по нажатию Enter в поле ссылки.
+ * @param {KeyboardEvent} keyboardEvent Событие нажатия клавиши в поле URL.
+ * @returns {void} Запускает сохранение без перезагрузки страницы.
+ */
+function handlePlaceholderUrlKeydown(keyboardEvent) {
+  if (keyboardEvent.key !== 'Enter') return;
+  keyboardEvent.preventDefault();
+  void savePlaceholderSettings();
+}
+
+/**
+ * Синхронизирует переключатель и поле ссылки видео-заглушки с состоянием сервера.
+ * @param {{skipPlaceholder?: boolean, placeholderUrl?: string} | undefined} placeholderSettings Настройки с сервера.
+ * @param {boolean} [forceOverwrite=false] Принудительно перезаписывает поле URL даже при несохранённых правках.
+ * @returns {void} Обновляет переключатель и, если поле не редактируется, значение URL.
+ */
+function renderPlaceholderSettings(placeholderSettings, forceOverwrite = false) {
+  if (isSavingPlaceholderSettings || !placeholderSettings) return;
+  const skipToggle = document.querySelector('#placeholder-skip-toggle');
+  const urlInput = document.querySelector('#placeholder-url-input');
+  const skipEnabled = placeholderSettings.skipPlaceholder !== false;
+  lastSavedPlaceholderSkip = skipEnabled;
+  skipToggle.checked = skipEnabled;
+  if (!forceOverwrite && (isPlaceholderUrlDirty || document.activeElement === urlInput)) {
+    return;
+  }
+  urlInput.value = typeof placeholderSettings.placeholderUrl === 'string'
+    ? placeholderSettings.placeholderUrl
+    : '';
+  isPlaceholderUrlDirty = false;
+}
+
+/**
+ * Сохраняет переключатель автоскипа и ссылку видео-заглушки через защищённый admin API.
+ * @returns {Promise<void>} Завершается после ответа сервера и синхронизации контролов.
+ */
+async function savePlaceholderSettings() {
+  const skipToggle = document.querySelector('#placeholder-skip-toggle');
+  const urlInput = document.querySelector('#placeholder-url-input');
+  const saveButton = document.querySelector('#save-placeholder-settings');
+  const statusElement = document.querySelector('#placeholder-settings-status');
+  const errorElement = document.querySelector('#placeholder-settings-error');
+  const payload = {
+    skipPlaceholder: skipToggle.checked,
+    placeholderUrl: urlInput.value.trim(),
+  };
+  isSavingPlaceholderSettings = true;
+  skipToggle.disabled = true;
+  urlInput.disabled = true;
+  saveButton.disabled = true;
+  statusElement.textContent = 'Сохранение…';
+  errorElement.hidden = true;
+  try {
+    const saved = await fetchAdminApi('/settings/placeholder', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    const skipEnabled = saved.skipPlaceholder !== false;
+    lastSavedPlaceholderSkip = skipEnabled;
+    skipToggle.checked = skipEnabled;
+    urlInput.value = typeof saved.placeholderUrl === 'string' ? saved.placeholderUrl : payload.placeholderUrl;
+    isPlaceholderUrlDirty = false;
+    statusElement.textContent = 'Сохранено';
+  } catch (error) {
+    skipToggle.checked = lastSavedPlaceholderSkip;
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+  } finally {
+    isSavingPlaceholderSettings = false;
+    skipToggle.disabled = false;
+    urlInput.disabled = false;
+    saveButton.disabled = false;
+  }
 }
 
 /**

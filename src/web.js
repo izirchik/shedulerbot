@@ -30,6 +30,7 @@ const KINOPOISK_CACHE_MAX_AGE_SECONDS = 300;
 const LOADER_SCRIPT_TEMPLATE = (settings) => {
   'use strict';
   const FRAME_ID = 'cytube-scheduler-frame';
+  const SKIP_BUTTON_ID = 'cytube-scheduler-skip-placeholder-btn';
   // Начальная и запасная высота компактного iframe календаря в MOTD до замера изнутри; единица — px.
   const FRAME_COMPACT_HEIGHT = '198px';
   // Минимальная высота развёрнутого календаря в MOTD (совпадает с min-height #calendar); единица — px.
@@ -37,16 +38,29 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   // Доля высоты окна браузера для развёрнутого iframe календаря (половина экрана).
   const FRAME_FULL_VIEWPORT_RATIO = 0.5;
   const FRAME_STYLE = 'width:100%;height:198px;border:0;display:block;border-radius:8px;background:#0a0a0a;transition:height 160ms ease';
+  const HIDDEN_BRIDGE_FRAME_STYLE = 'display:none;width:0;height:0;border:0';
+  // Порог ранга модератора в CyTube (Rank.Moderator = 2).
+  const MODERATOR_RANK = 2;
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
   // Максимальное время ожидания всплывающего окна PM после отправки challenge; единица — миллисекунды.
   const CHALLENGE_PM_CLOSE_TIMEOUT_MS = 5000;
+  // Страховочный таймаут разблокировки кнопки ⏭ при обрыве ответа iframe (поверх AUTH_WAIT_MS); единица — миллисекунды.
+  const SKIP_TOGGLE_TIMEOUT_MS = 60000;
   if (window.__cytubeSchedulerLoader) return;
   window.__cytubeSchedulerLoader = true;
   let activeFrame = null;
   let isCompactMode = true;
+  let isObservingRoom = false;
   let syncScheduled = false;
   let stopChallengePmWatcher = null;
+  let skipPlaceholderEnabled = null;
+  let isSkipPlaceholderPending = false;
+  let toggleQueuedOnLoad = false;
+  let skipPlaceholderError = '';
+  let skipToggleTimeoutId = null;
+  let boundCyTubeSocket = null;
+  let lastObservedRank = null;
 
   /**
    * Вычисляет высоту iframe развёрнутого календаря в половину высоты окна браузера.
@@ -80,23 +94,198 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
 
   /**
    * Встраивает календарь в плейсхолдер MOTD, если тот появился или был перерисован.
-   * @returns {void} Ничего не возвращает; без плейсхолдера не делает ничего.
+   * Если ранее для кнопки ⏭ был создан скрытый мост-iframe, переносит его в MOTD и делает видимым.
+   * @returns {void} Ничего не возвращает; без плейсхолдера или при выключенном флаге не монтирует в MOTD.
    */
   function syncCalendar() {
+    if (!isFeatureEnabled()) return;
     const placeholder = document.querySelector('#motd #calendar');
     if (!placeholder) return;
     if (activeFrame && activeFrame.isConnected && placeholder.contains(activeFrame)) return;
     activeFrame = document.getElementById(FRAME_ID) || createFrame();
+    if (activeFrame.dataset.bridgeOnly === '1') {
+      delete activeFrame.dataset.bridgeOnly;
+      activeFrame.hidden = false;
+      activeFrame.style.cssText = FRAME_STYLE;
+      activeFrame.style.height = isCompactMode ? FRAME_COMPACT_HEIGHT : resolveFullFrameHeight();
+    }
     placeholder.replaceChildren(activeFrame);
   }
 
   /**
-   * Выполняет одну отложенную синхронизацию.
+   * Проверяет, обладает ли текущий пользователь комнаты CyTube рангом модератора (>= 2).
+   * @returns {boolean} True для модераторов, администраторов канала и владельцев.
+   */
+  function isRoomModerator() {
+    const client = window.CLIENT;
+    if (!client || typeof client.rank !== 'number') return false;
+    const requiredRank = typeof window.Rank?.Moderator === 'number'
+        ? window.Rank.Moderator
+        : MODERATOR_RANK;
+    return client.rank >= requiredRank;
+  }
+
+  /**
+   * Гарантирует наличие подключённого iframe-моста к серверу для работы кнопки ⏭,
+   * даже если в MOTD комнаты нет плейсхолдера #calendar или календарь скрыт флагом CALENDAR_USERS.
+   * @returns {void} Создаёт скрытый iframe при отсутствии активного видимого календаря.
+   */
+  function ensureBridgeFrame() {
+    if (activeFrame && activeFrame.isConnected) return;
+    activeFrame = document.getElementById(FRAME_ID) || createFrame();
+    if (activeFrame.isConnected) return;
+    activeFrame.dataset.bridgeOnly = '1';
+    activeFrame.hidden = true;
+    activeFrame.style.cssText = HIDDEN_BRIDGE_FRAME_STYLE;
+    document.body.appendChild(activeFrame);
+  }
+
+  /**
+   * Запрашивает у встроенного iframe текущее состояние переключателя автоскипа видео-заглушки.
+   * @returns {void} Отправляет postMessage в iframe сервиса, если он уже доступен.
+   */
+  function requestPlaceholderSkipState() {
+    if (!activeFrame || !activeFrame.contentWindow) return;
+    activeFrame.contentWindow.postMessage(
+        { type: 'request-placeholder-skip-state' },
+        settings.serviceOrigin,
+    );
+  }
+
+  /**
+   * Запускает страховочный таймер ожидания ответа от iframe при переключении кнопки ⏭.
+   * @returns {void} Сбрасывает флаг ожидания при превышении лимита времени.
+   */
+  function armSkipToggleTimeout() {
+    if (skipToggleTimeoutId !== null) window.clearTimeout(skipToggleTimeoutId);
+    skipToggleTimeoutId = window.setTimeout(() => {
+      skipToggleTimeoutId = null;
+      if (!isSkipPlaceholderPending) return;
+      isSkipPlaceholderPending = false;
+      toggleQueuedOnLoad = false;
+      skipPlaceholderError = 'превышено время ожидания ответа';
+      updateSkipPlaceholderButton();
+    }, SKIP_TOGGLE_TIMEOUT_MS);
+  }
+
+  /**
+   * Обрабатывает нажатие модератора на кнопку ⏭ в #plcontrol и отправляет команду переключения в iframe-мост.
+   * Если состояние с сервера ещё загружается, ставит клик в очередь и выполняет его сразу после загрузки моста.
+   * @returns {void} Блокирует кнопку на время challenge/сохранения и инициирует переключение.
+   */
+  function handleSkipPlaceholderClick() {
+    if (!isRoomModerator()) return;
+    ensureBridgeFrame();
+    if (!activeFrame || !activeFrame.contentWindow || isSkipPlaceholderPending) return;
+    isSkipPlaceholderPending = true;
+    skipPlaceholderError = '';
+    updateSkipPlaceholderButton();
+    armSkipToggleTimeout();
+    if (skipPlaceholderEnabled === null) {
+      toggleQueuedOnLoad = true;
+      requestPlaceholderSkipState();
+      return;
+    }
+    activeFrame.contentWindow.postMessage(
+        { type: 'toggle-placeholder-skip' },
+        settings.serviceOrigin,
+    );
+  }
+
+  /**
+   * Создаёт кнопку ⏭ для панели управления плейлистом #plcontrol.
+   * @returns {HTMLButtonElement} Кнопка переключения автоскипа видео-заглушки.
+   */
+  function createSkipPlaceholderButton() {
+    const button = document.createElement('button');
+    button.id = SKIP_BUTTON_ID;
+    button.type = 'button';
+    button.textContent = '⏭';
+    button.addEventListener('click', handleSkipPlaceholderClick);
+    return button;
+  }
+
+  /**
+   * Обновляет визуальное состояние, доступность и подсказку кнопки ⏭ в #plcontrol.
+   * @param {HTMLButtonElement | null} [targetButton=null] Элемент кнопки либо null для поиска по id.
+   * @returns {void} Синхронизирует классы Bootstrap и title кнопки с серверным состоянием.
+   */
+  function updateSkipPlaceholderButton(targetButton = null) {
+    const button = targetButton || document.getElementById(SKIP_BUTTON_ID);
+    if (!button) return;
+    if (skipPlaceholderEnabled === null) {
+      button.className = 'btn btn-sm btn-default';
+      button.disabled = isSkipPlaceholderPending;
+      button.setAttribute('aria-pressed', 'false');
+      button.title = isSkipPlaceholderPending
+          ? 'Автоскип видео-заглушки: авторизация и переключение…'
+          : 'Автоскип видео-заглушки: нажмите для переключения';
+      return;
+    }
+    const isEnabled = skipPlaceholderEnabled === true;
+    button.className = isEnabled ? 'btn btn-sm btn-success active' : 'btn btn-sm btn-default';
+    button.disabled = isSkipPlaceholderPending;
+    button.setAttribute('aria-pressed', String(isEnabled));
+    if (isSkipPlaceholderPending) {
+      button.title = 'Автоскип видео-заглушки: авторизация и сохранение…';
+      return;
+    }
+    if (skipPlaceholderError) {
+      const stateLabel = isEnabled ? 'включён' : 'выключен';
+      button.title = 'Автоскип видео-заглушки (' + stateLabel + ') — ' + skipPlaceholderError;
+      return;
+    }
+    button.title = isEnabled
+        ? 'Автоскип видео-заглушки: включён (нажмите, чтобы выключить)'
+        : 'Автоскип видео-заглушки: выключен (нажмите, чтобы включить)';
+  }
+
+  /**
+   * Монтирует кнопку ⏭ в #plcontrol для модераторов комнаты и удаляет её для остальных пользователей.
+   * @returns {void} Синхронизирует наличие кнопки в #plcontrol и мост-iframe.
+   */
+  function syncModeratorSkipControl() {
+    const plControl = document.getElementById('plcontrol');
+    const existingButton = document.getElementById(SKIP_BUTTON_ID);
+    if (!plControl || !isRoomModerator()) {
+      if (existingButton) existingButton.remove();
+      if (!isRoomModerator() && activeFrame && activeFrame.dataset.bridgeOnly === '1') {
+        activeFrame.remove();
+        activeFrame = null;
+      }
+      return;
+    }
+    ensureBridgeFrame();
+    const button = existingButton || createSkipPlaceholderButton();
+    const isNewMount = !plControl.contains(button);
+    if (isNewMount) {
+      plControl.appendChild(button);
+      requestPlaceholderSkipState();
+    }
+    updateSkipPlaceholderButton(button);
+  }
+
+  /**
+   * Подписывается на смену ранга и логина в сокете комнаты CyTube, чтобы сразу показать или скрыть кнопку ⏭.
+   * @returns {void} Однократно привязывает слушатели к текущему экземпляру window.socket.
+   */
+  function bindCyTubeRankEvents() {
+    const roomSocket = window.socket;
+    if (!roomSocket || roomSocket === boundCyTubeSocket || typeof roomSocket.on !== 'function') return;
+    boundCyTubeSocket = roomSocket;
+    roomSocket.on('rank', scheduleSync);
+    roomSocket.on('login', scheduleSync);
+  }
+
+  /**
+   * Выполняет одну отложенную синхронизацию календаря в MOTD и кнопки ⏭ в #plcontrol.
    * @returns {void} Ничего не возвращает.
    */
   function flushSync() {
     syncScheduled = false;
+    bindCyTubeRankEvents();
     syncCalendar();
+    syncModeratorSkipControl();
   }
 
   /**
@@ -110,10 +299,15 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   }
 
   /**
-   * Следит за DOM комнаты: MOTD приходит после подключения и может перерисовываться.
+   * Следит за DOM комнаты: MOTD и #plcontrol могут появляться или перерисовываться после входа.
    * @returns {void} Ничего не возвращает.
    */
   function observeRoom() {
+    if (isObservingRoom) {
+      scheduleSync();
+      return;
+    }
+    isObservingRoom = true;
     // MutationObserver — встроенный DOM API, а не класс проекта: без него не поймать поздний MOTD.
     const observer = new MutationObserver(scheduleSync);
     observer.observe(document.body, {childList: true, subtree: true});
@@ -200,11 +394,38 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'calendar-mode' && typeof message.compact === 'boolean') {
       isCompactMode = message.compact;
+      if (activeFrame.dataset.bridgeOnly === '1') return;
       if (message.compact && typeof message.height === 'number' && message.height >= 120 && message.height <= 900) {
         activeFrame.style.height = Math.ceil(message.height) + 'px';
       } else {
         activeFrame.style.height = message.compact ? FRAME_COMPACT_HEIGHT : resolveFullFrameHeight();
       }
+      return;
+    }
+    if (message.type === 'placeholder-skip-state') {
+      const isStateLoaded = typeof message.skipPlaceholder === 'boolean' && message.loaded !== false;
+      if (isStateLoaded) {
+        skipPlaceholderEnabled = message.skipPlaceholder;
+      }
+      if (isStateLoaded && toggleQueuedOnLoad && activeFrame && activeFrame.contentWindow) {
+        toggleQueuedOnLoad = false;
+        isSkipPlaceholderPending = true;
+        updateSkipPlaceholderButton();
+        activeFrame.contentWindow.postMessage(
+            { type: 'toggle-placeholder-skip' },
+            settings.serviceOrigin,
+        );
+        return;
+      }
+      if (!toggleQueuedOnLoad) {
+        isSkipPlaceholderPending = Boolean(message.pending);
+      }
+      if (!isSkipPlaceholderPending && skipToggleTimeoutId !== null) {
+        window.clearTimeout(skipToggleTimeoutId);
+        skipToggleTimeoutId = null;
+      }
+      skipPlaceholderError = typeof message.error === 'string' ? message.error : '';
+      updateSkipPlaceholderButton();
       return;
     }
     if (message.type !== 'send-proof' || typeof message.challenge !== 'string') return;
@@ -220,7 +441,7 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   });
 
   window.addEventListener('resize', () => {
-    if (!isCompactMode && activeFrame && activeFrame.isConnected) {
+    if (!isCompactMode && activeFrame && activeFrame.isConnected && activeFrame.dataset.bridgeOnly !== '1') {
       activeFrame.style.height = resolveFullFrameHeight();
     }
   });
@@ -256,18 +477,24 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   }
 
   /**
-   * Запускает встраивание сразу или ждёт появления CLIENT после логина.
-   * @returns {void} Ничего не возвращает; при выключенном флаге календарь не монтируется.
+   * Запускает наблюдение за комнатой и отслеживает появление/смену CLIENT.rank после логина.
+   * @returns {void} Подключает DOM-наблюдатель для календаря или кнопки ⏭ модератора.
    */
   function startWhenEnabled() {
-    if (isFeatureEnabled()) {
+    if (isFeatureEnabled() || isRoomModerator()) {
       observeRoom();
-      return;
     }
-    const pollTimer = window.setInterval(() => {
-      if (!isFeatureEnabled()) return;
-      window.clearInterval(pollTimer);
-      observeRoom();
+    window.setInterval(() => {
+      const currentRank = typeof window.CLIENT?.rank === 'number' ? window.CLIENT.rank : null;
+      if (currentRank !== lastObservedRank) {
+        lastObservedRank = currentRank;
+        if (isObservingRoom) {
+          scheduleSync();
+        }
+      }
+      if (!isObservingRoom && (isFeatureEnabled() || isRoomModerator())) {
+        observeRoom();
+      }
     }, FEATURE_FLAG_POLL_MS);
   }
 

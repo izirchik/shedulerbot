@@ -33,6 +33,9 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     saveWatchedExclusions: (urls) => saveWatchedExclusions(db, urls),
     getPosterSettings: () => db.getPosterSettings(),
     savePosterSettings: (posterSettings) => savePosterSettings(db, posterSettings),
+    getPlaceholderSettings: () => db.getPlaceholderSettings(),
+    savePlaceholderSettings: (placeholderSettings) => savePlaceholderSettings(db, placeholderSettings),
+    setPlaceholderSkip: (actor, input) => setPlaceholderSkip(db, can, actor, input),
     list: () => db.listCalendarEvents(),
     listAdmin: () => db.listAdminEvents(),
   };
@@ -408,6 +411,89 @@ function validatePosterSettings(input) {
   return {
     showChipPosters: input.showChipPosters,
     showDialogPosters: input.showDialogPosters,
+  };
+}
+
+/**
+ * Проверяет и сохраняет настройки автоскипа прикреплённого видео-заглушки канала.
+ * @param {object} db RAM-состояние планировщика с методом savePlaceholderSettings.
+ * @param {*} input Объект с булевым skipPlaceholder и строкой placeholderUrl.
+ * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+ * @throws {Error} Бросает fail('invalid', ...) при неверном типе полей или некорректной ссылке.
+ */
+async function savePlaceholderSettings(db, input) {
+  const normalized = validatePlaceholderSettings(input);
+  const saved = await db.savePlaceholderSettings(normalized);
+  log.info(saved, 'Настройки автоскипа видео-заглушки сохранены');
+  return saved;
+}
+
+/**
+ * Переключает флаг автоскипа видео-заглушки по запросу подтверждённого модератора комнаты,
+ * не изменяя сохранённую ссылку видео-заглушки.
+ * @param {object} db RAM-состояние планировщика с методами чтения и сохранения настроек заглушки.
+ * @param {Function} can Фасад проверки прав пользователя.
+ * @param {object} actor Подтверждённая личность из Socket.IO или внутренний admin actor.
+ * @param {{skipPlaceholder?: boolean}} input Новое булево состояние переключателя.
+ * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки видео-заглушки.
+ * @throws {Error} Бросает fail('not_authorized' | 'forbidden' | 'invalid', ...) при отказе прав или неверных данных.
+ */
+async function setPlaceholderSkip(db, can, actor, input) {
+  checkPermission(can, actor, 'togglePlaceholderSkip');
+  if (!input || typeof input.skipPlaceholder !== 'boolean') {
+    throw fail('invalid', 'Нужно булево поле skipPlaceholder', { field: 'skipPlaceholder' });
+  }
+  const current = db.getPlaceholderSettings();
+  const saved = await savePlaceholderSettings(db, {
+    skipPlaceholder: input.skipPlaceholder,
+    placeholderUrl: current.placeholderUrl,
+  });
+  log.info(
+    { username: actor?.username, skipPlaceholder: saved.skipPlaceholder },
+    'Модератор переключил автоскип видео-заглушки',
+  );
+  return saved;
+}
+
+/**
+ * Проверяет переключатель и ссылку видео-заглушки канала.
+ * Пустая ссылка допускается только при выключенном автоскипе, чтобы можно было очистить поле;
+ * при включённом автоскипе требуется валидный абсолютный HTTP(S) URL.
+ * @param {*} input Входное тело запроса администратора.
+ * @returns {{skipPlaceholder: boolean, placeholderUrl: string}} Проверенные настройки видео-заглушки.
+ * @throws {Error} Бросает fail('invalid', ...) при отсутствии полей, превышении длины или неверном URL.
+ */
+function validatePlaceholderSettings(input) {
+  if (!input || typeof input !== 'object'
+    || typeof input.skipPlaceholder !== 'boolean'
+    || typeof input.placeholderUrl !== 'string') {
+    throw fail('invalid', 'Нужны булево поле skipPlaceholder и строковое поле placeholderUrl', {
+      field: 'placeholderSettings',
+    });
+  }
+  const placeholderUrl = input.placeholderUrl.trim();
+  if (placeholderUrl.length > MAX_EXCLUSION_LENGTH) {
+    throw fail('invalid', `Длина ссылки видео-заглушки не более ${MAX_EXCLUSION_LENGTH} символов`, {
+      field: 'placeholderUrl',
+    });
+  }
+  if (placeholderUrl.length === 0) {
+    if (input.skipPlaceholder) {
+      throw fail('invalid', 'Укажите ссылку видео-заглушки, чтобы включить автоскип', {
+        field: 'placeholderUrl',
+      });
+    }
+    return { skipPlaceholder: false, placeholderUrl: '' };
+  }
+  if (!parseMediaLink(placeholderUrl)) {
+    throw fail('invalid', 'Укажите корректную абсолютную ссылку HTTP или HTTPS для видео-заглушки', {
+      field: 'placeholderUrl',
+      received: short(placeholderUrl),
+    });
+  }
+  return {
+    skipPlaceholder: input.skipPlaceholder,
+    placeholderUrl,
   };
 }
 
