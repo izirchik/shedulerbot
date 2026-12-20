@@ -1110,6 +1110,7 @@ function eventColor(status) {
  * Формирует содержимое чипсов Недели и Дня полного календаря в порядке «название → время → точка статуса».
  * DOM-порядок и точка статуса задаются через eventContent, иначе Preact-рендер FullCalendar
  * затирает или переставляет узлы, добавленные в eventDidMount, при первом раскрытии и перерисовках.
+ * Для просмотренных событий (watched) точка статуса не добавляется.
  * Для компактного вида и Месяца возвращает true (штатная разметка FullCalendar).
  * @param {import('@fullcalendar/core').EventContentArg} contentArg Данные отрисовки события от FullCalendar.
  * @returns {true | {domNodes: Array<HTMLElement>}} True для штатного рендера либо DOM-каркас с названием, временем и точкой статуса.
@@ -1132,7 +1133,7 @@ function renderEventContent(contentArg) {
     time.textContent = contentArg.timeText;
     frame.append(time);
   }
-  if (shouldShowChipPoster(contentArg.event.extendedProps?.source)) {
+  if (shouldShowChipStatusDot(contentArg.event.extendedProps?.source)) {
     frame.append(createChipStatusDot());
   }
   return { domNodes: [frame] };
@@ -1140,6 +1141,7 @@ function renderEventContent(contentArg) {
 
 /**
  * Применяет цвет статуса или заблюренный постер-фон с точкой статуса к узлу события FullCalendar.
+ * У просмотренных событий (watched) круглая точка статуса не отображается.
  * Работает одинаково в полном и компактном календаре.
  * @param {HTMLElement} element Узел события FullCalendar.
  * @param {object | null | undefined} sourceEvent Исходная запись события.
@@ -1148,22 +1150,33 @@ function renderEventContent(contentArg) {
  */
 function applyEventChipAppearance(element, sourceEvent, viewType) {
   const status = sourceEvent?.status;
-  const posterUrl = state.posterSettings.showChipPosters
-      ? parseSafeHttpUrl(sourceEvent?.poster)
-      : null;
-  if (!posterUrl) {
+  if (!shouldShowChipPoster(sourceEvent)) {
     setEventColor(element, status);
     return;
   }
+  const posterUrl = parseSafeHttpUrl(sourceEvent?.poster);
   const color = eventColor(status);
   element.classList.add('fc-event--has-poster');
   element.style.removeProperty('background-color');
   element.style.removeProperty('border-color');
   element.style.setProperty('--event-poster-url', formatCssUrl(posterUrl));
   element.style.setProperty('--event-status-color', color);
+  if (!shouldShowChipStatusDot(sourceEvent)) {
+    element.querySelector('.fc-event-status-dot')?.remove();
+    return;
+  }
   if (viewType !== 'timeGridWeek' && viewType !== 'timeGridDay') {
     mountChipStatusDot(element);
   }
+}
+
+/**
+ * Проверяет, должна ли на чипсе с постер-фоном отображаться круглая точка статуса.
+ * @param {object | null | undefined} event Событие календаря.
+ * @returns {boolean} True для чипсов с постером всех статусов, кроме watched («Смотрели»).
+ */
+function shouldShowChipStatusDot(event) {
+  return shouldShowChipPoster(event) && event?.status !== 'watched';
 }
 
 /**
