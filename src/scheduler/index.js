@@ -222,6 +222,8 @@ function createSettingsApi(events, settingsListeners, placeholderSkipper) {
       });
       return saved;
     },
+    getParserCookies: () => events.getParserCookies(),
+    saveParserCookies: (parserCookies) => events.saveParserCookies(parserCookies),
     onSettingsChange: (listener) => settingsListeners.push(listener),
   };
 }

@@ -127,6 +127,33 @@
         <p id="placeholder-settings-error" class="error" role="alert" hidden></p>
       </div>
       <div class="settings-block">
+        <h3>Cookie сервиса-парсера</h3>
+        <p class="settings-hint">Строки Cookie для авторизации стороннего сервиса-парсера на HDRezka и Filmix.</p>
+        <label for="rezka-cookie-input">rezka cookie</label>
+        <input
+          id="rezka-cookie-input"
+          class="settings-text-input"
+          type="text"
+          placeholder="dle_user_id=...; dle_password=..."
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <label for="filmix-cookie-input">filmix cookie</label>
+        <input
+          id="filmix-cookie-input"
+          class="settings-text-input"
+          type="text"
+          placeholder="dle_user_id=...; dle_password=..."
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <div class="settings-actions">
+          <button id="save-parser-cookies" type="button">Сохранить</button>
+          <span id="parser-cookies-status" class="settings-status" role="status"></span>
+        </div>
+        <p id="parser-cookies-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="settings-block">
         <h3>Исключения</h3>
         <p class="settings-hint">Список URL-исключений для записи событий воспроизведения (через запятую).</p>
         <label for="watched-exclusions-input">URL-исключения</label>

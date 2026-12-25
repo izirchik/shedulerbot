@@ -188,6 +188,29 @@ function attachSettingsRoutes(router, config, scheduler) {
       response.json(await scheduler.savePlaceholderSettings(request.body));
     },
   ));
+
+  attachParserCookieRoutes(router, config, scheduler);
+}
+
+/**
+ * Подключает маршруты чтения и сохранения cookie стороннего сервиса-парсера (rezka_cookie и filmix_cookie).
+ * @param {import('express').Router} router Маршрутизатор admin API.
+ * @param {object} config Настройки публичного origin для проверки мутаций.
+ * @param {object} scheduler Фасад планировщика с RAM-кешем настроек.
+ * @returns {void} Регистрирует GET и PUT маршруты /settings/cookies.
+ */
+function attachParserCookieRoutes(router, config, scheduler) {
+  router.get('/settings/cookies', asyncRoute(
+    (_request, response) => {
+      response.json(scheduler.getParserCookies());
+    },
+  ));
+
+  router.put('/settings/cookies', requireAdminMutation(config), asyncRoute(
+    async (request, response) => {
+      response.json(await scheduler.saveParserCookies(request.body));
+    },
+  ));
 }
 
 /**

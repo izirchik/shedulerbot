@@ -11,6 +11,10 @@ const log = createLogger('scheduler/events');
 const MAX_WATCHED_EXCLUSIONS = 500;
 // Максимальная длина одного URL-исключения в символах, как у media_url событий.
 const MAX_EXCLUSION_LENGTH = 2000;
+// Максимальная длина одной строки Cookie в символах: покрывает полный заголовок Cookie браузера (до 16 КБ).
+const MAX_PARSER_COOKIE_LENGTH = 16_000;
+// Управляющие ASCII-символы (включая CR/LF), недопустимые в HTTP-заголовке Cookie.
+const COOKIE_CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 // Полная ссылка Кинопоиска в title: хранится целиком в kpid и вырезается из названия карточки.
 const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
 // Стандартный 11-символьный идентификатор ролика YouTube для безопасной сборки URL превью.
@@ -36,6 +40,8 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     getPlaceholderSettings: () => db.getPlaceholderSettings(),
     savePlaceholderSettings: (placeholderSettings) => savePlaceholderSettings(db, placeholderSettings),
     setPlaceholderSkip: (actor, input) => setPlaceholderSkip(db, can, actor, input),
+    getParserCookies: () => db.getParserCookies(),
+    saveParserCookies: (parserCookies) => saveParserCookies(db, parserCookies),
     list: () => db.listCalendarEvents(),
     listAdmin: () => db.listAdminEvents(),
   };
@@ -495,6 +501,69 @@ function validatePlaceholderSettings(input) {
     skipPlaceholder: input.skipPlaceholder,
     placeholderUrl,
   };
+}
+
+/**
+ * Проверяет и сохраняет строки cookie стороннего сервиса-парсера (rezka_cookie и filmix_cookie).
+ * Сами значения cookie в info-лог не выводятся, чтобы не раскрывать сессионные токены в буфере админки.
+ * @param {object} db RAM-состояние планировщика с методом saveParserCookies.
+ * @param {*} input Объект с полями rezkaCookie/filmixCookie (или rezka_cookie/filmix_cookie).
+ * @returns {Promise<{rezkaCookie: string, filmixCookie: string}>} Сохранённые строки cookie.
+ * @throws {Error} Бросает fail('invalid', ...) при неверном типе, управляющих символах или превышении длины.
+ */
+async function saveParserCookies(db, input) {
+  const normalized = validateParserCookies(input);
+  const saved = await db.saveParserCookies(normalized);
+  log.info({
+    hasRezkaCookie: saved.rezkaCookie.length > 0,
+    hasFilmixCookie: saved.filmixCookie.length > 0,
+  }, 'Настройки cookie сервиса-парсера сохранены');
+  return saved;
+}
+
+/**
+ * Валидирует пару строк cookie для HDRezka и Filmix.
+ * @param {*} input Входное тело запроса администратора.
+ * @returns {{rezkaCookie: string, filmixCookie: string}} Обрезанные проверенные строки cookie.
+ * @throws {Error} Бросает fail('invalid', ...) при отсутствии строковых полей или недопустимых символах.
+ */
+function validateParserCookies(input) {
+  if (!input || typeof input !== 'object') {
+    throw fail('invalid', 'Нужен объект со строками rezka_cookie и filmix_cookie', {
+      field: 'parserCookies',
+    });
+  }
+  const rawRezka = input.rezkaCookie !== undefined ? input.rezkaCookie : input.rezka_cookie;
+  const rawFilmix = input.filmixCookie !== undefined ? input.filmixCookie : input.filmix_cookie;
+  return {
+    rezkaCookie: validateSingleParserCookie(rawRezka, 'rezka_cookie'),
+    filmixCookie: validateSingleParserCookie(rawFilmix, 'filmix_cookie'),
+  };
+}
+
+/**
+ * Проверяет одну строку cookie на тип, максимальную длину и отсутствие управляющих байтов/переводов строк.
+ * @param {*} rawCookie Входное значение поля cookie.
+ * @param {string} fieldName Имя ключа настройки для сообщения об ошибке.
+ * @returns {string} Обрезанная строка cookie (пустая строка разрешена для очистки значения).
+ * @throws {Error} Бросает fail('invalid', ...) при невалидной строке.
+ */
+function validateSingleParserCookie(rawCookie, fieldName) {
+  if (typeof rawCookie !== 'string') {
+    throw fail('invalid', `Поле ${fieldName} должно быть строкой`, { field: fieldName });
+  }
+  const normalized = rawCookie.trim();
+  if (normalized.length > MAX_PARSER_COOKIE_LENGTH) {
+    throw fail('invalid', `Длина ${fieldName} не более ${MAX_PARSER_COOKIE_LENGTH} символов`, {
+      field: fieldName,
+    });
+  }
+  if (COOKIE_CONTROL_CHARS_PATTERN.test(normalized)) {
+    throw fail('invalid', `Поле ${fieldName} не должно содержать переводов строк или управляющих символов`, {
+      field: fieldName,
+    });
+  }
+  return normalized;
 }
 
 /**

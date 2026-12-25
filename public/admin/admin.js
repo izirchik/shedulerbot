@@ -10,6 +10,8 @@ let isSavingPosterSettings = false;
 let isPlaceholderUrlDirty = false;
 let isSavingPlaceholderSettings = false;
 let lastSavedPlaceholderSkip = true;
+let isParserCookiesDirty = false;
+let isSavingParserCookies = false;
 
 /**
  * Настраивает вкладки, кнопки и форму настроек, затем загружает состояние админки.
@@ -23,6 +25,16 @@ function initializeAdminPage() {
   document.querySelector('#refresh-admin').addEventListener('click', () => void refreshAdminPage(true));
   document.querySelector('#reconnect-bot').addEventListener('click', () => void reconnectBot());
   document.querySelector('#event-status-filter').addEventListener('change', renderAdminEvents);
+  registerSettingsControls();
+  void refreshAdminPage(true);
+  window.setInterval(() => void refreshAdminPage(), ADMIN_REFRESH_INTERVAL_MS);
+}
+
+/**
+ * Подключает обработчики всех элементов вкладки «Настройки».
+ * @returns {void} Регистрирует события ввода и сохранения настроек.
+ */
+function registerSettingsControls() {
   document.querySelector('#watched-exclusions-input').addEventListener('input', handleWatchedExclusionsInput);
   document.querySelector('#save-watched-exclusions').addEventListener('click', () => void saveWatchedExclusions());
   document.querySelector('#poster-chips-toggle').addEventListener('change', () => void savePosterSettings());
@@ -31,8 +43,11 @@ function initializeAdminPage() {
   document.querySelector('#placeholder-url-input').addEventListener('input', handlePlaceholderUrlInput);
   document.querySelector('#placeholder-url-input').addEventListener('keydown', handlePlaceholderUrlKeydown);
   document.querySelector('#save-placeholder-settings').addEventListener('click', () => void savePlaceholderSettings());
-  void refreshAdminPage(true);
-  window.setInterval(() => void refreshAdminPage(), ADMIN_REFRESH_INTERVAL_MS);
+  document.querySelector('#rezka-cookie-input').addEventListener('input', handleParserCookieInput);
+  document.querySelector('#rezka-cookie-input').addEventListener('keydown', handleParserCookieKeydown);
+  document.querySelector('#filmix-cookie-input').addEventListener('input', handleParserCookieInput);
+  document.querySelector('#filmix-cookie-input').addEventListener('keydown', handleParserCookieKeydown);
+  document.querySelector('#save-parser-cookies').addEventListener('click', () => void saveParserCookies());
 }
 
 /**
@@ -56,12 +71,13 @@ function showAdminTab(tabName) {
  */
 async function refreshAdminPage(forceReloadSettings = false) {
   try {
-    const [status, events, exclusions, posterSettings, placeholderSettings] = await Promise.all([
+    const [status, events, exclusions, posterSettings, placeholderSettings, parserCookies] = await Promise.all([
       fetchAdminApi('/status'),
       fetchAdminApi('/events'),
       fetchAdminApi('/settings/watched-exclusions'),
       fetchAdminApi('/settings/posters'),
       fetchAdminApi('/settings/placeholder'),
+      fetchAdminApi('/settings/cookies'),
     ]);
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
@@ -69,6 +85,7 @@ async function refreshAdminPage(forceReloadSettings = false) {
     renderWatchedExclusions(exclusions?.urls, forceReloadSettings);
     renderPosterSettings(posterSettings);
     renderPlaceholderSettings(placeholderSettings, forceReloadSettings);
+    renderParserCookies(parserCookies, forceReloadSettings);
     document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
       .map((entry) => JSON.stringify(entry))
@@ -228,6 +245,10 @@ function formatDatabaseReason(reason) {
     'update event': 'изменение события',
     'cancel event': 'отмена события',
     'admin retry failed event': 'повтор failed-события',
+    'get setting': 'чтение настройки',
+    'save setting': 'сохранение настройки',
+    'load parser cookies': 'загрузка cookie парсера',
+    'save parser cookies': 'сохранение cookie парсера',
     'query': 'общий SQL-запрос',
   };
   return reasons[reason] || reason || 'ещё не было';
@@ -612,6 +633,87 @@ async function savePlaceholderSettings() {
     isSavingPlaceholderSettings = false;
     skipToggle.disabled = false;
     urlInput.disabled = false;
+    saveButton.disabled = false;
+  }
+}
+
+/**
+ * Отмечает поля cookie сервиса-парсера изменёнными, чтобы фоновый refresh не затёр ввод администратора.
+ * @returns {void} Сбрасывает прошлый статус сохранения и скрывает ошибку.
+ */
+function handleParserCookieInput() {
+  isParserCookiesDirty = true;
+  document.querySelector('#parser-cookies-status').textContent = '';
+  document.querySelector('#parser-cookies-error').hidden = true;
+}
+
+/**
+ * Сохраняет строки cookie сервиса-парсера по нажатию Enter в любом из полей cookie.
+ * @param {KeyboardEvent} keyboardEvent Событие нажатия клавиши в поле cookie.
+ * @returns {void} Запускает сохранение без перезагрузки страницы.
+ */
+function handleParserCookieKeydown(keyboardEvent) {
+  if (keyboardEvent.key !== 'Enter') return;
+  keyboardEvent.preventDefault();
+  void saveParserCookies();
+}
+
+/**
+ * Заполняет поля rezka cookie и filmix cookie серверными значениями, если администратор сейчас их не редактирует.
+ * @param {{rezkaCookie?: string, filmixCookie?: string} | undefined} parserCookies Значения cookie с сервера.
+ * @param {boolean} [forceOverwrite=false] Принудительно перезаписывает поля при ручном обновлении страницы.
+ * @returns {void} Обновляет значения обоих текстовых полей.
+ */
+function renderParserCookies(parserCookies, forceOverwrite = false) {
+  if (isSavingParserCookies || !parserCookies) return;
+  const rezkaInput = document.querySelector('#rezka-cookie-input');
+  const filmixInput = document.querySelector('#filmix-cookie-input');
+  const isEditing = document.activeElement === rezkaInput || document.activeElement === filmixInput;
+  if (!forceOverwrite && (isParserCookiesDirty || isEditing)) {
+    return;
+  }
+  rezkaInput.value = typeof parserCookies.rezkaCookie === 'string' ? parserCookies.rezkaCookie : '';
+  filmixInput.value = typeof parserCookies.filmixCookie === 'string' ? parserCookies.filmixCookie : '';
+  isParserCookiesDirty = false;
+}
+
+/**
+ * Сохраняет строки rezka cookie и filmix cookie в таблицу settings через защищённый admin API.
+ * @returns {Promise<void>} Завершается после ответа сервера и синхронизации текстовых полей.
+ */
+async function saveParserCookies() {
+  const rezkaInput = document.querySelector('#rezka-cookie-input');
+  const filmixInput = document.querySelector('#filmix-cookie-input');
+  const saveButton = document.querySelector('#save-parser-cookies');
+  const statusElement = document.querySelector('#parser-cookies-status');
+  const errorElement = document.querySelector('#parser-cookies-error');
+  const payload = {
+    rezkaCookie: rezkaInput.value.trim(),
+    filmixCookie: filmixInput.value.trim(),
+  };
+  isSavingParserCookies = true;
+  rezkaInput.disabled = true;
+  filmixInput.disabled = true;
+  saveButton.disabled = true;
+  statusElement.textContent = 'Сохранение…';
+  errorElement.hidden = true;
+  try {
+    const saved = await fetchAdminApi('/settings/cookies', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    rezkaInput.value = typeof saved.rezkaCookie === 'string' ? saved.rezkaCookie : payload.rezkaCookie;
+    filmixInput.value = typeof saved.filmixCookie === 'string' ? saved.filmixCookie : payload.filmixCookie;
+    isParserCookiesDirty = false;
+    statusElement.textContent = 'Сохранено';
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+  } finally {
+    isSavingParserCookies = false;
+    rezkaInput.disabled = false;
+    filmixInput.disabled = false;
     saveButton.disabled = false;
   }
 }

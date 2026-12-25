@@ -350,7 +350,8 @@ select {
   font-size: 0.92rem;
 }
 
-#placeholder-url-input {
+#placeholder-url-input,
+.settings-text-input {
   width: 100%;
   padding: 10px;
   border: 1px solid #30363d;

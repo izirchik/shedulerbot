@@ -145,6 +145,14 @@ const DEFAULT_PLACEHOLDER_SETTINGS = Object.freeze({
   skipPlaceholder: true,
   placeholderUrl: DEFAULT_PLACEHOLDER_VIDEO_URL,
 });
+// Ключ таблицы settings со строкой Cookie для стороннего сервиса-парсера HDRezka (JSON-строка).
+const REZKA_COOKIE_KEY = 'rezka_cookie';
+// Ключ таблицы settings со строкой Cookie для стороннего сервиса-парсера Filmix (JSON-строка).
+const FILMIX_COOKIE_KEY = 'filmix_cookie';
+const DEFAULT_PARSER_COOKIES = Object.freeze({
+  rezkaCookie: '',
+  filmixCookie: '',
+});
 
 /**
  * Создаёт пул PostgreSQL, проверяет схему и возвращает интерфейс доступа к данным.
@@ -789,6 +797,89 @@ function buildSettingsQueries(pool) {
       );
       return normalizePlaceholderSettings(saved);
     },
+    /**
+     * Читает строки cookie стороннего сервиса-парсера (ключи rezka_cookie и filmix_cookie).
+     * @returns {Promise<{rezkaCookie: string, filmixCookie: string}>} Нормализованные строки cookie.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadParserCookies: () => loadParserCookies(pool),
+    /**
+     * Сохраняет строки cookie стороннего сервиса-парсера в ключи rezka_cookie и filmix_cookie.
+     * @param {{rezkaCookie: string, filmixCookie: string}} parserCookies Проверенные строки cookie.
+     * @returns {Promise<{rezkaCookie: string, filmixCookie: string}>} Сохранённые нормализованные строки cookie.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveParserCookies: (parserCookies) => saveParserCookies(pool, parserCookies),
+  };
+}
+
+/**
+ * Читает строки rezka_cookie и filmix_cookie из таблицы settings одним SQL-запросом.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {Promise<{rezkaCookie: string, filmixCookie: string}>} Значения cookie (пустые строки, если ключи ещё не созданы).
+ * @throws {Error} Если SELECT завершился ошибкой.
+ */
+async function loadParserCookies(pool) {
+  const sql = 'SELECT key, value FROM settings WHERE key = ANY($1::text[]);';
+  const result = await queryWithTrace(
+    pool,
+    sql,
+    [[REZKA_COOKIE_KEY, FILMIX_COOKIE_KEY]],
+    'load parser cookies',
+  );
+  const rowsByKey = new Map(result.rows.map((row) => [row.key, row.value]));
+  return normalizeParserCookies({
+    rezkaCookie: rowsByKey.get(REZKA_COOKIE_KEY),
+    filmixCookie: rowsByKey.get(FILMIX_COOKIE_KEY),
+  });
+}
+
+/**
+ * Сохраняет строки rezka_cookie и filmix_cookie в таблицу settings одним атомарным UPSERT.
+ * Значения сериализуются через JSON.stringify, чтобы в колонку JSONB записались скалярные JSON-строки.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {{rezkaCookie?: string, filmixCookie?: string}} parserCookies Проверенные строки cookie.
+ * @returns {Promise<{rezkaCookie: string, filmixCookie: string}>} Сохранённые нормализованные значения из БД.
+ * @throws {Error} Если UPSERT завершился ошибкой.
+ */
+async function saveParserCookies(pool, parserCookies) {
+  const normalized = normalizeParserCookies(parserCookies);
+  const sql = `INSERT INTO settings (key, value, updated_at)
+    VALUES ($1, $2::jsonb, now()), ($3, $4::jsonb, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+    RETURNING key, value;`;
+  const params = [
+    REZKA_COOKIE_KEY,
+    JSON.stringify(normalized.rezkaCookie),
+    FILMIX_COOKIE_KEY,
+    JSON.stringify(normalized.filmixCookie),
+  ];
+  const result = await queryWithTrace(pool, sql, params, 'save parser cookies');
+  const rowsByKey = new Map(result.rows.map((row) => [row.key, row.value]));
+  return normalizeParserCookies({
+    rezkaCookie: rowsByKey.get(REZKA_COOKIE_KEY),
+    filmixCookie: rowsByKey.get(FILMIX_COOKIE_KEY),
+  });
+}
+
+/**
+ * Приводит сырое JSONB-значение одной строки cookie к обрезанной строке.
+ * @param {*} value Сырое значение из БД или входного объекта.
+ * @returns {string} Строка cookie либо пустая строка.
+ */
+function normalizeCookieValue(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Приводит объект настроек cookie парсера к паре строковых полей rezkaCookie и filmixCookie.
+ * @param {*} value Сырое значение настроек cookie.
+ * @returns {{rezkaCookie: string, filmixCookie: string}} Нормализованные строки cookie.
+ */
+function normalizeParserCookies(value) {
+  return {
+    rezkaCookie: normalizeCookieValue(value?.rezkaCookie ?? value?.rezka_cookie),
+    filmixCookie: normalizeCookieValue(value?.filmixCookie ?? value?.filmix_cookie),
   };
 }
 
@@ -874,8 +965,11 @@ async function closePool(pool, state) {
 }
 
 export {
+  DEFAULT_PARSER_COOKIES,
   DEFAULT_PLACEHOLDER_SETTINGS,
   DEFAULT_PLACEHOLDER_VIDEO_URL,
+  FILMIX_COOKIE_KEY,
+  REZKA_COOKIE_KEY,
   createDatabaseTelemetry,
   createDb,
   getDatabaseStatus,

@@ -586,7 +586,7 @@ function mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth) {
   app.use(
       '/admin/api',
       setPrivatePageHeaders,
-      express.json({ limit: '10kb', strict: true }),
+      express.json({ limit: '64kb', strict: true }),
       createAdminRouter({ config, bot, scheduler, db }),
   );
 }
