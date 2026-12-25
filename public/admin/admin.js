@@ -62,22 +62,26 @@ function showAdminTab(tabName) {
   for (const button of document.querySelectorAll('[data-tab]')) {
     button.setAttribute('aria-selected', String(button.dataset.tab === tabName));
   }
+  if (tabName === 'settings') {
+    void loadParserCookies(false);
+  }
 }
 
 /**
- * Загружает состояние системы, список событий и URL-исключения через защищённый API.
- * @param {boolean} [forceReloadSettings=false] Принудительно перезаписывает поле исключений при ручном обновлении.
+ * Загружает состояние системы, список событий и RAM-настройки через защищённый API.
+ * Cookie стороннего парсера не хранятся в RAM и читаются из БД только при открытой вкладке «Настройки».
+ * @param {boolean} [forceReloadSettings=false] Принудительно перезаписывает редактируемые поля при ручном обновлении.
  * @returns {Promise<void>} Завершается после обновления всех разделов.
  */
 async function refreshAdminPage(forceReloadSettings = false) {
   try {
-    const [status, events, exclusions, posterSettings, placeholderSettings, parserCookies] = await Promise.all([
+    const isSettingsTabOpen = !document.querySelector('#tab-settings').hidden;
+    const [status, events, exclusions, posterSettings, placeholderSettings] = await Promise.all([
       fetchAdminApi('/status'),
       fetchAdminApi('/events'),
       fetchAdminApi('/settings/watched-exclusions'),
       fetchAdminApi('/settings/posters'),
       fetchAdminApi('/settings/placeholder'),
-      fetchAdminApi('/settings/cookies'),
     ]);
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
@@ -85,7 +89,9 @@ async function refreshAdminPage(forceReloadSettings = false) {
     renderWatchedExclusions(exclusions?.urls, forceReloadSettings);
     renderPosterSettings(posterSettings);
     renderPlaceholderSettings(placeholderSettings, forceReloadSettings);
-    renderParserCookies(parserCookies, forceReloadSettings);
+    if (forceReloadSettings && isSettingsTabOpen) {
+      await loadParserCookies(true);
+    }
     document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
       .map((entry) => JSON.stringify(entry))
@@ -656,6 +662,23 @@ function handleParserCookieKeydown(keyboardEvent) {
   if (keyboardEvent.key !== 'Enter') return;
   keyboardEvent.preventDefault();
   void saveParserCookies();
+}
+
+/**
+ * Запрашивает текущие строки rezka_cookie и filmix_cookie напрямую из БД по требованию вкладки «Настройки».
+ * @param {boolean} [forceOverwrite=false] Принудительно перезаписывает поля при ручном обновлении.
+ * @returns {Promise<void>} Завершается после чтения значений или показа ошибки.
+ */
+async function loadParserCookies(forceOverwrite = false) {
+  const errorElement = document.querySelector('#parser-cookies-error');
+  try {
+    const parserCookies = await fetchAdminApi('/settings/cookies');
+    errorElement.hidden = true;
+    renderParserCookies(parserCookies, forceOverwrite);
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+  }
 }
 
 /**

@@ -288,7 +288,7 @@ CyTube не принимает idempotency key для <code>queue</code> и <cod
 | Выполнение | <code>status</code>, <code>attempts</code>, <code>locked_at</code>, <code>executed_at</code>, <code>error_message</code> |
 | Автор и версия | <code>created_by</code>, <code>version</code>, <code>created_at</code>, <code>updated_at</code> |
 
-SQL-запросы находятся в <code>src/db.js</code> и используют параметры, а не конкатенацию пользовательских значений. Изменение события передаёт его <code>version</code>: если клиент редактирует устаревшую версию, сервер возвращает <code>conflict</code>. Настройки админ-панели (постеры календаря, автоскип видео-заглушки, URL-исключения просмотров, а также строки <code>rezka_cookie</code> и <code>filmix_cookie</code> для стороннего сервиса-парсера) хранятся в таблице <code>settings</code> (<code>key TEXT PRIMARY KEY, value JSONB NOT NULL</code>) и кешируются в RAM планировщика.
+SQL-запросы находятся в <code>src/db.js</code> и используют параметры, а не конкатенацию пользовательских значений. Изменение события передаёт его <code>version</code>: если клиент редактирует устаревшую версию, сервер возвращает <code>conflict</code>. Настройки самого планировщика (постеры календаря, автоскип видео-заглушки, URL-исключения просмотров) хранятся в таблице <code>settings</code> (<code>key TEXT PRIMARY KEY, value JSONB NOT NULL</code>) и кешируются в RAM, а строки <code>rezka_cookie</code> и <code>filmix_cookie</code> для стороннего сервиса-парсера в RAM не загружаются и читаются/редактируются из админ-панели напрямую в таблице <code>settings</code>.
 
 ## Требования
 

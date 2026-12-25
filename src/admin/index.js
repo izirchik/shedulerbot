@@ -6,6 +6,10 @@ import { createLogger, getRecentLogs } from '../logger.js';
 
 const log = createLogger('admin');
 const ADMIN_ACTOR = Object.freeze({ username: 'admin', rank: 0, isAdmin: true });
+// Максимальная длина одной строки Cookie в символах: покрывает полный заголовок Cookie браузера (до 16 КБ).
+const MAX_PARSER_COOKIE_LENGTH = 16_000;
+// Управляющие ASCII-символы (включая CR/LF), недопустимые в HTTP-заголовке Cookie.
+const COOKIE_CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 
 /**
  * Создаёт защищённый HTTP API админки для состояния, календаря и действий администратора.
@@ -16,7 +20,7 @@ function createAdminRouter({ config, bot, scheduler, db }) {
   const router = express.Router();
   attachStatusRoutes(router, bot, scheduler, db);
   attachEventRoutes(router, config, scheduler);
-  attachSettingsRoutes(router, config, scheduler);
+  attachSettingsRoutes(router, config, scheduler, db);
   attachBotRoutes(router, config, bot);
   router.use(reportAdminError);
   return router;
@@ -148,10 +152,11 @@ function attachEventRoutes(router, config, scheduler) {
  * Подключает чтение и сохранение настроек приложения (таблица settings).
  * @param {import('express').Router} router Маршрутизатор admin API.
  * @param {object} config Настройки публичного origin.
- * @param {object} scheduler Фасад планировщика с RAM-кешем настроек.
+ * @param {object} scheduler Фасад планировщика с RAM-кешем настроек шедулера.
+ * @param {object} db Фасад БД для прямого чтения и записи настроек стороннего парсера.
  * @returns {void} Регистрирует GET и PUT маршруты настроек.
  */
-function attachSettingsRoutes(router, config, scheduler) {
+function attachSettingsRoutes(router, config, scheduler, db) {
   router.get('/settings/watched-exclusions', asyncRoute(
     (_request, response) => {
       response.json({ urls: scheduler.getWatchedExclusions() });
@@ -189,28 +194,84 @@ function attachSettingsRoutes(router, config, scheduler) {
     },
   ));
 
-  attachParserCookieRoutes(router, config, scheduler);
+  attachParserCookieRoutes(router, config, db);
 }
 
 /**
- * Подключает маршруты чтения и сохранения cookie стороннего сервиса-парсера (rezka_cookie и filmix_cookie).
+ * Подключает маршруты прямого чтения и сохранения cookie стороннего сервиса-парсера в БД (без RAM-кеша).
  * @param {import('express').Router} router Маршрутизатор admin API.
  * @param {object} config Настройки публичного origin для проверки мутаций.
- * @param {object} scheduler Фасад планировщика с RAM-кешем настроек.
+ * @param {object} db Фасад PostgreSQL с методами loadParserCookies и saveParserCookies.
  * @returns {void} Регистрирует GET и PUT маршруты /settings/cookies.
  */
-function attachParserCookieRoutes(router, config, scheduler) {
+function attachParserCookieRoutes(router, config, db) {
   router.get('/settings/cookies', asyncRoute(
-    (_request, response) => {
-      response.json(scheduler.getParserCookies());
+    async (_request, response) => {
+      response.json(await db.loadParserCookies());
     },
   ));
 
   router.put('/settings/cookies', requireAdminMutation(config), asyncRoute(
     async (request, response) => {
-      response.json(await scheduler.saveParserCookies(request.body));
+      const normalized = validateParserCookies(request.body);
+      const saved = await db.saveParserCookies(normalized);
+      log.info({
+        hasRezkaCookie: saved.rezkaCookie.length > 0,
+        hasFilmixCookie: saved.filmixCookie.length > 0,
+      }, 'Настройки cookie сервиса-парсера сохранены');
+      response.json(saved);
     },
   ));
+}
+
+/**
+ * Валидирует пару строк cookie (rezka_cookie и filmix_cookie) для стороннего сервиса-парсера.
+ * @param {*} input Тело PUT-запроса администратора.
+ * @returns {{rezkaCookie: string, filmixCookie: string}} Обрезанные проверенные строки cookie.
+ * @throws {Error} Бросает ошибку с code = 'invalid' при неверных типах, длине или управляющих символах.
+ */
+function validateParserCookies(input) {
+  if (!input || typeof input !== 'object') {
+    throw createAdminValidationError('Нужен объект со строками rezka_cookie и filmix_cookie');
+  }
+  const rawRezka = input.rezkaCookie !== undefined ? input.rezkaCookie : input.rezka_cookie;
+  const rawFilmix = input.filmixCookie !== undefined ? input.filmixCookie : input.filmix_cookie;
+  return {
+    rezkaCookie: validateSingleParserCookie(rawRezka, 'rezka_cookie'),
+    filmixCookie: validateSingleParserCookie(rawFilmix, 'filmix_cookie'),
+  };
+}
+
+/**
+ * Проверяет одну строку cookie на тип, максимальную длину и отсутствие переводов строк/управляющих байтов.
+ * @param {*} rawCookie Входное значение поля cookie.
+ * @param {string} fieldName Имя ключа настройки в таблице settings.
+ * @returns {string} Обрезанная строка cookie (пустая строка разрешена).
+ * @throws {Error} Бросает ошибку с code = 'invalid' при некорректном значении.
+ */
+function validateSingleParserCookie(rawCookie, fieldName) {
+  if (typeof rawCookie !== 'string') {
+    throw createAdminValidationError(`Поле ${fieldName} должно быть строкой`);
+  }
+  const normalized = rawCookie.trim();
+  if (normalized.length > MAX_PARSER_COOKIE_LENGTH) {
+    throw createAdminValidationError(`Длина ${fieldName} не более ${MAX_PARSER_COOKIE_LENGTH} символов`);
+  }
+  if (COOKIE_CONTROL_CHARS_PATTERN.test(normalized)) {
+    throw createAdminValidationError(`Поле ${fieldName} не должно содержать переводов строк или управляющих символов`);
+  }
+  return normalized;
+}
+
+/**
+ * Создаёт ошибку валидации admin API с машинным кодом invalid (HTTP 400).
+ * @param {string} message Понятное сообщение для администратора.
+ * @returns {Error & {code: string}} Экземпляр ошибки валидации.
+ */
+function createAdminValidationError(message) {
+  const error = new Error(message);
+  error.code = 'invalid';
+  return error;
 }
 
 /**

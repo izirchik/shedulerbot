@@ -2,7 +2,7 @@
 // Загружает и сохраняет события через db.js; не выполняет запросов на каждом тике.
 // Внешнее выполнение защищается сохранённым processing до обращения к CyTube.
 
-import { DEFAULT_PARSER_COOKIES, DEFAULT_PLACEHOLDER_SETTINGS } from '../db.js';
+import { DEFAULT_PLACEHOLDER_SETTINGS } from '../db.js';
 import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/state');
@@ -38,7 +38,6 @@ function createSchedulerState({ db, now = getCurrentTime }) {
     watchedUrlExclusions: [],
     posterSettings: { showChipPosters: true, showDialogPosters: true },
     placeholderSettings: { ...DEFAULT_PLACEHOLDER_SETTINGS },
-    parserCookies: { ...DEFAULT_PARSER_COOKIES },
   };
   let isInitialized = false;
 
@@ -54,7 +53,6 @@ function createSchedulerState({ db, now = getCurrentTime }) {
     ...createWatchedApi(db, events, settings, now, () => isInitialized),
     ...createPosterSettingsApi(db, settings, () => isInitialized),
     ...createPlaceholderSettingsApi(db, settings, () => isInitialized),
-    ...createParserCookiesApi(db, settings, () => isInitialized),
     /**
      * Загружает начальное расписание и восстанавливает прерванные попытки.
      * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
@@ -348,39 +346,6 @@ function createPlaceholderSettingsApi(db, settings, isInitialized) {
 }
 
 /**
- * Создаёт методы чтения и сохранения cookie стороннего сервиса-парсера с RAM-кешем.
- * @param {object} db Интерфейс SQL-операций настроек.
- * @param {{parserCookies: {rezkaCookie: string, filmixCookie: string}}} settings RAM-кеш настроек.
- * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
- * @returns {object} Методы getParserCookies и saveParserCookies.
- */
-function createParserCookiesApi(db, settings, isInitialized) {
-  return {
-    /**
-     * Возвращает копию строк cookie сервиса-парсера из RAM.
-     * @returns {{rezkaCookie: string, filmixCookie: string}} Текущие строки rezka и filmix cookie.
-     * @throws {Error} Если RAM-состояние ещё не инициализировано.
-     */
-    getParserCookies: () => {
-      assertInitialized(isInitialized());
-      return { ...settings.parserCookies };
-    },
-    /**
-     * Сохраняет строки cookie сервиса-парсера в БД и обновляет RAM после подтверждения.
-     * @param {{rezkaCookie: string, filmixCookie: string}} parserCookies Проверенные строки cookie.
-     * @returns {Promise<{rezkaCookie: string, filmixCookie: string}>} Сохранённые строки cookie.
-     * @throws {Error} Если RAM-состояние не инициализировано или UPSERT завершился ошибкой.
-     */
-    saveParserCookies: async (parserCookies) => {
-      assertInitialized(isInitialized());
-      const saved = await db.saveParserCookies(parserCookies);
-      settings.parserCookies = { ...saved };
-      return { ...settings.parserCookies };
-    },
-  };
-}
-
-/**
  * Ищет незавершённую (end_at в будущем) запись просмотра указанного медиа.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
  * @param {string} mediaType Тип медиа CyTube.
@@ -443,9 +408,6 @@ async function loadInitialSettings(db, settings) {
   settings.placeholderSettings = db.loadPlaceholderSettings
     ? await db.loadPlaceholderSettings()
     : { ...DEFAULT_PLACEHOLDER_SETTINGS };
-  settings.parserCookies = db.loadParserCookies
-    ? await db.loadParserCookies()
-    : { ...DEFAULT_PARSER_COOKIES };
 }
 
 /**
