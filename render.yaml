@@ -49,3 +49,9 @@ services:
         sync: false
       - key: BOT_RESPONSE_ERROR_MESSAGE
         sync: false
+      - key: MOOVIEAPI_URL
+        sync: false
+      - key: MOOVIEAPI_API_KEY
+        sync: false
+      - key: MOOVIEAPI_LOGS_TOKEN
+        sync: false

@@ -564,7 +564,7 @@ function notifyAdminCalendarPosterSettings(posterSettings) {
 }
 
 /**
- * Отмечает поле ссылки видео-заглушки изменённым, чтобы фоновый refresh не затёр несохранённый ввод.
+ * Отмечает поле ссылок видео-заглушки изменённым, чтобы фоновый refresh не затёр несохранённый ввод.
  * @returns {void} Сбрасывает прошлый статус сохранения и скрывает ошибку.
  */
 function handlePlaceholderUrlInput() {
@@ -574,21 +574,21 @@ function handlePlaceholderUrlInput() {
 }
 
 /**
- * Сохраняет настройки видео-заглушки по нажатию Enter в поле ссылки.
- * @param {KeyboardEvent} keyboardEvent Событие нажатия клавиши в поле URL.
+ * Сохраняет настройки видео-заглушки по сочетанию Ctrl+Enter / Cmd+Enter в многострочном поле ссылок.
+ * @param {KeyboardEvent} keyboardEvent Событие нажатия клавиши в поле ссылок.
  * @returns {void} Запускает сохранение без перезагрузки страницы.
  */
 function handlePlaceholderUrlKeydown(keyboardEvent) {
-  if (keyboardEvent.key !== 'Enter') return;
+  if (keyboardEvent.key !== 'Enter' || (!keyboardEvent.ctrlKey && !keyboardEvent.metaKey)) return;
   keyboardEvent.preventDefault();
   void savePlaceholderSettings();
 }
 
 /**
- * Синхронизирует переключатель и поле ссылки видео-заглушки с состоянием сервера.
- * @param {{skipPlaceholder?: boolean, placeholderUrl?: string} | undefined} placeholderSettings Настройки с сервера.
- * @param {boolean} [forceOverwrite=false] Принудительно перезаписывает поле URL даже при несохранённых правках.
- * @returns {void} Обновляет переключатель и, если поле не редактируется, значение URL.
+ * Синхронизирует переключатель и поле ссылок видео-заглушки с состоянием сервера.
+ * @param {{skipPlaceholder?: boolean, placeholderUrls?: Array<string>, placeholderUrl?: string} | undefined} placeholderSettings Настройки с сервера.
+ * @param {boolean} [forceOverwrite=false] Принудительно перезаписывает поле ссылок даже при несохранённых правках.
+ * @returns {void} Обновляет переключатель и, если поле не редактируется, список URL через запятую.
  */
 function renderPlaceholderSettings(placeholderSettings, forceOverwrite = false) {
   if (isSavingPlaceholderSettings || !placeholderSettings) return;
@@ -600,14 +600,13 @@ function renderPlaceholderSettings(placeholderSettings, forceOverwrite = false) 
   if (!forceOverwrite && (isPlaceholderUrlDirty || document.activeElement === urlInput)) {
     return;
   }
-  urlInput.value = typeof placeholderSettings.placeholderUrl === 'string'
-    ? placeholderSettings.placeholderUrl
-    : '';
+  urlInput.value = formatPlaceholderUrls(resolvePlaceholderUrlsFromSettings(placeholderSettings));
   isPlaceholderUrlDirty = false;
 }
 
+// Конвейер сохранения заглушек: parsePlaceholderUrlsInput → PUT /settings/placeholder → formatPlaceholderUrls.
 /**
- * Сохраняет переключатель автоскипа и ссылку видео-заглушки через защищённый admin API.
+ * Сохраняет переключатель автоскипа и массив ссылок видео-заглушки через защищённый admin API.
  * @returns {Promise<void>} Завершается после ответа сервера и синхронизации контролов.
  */
 async function savePlaceholderSettings() {
@@ -616,9 +615,10 @@ async function savePlaceholderSettings() {
   const saveButton = document.querySelector('#save-placeholder-settings');
   const statusElement = document.querySelector('#placeholder-settings-status');
   const errorElement = document.querySelector('#placeholder-settings-error');
+  const placeholderUrls = parsePlaceholderUrlsInput(urlInput.value);
   const payload = {
     skipPlaceholder: skipToggle.checked,
-    placeholderUrl: urlInput.value.trim(),
+    placeholderUrls,
   };
   isSavingPlaceholderSettings = true;
   skipToggle.disabled = true;
@@ -632,11 +632,12 @@ async function savePlaceholderSettings() {
       body: JSON.stringify(payload),
     });
     const skipEnabled = saved.skipPlaceholder !== false;
+    const savedUrls = resolvePlaceholderUrlsFromSettings(saved, placeholderUrls);
     lastSavedPlaceholderSkip = skipEnabled;
     skipToggle.checked = skipEnabled;
-    urlInput.value = typeof saved.placeholderUrl === 'string' ? saved.placeholderUrl : payload.placeholderUrl;
+    urlInput.value = formatPlaceholderUrls(savedUrls);
     isPlaceholderUrlDirty = false;
-    statusElement.textContent = 'Сохранено';
+    statusElement.textContent = `Сохранено (${savedUrls.length})`;
   } catch (error) {
     skipToggle.checked = lastSavedPlaceholderSkip;
     errorElement.textContent = error.message;
@@ -648,6 +649,44 @@ async function savePlaceholderSettings() {
     urlInput.disabled = false;
     saveButton.disabled = false;
   }
+}
+
+/**
+ * Разбирает строку ссылок видео-заглушки по запятой, обрезает пробелы и отбрасывает пустые элементы.
+ * @param {string} rawValue Содержимое поля ссылок видео-заглушки.
+ * @returns {Array<string>} Очищенный массив URL видео-заглушки для отправки на сервер.
+ */
+function parsePlaceholderUrlsInput(rawValue) {
+  return String(rawValue || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+/**
+ * Соединяет массив ссылок видео-заглушки в строку через запятую с пробелом.
+ * @param {Array<string> | undefined} urls Список ссылок видео-заглушки.
+ * @returns {string} Строка значений для отображения в поле ввода.
+ */
+function formatPlaceholderUrls(urls) {
+  if (!Array.isArray(urls)) return '';
+  return urls.join(', ');
+}
+
+/**
+ * Извлекает массив ссылок видео-заглушки из ответа сервера с поддержкой прежнего поля placeholderUrl.
+ * @param {{placeholderUrls?: Array<string>, placeholderUrl?: string} | undefined} placeholderSettings Объект настроек.
+ * @param {Array<string>} [fallbackUrls=[]] Запасной список ссылок, если сервер не вернул поле.
+ * @returns {Array<string>} Нормализованный массив строк URL.
+ */
+function resolvePlaceholderUrlsFromSettings(placeholderSettings, fallbackUrls = []) {
+  if (Array.isArray(placeholderSettings?.placeholderUrls)) {
+    return placeholderSettings.placeholderUrls;
+  }
+  if (typeof placeholderSettings?.placeholderUrl === 'string') {
+    return parsePlaceholderUrlsInput(placeholderSettings.placeholderUrl);
+  }
+  return fallbackUrls;
 }
 
 /**

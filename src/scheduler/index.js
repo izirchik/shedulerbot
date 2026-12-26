@@ -197,8 +197,8 @@ function createSettingsApi(events, settingsListeners, placeholderSkipper) {
     getPlaceholderSettings: () => events.getPlaceholderSettings(),
     /**
      * Сохраняет настройки автоскипа видео-заглушки, рассылает новое состояние флага и проверяет плейлист.
-     * @param {*} placeholderSettings Переключатель skipPlaceholder и ссылка placeholderUrl.
-     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+     * @param {*} placeholderSettings Переключатель skipPlaceholder и массив ссылок placeholderUrls.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Сохранённые настройки.
      */
     savePlaceholderSettings: async (placeholderSettings) => {
       const saved = await events.savePlaceholderSettings(placeholderSettings);
@@ -212,7 +212,7 @@ function createSettingsApi(events, settingsListeners, placeholderSkipper) {
      * Переключает флаг автоскипа видео-заглушки от имени модератора комнаты, рассылает флаг и проверяет плейлист.
      * @param {object} actor Подтверждённый модератор комнаты.
      * @param {{skipPlaceholder?: boolean}} input Новое состояние автоскипа.
-     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Сохранённые настройки.
      */
     setPlaceholderSkip: async (actor, input) => {
       const saved = await events.setPlaceholderSkip(actor, input);

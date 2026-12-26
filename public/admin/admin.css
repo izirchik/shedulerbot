@@ -350,7 +350,6 @@ select {
   font-size: 0.92rem;
 }
 
-#placeholder-url-input,
 .settings-text-input {
   width: 100%;
   padding: 10px;
@@ -360,6 +359,7 @@ select {
   color: #e6edf3;
 }
 
+#placeholder-url-input,
 #watched-exclusions-input {
   width: 100%;
   min-height: 120px;
@@ -369,6 +369,10 @@ select {
   background: #0d1117;
   color: #e6edf3;
   resize: vertical;
+}
+
+#placeholder-url-input {
+  min-height: 84px;
 }
 
 .settings-actions {

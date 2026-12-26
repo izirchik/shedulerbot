@@ -15,8 +15,10 @@ const DEFAULT_MIN_ADMIN_RANK = 3;
 // Границы допустимого ранга CyTube для кнопки «Админ» (0 — гость, 255 — SiteAdmin).
 const MIN_ALLOWED_ADMIN_RANK = 0;
 const MAX_ALLOWED_ADMIN_RANK = 255;
-// Максимальная длина одного URL-исключения в символах, как у media_url событий.
+// Максимальная длина одного URL-исключения или ссылки видео-заглушки в символах, как у media_url событий.
 const MAX_EXCLUSION_LENGTH = 2000;
+// Максимальное число ссылок видео-заглушки канала: защита от раздувания JSONB и лишних проверок плейлиста.
+const MAX_PLACEHOLDER_URLS = 100;
 // Полная ссылка Кинопоиска в title: хранится целиком в kpid и вырезается из названия карточки.
 const KINOPOISK_URL_PATTERN = /https?:\/\/(?:www\.)?kinopoisk\.ru\/\S+/i;
 // Стандартный 11-символьный идентификатор ролика YouTube для безопасной сборки URL превью.
@@ -424,27 +426,31 @@ function validatePosterSettings(input) {
 }
 
 /**
- * Проверяет и сохраняет настройки автоскипа прикреплённого видео-заглушки канала.
+ * Проверяет и сохраняет настройки автоскипа прикреплённых видео-заглушек канала.
  * @param {object} db RAM-состояние планировщика с методом savePlaceholderSettings.
- * @param {*} input Объект с булевым skipPlaceholder и строкой placeholderUrl.
- * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
- * @throws {Error} Бросает fail('invalid', ...) при неверном типе полей или некорректной ссылке.
+ * @param {*} input Объект с булевым skipPlaceholder и списком ссылок placeholderUrls (или строкой через запятую).
+ * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Сохранённые настройки.
+ * @throws {Error} Бросает fail('invalid', ...) при неверном типе полей или некорректных ссылках.
  */
 async function savePlaceholderSettings(db, input) {
   const normalized = validatePlaceholderSettings(input);
   const saved = await db.savePlaceholderSettings(normalized);
-  log.info(saved, 'Настройки автоскипа видео-заглушки сохранены');
+  log.info({
+    skipPlaceholder: saved.skipPlaceholder,
+    count: saved.placeholderUrls.length,
+    placeholderUrls: short(saved.placeholderUrls),
+  }, 'Настройки автоскипа видео-заглушки сохранены');
   return saved;
 }
 
 /**
  * Переключает флаг автоскипа видео-заглушки по запросу подтверждённого модератора комнаты,
- * не изменяя сохранённую ссылку видео-заглушки.
+ * не изменяя сохранённый список ссылок видео-заглушки.
  * @param {object} db RAM-состояние планировщика с методами чтения и сохранения настроек заглушки.
  * @param {Function} can Фасад проверки прав пользователя.
  * @param {object} actor Подтверждённая личность из Socket.IO или внутренний admin actor.
  * @param {{skipPlaceholder?: boolean}} input Новое булево состояние переключателя.
- * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки видео-заглушки.
+ * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Сохранённые настройки видео-заглушки.
  * @throws {Error} Бросает fail('not_authorized' | 'forbidden' | 'invalid', ...) при отказе прав или неверных данных.
  */
 async function setPlaceholderSkip(db, can, actor, input) {
@@ -455,7 +461,7 @@ async function setPlaceholderSkip(db, can, actor, input) {
   const current = db.getPlaceholderSettings();
   const saved = await savePlaceholderSettings(db, {
     skipPlaceholder: input.skipPlaceholder,
-    placeholderUrl: current.placeholderUrl,
+    placeholderUrls: current.placeholderUrls,
   });
   log.info(
     { username: actor?.username, skipPlaceholder: saved.skipPlaceholder },
@@ -465,45 +471,79 @@ async function setPlaceholderSkip(db, can, actor, input) {
 }
 
 /**
- * Проверяет переключатель и ссылку видео-заглушки канала.
- * Пустая ссылка допускается только при выключенном автоскипе, чтобы можно было очистить поле;
- * при включённом автоскипе требуется валидный абсолютный HTTP(S) URL.
+ * Проверяет переключатель и массив ссылок видео-заглушки канала.
+ * Пустой список допускается только при выключенном автоскипе, чтобы можно было очистить поле;
+ * при включённом автоскипе требуется хотя бы один валидный абсолютный HTTP(S) URL.
  * @param {*} input Входное тело запроса администратора.
- * @returns {{skipPlaceholder: boolean, placeholderUrl: string}} Проверенные настройки видео-заглушки.
- * @throws {Error} Бросает fail('invalid', ...) при отсутствии полей, превышении длины или неверном URL.
+ * @returns {{skipPlaceholder: boolean, placeholderUrls: Array<string>}} Проверенные настройки видео-заглушки.
+ * @throws {Error} Бросает fail('invalid', ...) при отсутствии полей, превышении лимитов или неверном URL.
  */
 function validatePlaceholderSettings(input) {
-  if (!input || typeof input !== 'object'
-    || typeof input.skipPlaceholder !== 'boolean'
-    || typeof input.placeholderUrl !== 'string') {
-    throw fail('invalid', 'Нужны булево поле skipPlaceholder и строковое поле placeholderUrl', {
+  if (!input || typeof input !== 'object' || typeof input.skipPlaceholder !== 'boolean') {
+    throw fail('invalid', 'Нужны булево поле skipPlaceholder и массив строк placeholderUrls', {
       field: 'placeholderSettings',
     });
   }
-  const placeholderUrl = input.placeholderUrl.trim();
-  if (placeholderUrl.length > MAX_EXCLUSION_LENGTH) {
-    throw fail('invalid', `Длина ссылки видео-заглушки не более ${MAX_EXCLUSION_LENGTH} символов`, {
-      field: 'placeholderUrl',
+  const rawUrls = extractPlaceholderUrlItems(input);
+  const placeholderUrls = [...new Set(rawUrls.map((url) => url.trim()).filter((url) => url.length > 0))];
+  if (placeholderUrls.length > MAX_PLACEHOLDER_URLS) {
+    throw fail('invalid', `Не более ${MAX_PLACEHOLDER_URLS} ссылок видео-заглушки`, {
+      field: 'placeholderUrls',
+      count: placeholderUrls.length,
     });
   }
-  if (placeholderUrl.length === 0) {
+  if (placeholderUrls.length === 0) {
     if (input.skipPlaceholder) {
-      throw fail('invalid', 'Укажите ссылку видео-заглушки, чтобы включить автоскип', {
-        field: 'placeholderUrl',
+      throw fail('invalid', 'Укажите хотя бы одну ссылку видео-заглушки, чтобы включить автоскип', {
+        field: 'placeholderUrls',
       });
     }
-    return { skipPlaceholder: false, placeholderUrl: '' };
+    return { skipPlaceholder: false, placeholderUrls: [] };
   }
-  if (!parseMediaLink(placeholderUrl)) {
-    throw fail('invalid', 'Укажите корректную абсолютную ссылку HTTP или HTTPS для видео-заглушки', {
-      field: 'placeholderUrl',
-      received: short(placeholderUrl),
-    });
+  for (const placeholderUrl of placeholderUrls) {
+    if (placeholderUrl.length > MAX_EXCLUSION_LENGTH) {
+      throw fail('invalid', `Длина ссылки видео-заглушки не более ${MAX_EXCLUSION_LENGTH} символов`, {
+        field: 'placeholderUrls',
+        received: short(placeholderUrl),
+      });
+    }
+    if (!parseMediaLink(placeholderUrl)) {
+      throw fail('invalid', 'Укажите корректные абсолютные ссылки HTTP или HTTPS для видео-заглушки', {
+        field: 'placeholderUrls',
+        received: short(placeholderUrl),
+      });
+    }
   }
   return {
     skipPlaceholder: input.skipPlaceholder,
-    placeholderUrl,
+    placeholderUrls,
   };
+}
+
+/**
+ * Извлекает список сырых строк URL видео-заглушки из массива placeholderUrls или строки через запятую.
+ * @param {object} input Входной объект настроек видео-заглушки.
+ * @returns {Array<string>} Массив строковых элементов до обрезки и фильтрации пустых значений.
+ * @throws {Error} Бросает fail('invalid', ...), если ссылки не переданы ни массивом строк, ни строкой.
+ */
+function extractPlaceholderUrlItems(input) {
+  if (Array.isArray(input.placeholderUrls)) {
+    if (input.placeholderUrls.some((url) => typeof url !== 'string')) {
+      throw fail('invalid', 'Поле placeholderUrls должно быть массивом строк', {
+        field: 'placeholderUrls',
+      });
+    }
+    return input.placeholderUrls;
+  }
+  if (typeof input.placeholderUrls === 'string') {
+    return input.placeholderUrls.split(',');
+  }
+  if (typeof input.placeholderUrl === 'string') {
+    return input.placeholderUrl.split(',');
+  }
+  throw fail('invalid', 'Нужны булево поле skipPlaceholder и массив строк placeholderUrls', {
+    field: 'placeholderSettings',
+  });
 }
 
 /**

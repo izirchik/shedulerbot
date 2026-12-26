@@ -607,12 +607,13 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
  * @param {object | null} [bot=null] Фасад CyTube-бота или null до его запуска.
  * @param {object | null} [scheduler=null] Фасад планировщика или null до его запуска.
  * @param {object | null} [db=null] Фасад БД для чтения cached телеметрии без SQL.
+ * @param {object | null} [moovieApi=null] Клиент сервиса moovieapi для проксирования логов в админке.
  * @returns {{app: object, server: object}} Express-приложение и запущенный HTTP-сервер.
  * @throws {Error} Если Express не может создать или запустить HTTP-сервер.
  */
-function startWeb(config, bot = null, scheduler = null, db = null) {
+function startWeb(config, bot = null, scheduler = null, db = null, moovieApi = null) {
   log.info({ port: config.port }, 'Запуск HTTP-сервера');
-  const app = buildApp(config, bot, scheduler, db);
+  const app = buildApp(config, bot, scheduler, db, moovieApi);
   const server = listen(app, config.port);
   return { app, server };
 }
@@ -623,9 +624,10 @@ function startWeb(config, bot = null, scheduler = null, db = null) {
  * @param {object | null} bot Фасад CyTube-бота или null до его запуска.
  * @param {object | null} scheduler Фасад планировщика или null до его запуска.
  * @param {object | null} db Фасад БД для чтения cached телеметрии без SQL.
+ * @param {object | null} [moovieApi=null] Клиент сервиса moovieapi или null для создания из config.
  * @returns {object} Готовое Express-приложение.
  */
-function buildApp(config, bot, scheduler, db) {
+function buildApp(config, bot, scheduler, db, moovieApi = null) {
   const app = express();
   app.disable('x-powered-by');
   app.use(createHttpLogger());
@@ -652,7 +654,7 @@ function buildApp(config, bot, scheduler, db) {
     app.use('/admin-assets', requireAdminAuth);
     app.get('/admin-assets/admin.css', setPrivatePageHeaders, sendAdminStylesheet);
     app.get('/admin-assets/admin.js', setPrivatePageHeaders, sendAdminScript);
-    mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth);
+    mountAdminRoutes(app, config, bot, scheduler, db, moovieApi, requireAdminAuth);
   }
   if (config.webhookSecret && scheduler) {
     app.use(
@@ -671,10 +673,11 @@ function buildApp(config, bot, scheduler, db) {
  * @param {object} bot Фасад CyTube-бота.
  * @param {object} scheduler Фасад планировщика.
  * @param {object} db Фасад БД для чтения cached телеметрии.
+ * @param {object | null} moovieApi Клиент сервиса moovieapi или null.
  * @param {import('express').RequestHandler} requireAdminAuth Проверяет HTTP Basic credentials.
  * @returns {void} Регистрирует закрытые страницы и API-маршруты.
  */
-function mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth) {
+function mountAdminRoutes(app, config, bot, scheduler, db, moovieApi, requireAdminAuth) {
   app.use('/admin', requireAdminAuth);
   app.get('/admin', setAdminPageHeaders(config), sendAdminPage);
   app.get('/admin/calendar', setCalendarHeaders(config), setPrivatePageHeaders, sendCalendarPage);
@@ -682,7 +685,7 @@ function mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth) {
       '/admin/api',
       setPrivatePageHeaders,
       express.json({ limit: '64kb', strict: true }),
-      createAdminRouter({ config, bot, scheduler, db }),
+      createAdminRouter({ config, bot, scheduler, db, moovieApi }),
   );
 }
 
@@ -1029,7 +1032,7 @@ function logHttpRequests(request, response, next) {
 function redactAuthenticationHeaders(headers) {
   const safeHeaders = {};
   for (const [name, value] of Object.entries(headers)) {
-    if (['authorization', 'proxy-authorization', 'x-webhook-secret'].includes(name.toLowerCase())) {
+    if (['authorization', 'proxy-authorization', 'x-webhook-secret', 'x-logs-token', 'x-api-key'].includes(name.toLowerCase())) {
       safeHeaders[name] = '[redacted]';
       continue;
     }

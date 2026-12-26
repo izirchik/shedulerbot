@@ -1,26 +1,39 @@
 // src/admin/index.js — HTTP API административного интерфейса под HTTP Basic.
-// Общается с фасадами bot, scheduler и db; не читает process.env и не проверяет credentials.
+// Общается с фасадами bot, scheduler, db и moovieApi; не читает process.env и не проверяет credentials.
 
 import express from 'express';
 import { createLogger, getRecentLogs } from '../logger.js';
+import { createMoovieApiClient } from '../moovieapi/index.js';
 
 const log = createLogger('admin');
 const ADMIN_ACTOR = Object.freeze({ username: 'admin', rank: 0, isAdmin: true });
 // Максимальная длина одной строки Cookie в символах: покрывает полный заголовок Cookie браузера (до 16 КБ).
 const MAX_PARSER_COOKIE_LENGTH = 16_000;
-// Управляющие ASCII-символы (включая CR/LF), недопустимые в HTTP-заголовке Cookie.
+// Управляющие ASCII-символы (включая CR/LF), недопустимые в HTTP-заголовке Cookie и строковых фильтрах.
 const COOKIE_CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+const ALLOWED_MOOVIEAPI_LOG_LEVELS = new Set(['all', 'error', 'warn']);
+// Нижняя граница параметра limit в REST API логов MoovieAPI (единица — количество записей).
+const MIN_MOOVIEAPI_LOGS_LIMIT = 1;
+// Верхняя граница параметра limit в REST API логов MoovieAPI (единица — количество записей).
+const MAX_MOOVIEAPI_LOGS_LIMIT = 500;
+// Максимальная длина фильтра scope по имени модуля MoovieAPI в символах.
+const MAX_MOOVIEAPI_SCOPE_LENGTH = 120;
+// Максимальная длина поисковой подстроки q для журнала MoovieAPI в символах.
+const MAX_MOOVIEAPI_SEARCH_LENGTH = 300;
 
 /**
- * Создаёт защищённый HTTP API админки для состояния, календаря и действий администратора.
- * @param {{config: object, bot: object, scheduler: object, db: object}} options Фасады приложения.
+ * Создаёт защищённый HTTP API админки для состояния, календаря, логов парсера и действий администратора.
+ * Шаги: подключить маршруты статуса и событий → настройки → прокси логов MoovieAPI → управление ботом → обработчик ошибок.
+ * @param {{config: object, bot: object, scheduler: object, db: object, moovieApi?: object | null}} options Фасады приложения.
  * @returns {import('express').Router} Express-маршрутизатор административного API.
  */
-function createAdminRouter({ config, bot, scheduler, db }) {
+function createAdminRouter({ config, bot, scheduler, db, moovieApi = null }) {
   const router = express.Router();
+  const moovieApiClient = moovieApi || createMoovieApiClient(config);
   attachStatusRoutes(router, bot, scheduler, db);
   attachEventRoutes(router, config, scheduler);
   attachSettingsRoutes(router, config, scheduler, db);
+  attachMoovieApiLogsRoutes(router, config, moovieApiClient);
   attachBotRoutes(router, config, bot);
   router.use(reportAdminError);
   return router;
@@ -276,6 +289,145 @@ function validateSingleParserCookie(rawCookie, fieldName) {
 }
 
 /**
+ * Подключает защищённые прокси-маршруты чтения и очистки журнала ошибок сервиса MoovieAPI.
+ * Токен MOOVIEAPI_LOGS_TOKEN подставляется только на сервере и никогда не отправляется в браузер.
+ * @param {import('express').Router} router Маршрутизатор admin API.
+ * @param {object} config Настройки публичного origin для проверки мутаций.
+ * @param {object} moovieApiClient Клиент сервиса moovieapi с методами fetchLogs и clearLogs.
+ * @returns {void} Регистрирует GET /moovieapi-logs и POST /moovieapi-logs/clear.
+ */
+function attachMoovieApiLogsRoutes(router, config, moovieApiClient) {
+  router.get('/moovieapi-logs', asyncRoute(
+    /**
+     * Проксирует проверенные query-параметры в GET ${MOOVIEAPI_URL}/api/logs.
+     * @param {import('express').Request} request HTTP-запрос администратора.
+     * @param {import('express').Response} response HTTP-ответ с журналом ошибок MoovieAPI.
+     * @returns {Promise<void>} Завершается после получения и передачи JSON-ответа.
+     */
+    async (request, response) => {
+      const query = validateMoovieApiLogsQuery(request.query);
+      const logsPayload = await moovieApiClient.fetchLogs(query);
+      response.json(logsPayload);
+    },
+  ));
+
+  router.post('/moovieapi-logs/clear', requireAdminMutation(config), asyncRoute(
+    /**
+     * Проксирует команду очистки журнала в POST ${MOOVIEAPI_URL}/api/logs/clear.
+     * @param {import('express').Request} request HTTP-запрос с полем level ('all' | 'error' | 'warn').
+     * @param {import('express').Response} response HTTP-ответ с количеством удалённых записей.
+     * @returns {Promise<void>} Завершается после очистки журнала на стороне MoovieAPI.
+     */
+    async (request, response) => {
+      const level = validateMoovieApiClearLevel(request.body);
+      const result = await moovieApiClient.clearLogs(level);
+      log.info({ level, deleted: result?.deleted ?? null }, 'Очищен журнал ошибок сервиса MoovieAPI');
+      response.json(result);
+    },
+  ));
+}
+
+/**
+ * Проверяет и нормализует query-параметры запроса GET /admin/api/moovieapi-logs.
+ * @param {object | undefined} rawQuery Объект request.query из Express.
+ * @returns {{level?: string, scope?: string, q?: string, limit?: number, offset?: number, since_id?: number}} Безопасный набор параметров.
+ * @throws {Error} Бросает ошибку с code = 'invalid' при выходе параметров за допустимые границы.
+ */
+function validateMoovieApiLogsQuery(rawQuery) {
+  const query = {};
+  const level = validateOptionalLogsString(rawQuery?.level, 'level', 16);
+  if (level) {
+    if (!ALLOWED_MOOVIEAPI_LOG_LEVELS.has(level)) {
+      throw createAdminValidationError('Параметр level должен иметь значение all, error или warn');
+    }
+    query.level = level;
+  }
+
+  const scope = validateOptionalLogsString(rawQuery?.scope, 'scope', MAX_MOOVIEAPI_SCOPE_LENGTH);
+  if (scope) query.scope = scope;
+
+  const search = validateOptionalLogsString(rawQuery?.q, 'q', MAX_MOOVIEAPI_SEARCH_LENGTH);
+  if (search) query.q = search;
+
+  const limit = validateOptionalLogsInteger(
+    rawQuery?.limit,
+    'limit',
+    MIN_MOOVIEAPI_LOGS_LIMIT,
+    MAX_MOOVIEAPI_LOGS_LIMIT,
+  );
+  if (limit !== undefined) query.limit = limit;
+
+  const offset = validateOptionalLogsInteger(rawQuery?.offset, 'offset', 0, Number.MAX_SAFE_INTEGER);
+  if (offset !== undefined) query.offset = offset;
+
+  const sinceId = validateOptionalLogsInteger(rawQuery?.since_id, 'since_id', 0, Number.MAX_SAFE_INTEGER);
+  if (sinceId !== undefined) query.since_id = sinceId;
+
+  return query;
+}
+
+/**
+ * Проверяет необязательный строковый query-параметр на тип, длину и отсутствие управляющих символов.
+ * @param {*} rawValue Входное значение параметра из request.query.
+ * @param {string} parameterName Имя параметра для сообщения об ошибке.
+ * @param {number} maxLength Максимально допустимая длина строки в символах.
+ * @returns {string} Обрезанная непустая строка либо пустая строка, если параметр не задан.
+ * @throws {Error} Бросает ошибку с code = 'invalid' при массиве, превышении длины или управляющих символах.
+ */
+function validateOptionalLogsString(rawValue, parameterName, maxLength) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return '';
+  if (typeof rawValue !== 'string') {
+    throw createAdminValidationError(`Параметр ${parameterName} должен быть строкой`);
+  }
+  const normalized = rawValue.trim();
+  if (normalized.length > maxLength) {
+    throw createAdminValidationError(`Длина параметра ${parameterName} не более ${maxLength} символов`);
+  }
+  if (COOKIE_CONTROL_CHARS_PATTERN.test(normalized)) {
+    throw createAdminValidationError(`Параметр ${parameterName} содержит недопустимые управляющие символы`);
+  }
+  return normalized;
+}
+
+/**
+ * Проверяет необязательный целочисленный query-параметр и его вхождение в допустимый диапазон.
+ * @param {*} rawValue Входное значение параметра из request.query.
+ * @param {string} parameterName Имя параметра для сообщения об ошибке.
+ * @param {number} minValue Минимальное допустимое целое значение.
+ * @param {number} maxValue Максимальное допустимое целое значение.
+ * @returns {number | undefined} Проверенное целое число или undefined, если параметр не передан.
+ * @throws {Error} Бросает ошибку с code = 'invalid' при нечисловом или выходящем за границы значении.
+ */
+function validateOptionalLogsInteger(rawValue, parameterName, minValue, maxValue) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return undefined;
+  if (typeof rawValue !== 'string' || !/^\d+$/.test(rawValue.trim())) {
+    throw createAdminValidationError(`Параметр ${parameterName} должен быть целым неотрицательным числом`);
+  }
+  const parsed = Number(rawValue.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < minValue || parsed > maxValue) {
+    throw createAdminValidationError(`Параметр ${parameterName} должен быть в диапазоне ${minValue}..${maxValue}`);
+  }
+  return parsed;
+}
+
+/**
+ * Проверяет уровень очистки логов в теле POST /admin/api/moovieapi-logs/clear.
+ * @param {*} body Разобранное JSON-тело запроса.
+ * @returns {string} Допустимый уровень очистки ('all' | 'error' | 'warn').
+ * @throws {Error} Бросает ошибку с code = 'invalid' при неподдерживаемом значении level.
+ */
+function validateMoovieApiClearLevel(body) {
+  if (body !== undefined && (body === null || typeof body !== 'object' || Array.isArray(body))) {
+    throw createAdminValidationError('Тело запроса должно быть JSON-объектом');
+  }
+  const rawLevel = body?.level === undefined ? 'all' : body.level;
+  if (typeof rawLevel !== 'string' || !ALLOWED_MOOVIEAPI_LOG_LEVELS.has(rawLevel.trim())) {
+    throw createAdminValidationError('Поле level должно иметь значение all, error или warn');
+  }
+  return rawLevel.trim();
+}
+
+/**
  * Создаёт ошибку валидации admin API с машинным кодом invalid (HTTP 400).
  * @param {string} message Понятное сообщение для администратора.
  * @returns {Error & {code: string}} Экземпляр ошибки валидации.
@@ -379,6 +531,10 @@ function resolveHttpStatus(code) {
     not_authorized: 403,
     limit_exceeded: 409,
     rate_limited: 429,
+    unconfigured: 503,
+    upstream_auth: 502,
+    upstream_error: 502,
+    upstream_timeout: 504,
   };
   return statuses[code] || 500;
 }

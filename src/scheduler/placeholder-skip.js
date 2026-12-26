@@ -20,9 +20,9 @@ const SAME_TARGET_COOLDOWN_MS = 15_000;
 
 /**
  * @typedef {Object} PlaceholderSkipCandidate
- * @property {PlaceholderMediaTarget} placeholderTarget Разобранное медиа видео-заглушки.
+ * @property {Array<PlaceholderMediaTarget>} placeholderTargets Разобранные медиа-цели видео-заглушек.
  * @property {object} currentItem Текущий проигрываемый элемент-заглушка.
- * @property {object} nextItem Первый элемент плейлиста после заглушки, на который нужно переключиться.
+ * @property {object} nextItem Первый элемент плейлиста после заглушек, на который нужно переключиться.
  */
 
 /**
@@ -34,11 +34,11 @@ function getCurrentTime() {
 }
 
 // Конвейер автоскипа: scheduleCheck → runPlaceholderCheck → resolveSkipCandidate
-// (readPlaceholderTarget → findNextItemAfterPlaceholder → hasBotJumpPermission → isTargetInCooldown)
+// (readPlaceholderTargets → findNextItemAfterPlaceholder → hasBotJumpPermission → isTargetInCooldown)
 // → performPlaceholderSkip (bot.playlist.play с повторной проверкой isCandidateStillValid перед emit).
 /**
- * Создаёт контроллер автоматического пропуска прикреплённого видео-заглушки на канале.
- * @param {{bot: object, getPlaceholderSettings: () => ({skipPlaceholder: boolean, placeholderUrl: string} | null), now?: () => Date, setTimer?: Function, clearTimer?: Function}} options Зависимости автоскипа.
+ * Создаёт контроллер автоматического пропуска прикреплённых видео-заглушек на канале.
+ * @param {{bot: object, getPlaceholderSettings: () => ({skipPlaceholder: boolean, placeholderUrls?: Array<string>, placeholderUrl?: string} | null), now?: () => Date, setTimer?: Function, clearTimer?: Function}} options Зависимости автоскипа.
  * @returns {{scheduleCheck: (reason?: string) => void, notifySettingsChanged: () => void, stop: () => void}} Управление проверками автоскипа.
  */
 function createPlaceholderSkipper({
@@ -151,20 +151,20 @@ async function runPlaceholderCheck(runtime) {
 }
 
 /**
- * Определяет, играет ли сейчас видео-заглушка и есть ли в плейлисте после неё доступный для перехода элемент.
+ * Определяет, играет ли сейчас одно из видео-заглушек и есть ли в плейлисте после него доступный для перехода элемент.
  * @param {object} runtime Внутреннее состояние контроллера автоскипа.
  * @returns {PlaceholderSkipCandidate | null} Кандидат на переключение либо null, если скип не требуется.
  */
 function resolveSkipCandidate(runtime) {
-  const placeholderTarget = readPlaceholderTarget(runtime.getPlaceholderSettings);
-  if (!placeholderTarget) return null;
+  const placeholderTargets = readPlaceholderTargets(runtime.getPlaceholderSettings);
+  if (placeholderTargets.length === 0) return null;
 
   const { bot } = runtime;
   if (!bot?.isReady?.() || typeof bot.getPlaylist !== 'function' || !bot.playlist?.play) {
     return null;
   }
 
-  const itemsPair = findNextItemAfterPlaceholder(bot.getPlaylist(), placeholderTarget);
+  const itemsPair = findNextItemAfterPlaceholder(bot.getPlaylist(), placeholderTargets);
   if (!itemsPair) return null;
 
   if (!hasBotJumpPermission(bot.directory)) {
@@ -188,52 +188,84 @@ function resolveSkipCandidate(runtime) {
   }
 
   return {
-    placeholderTarget,
+    placeholderTargets,
     currentItem: itemsPair.currentItem,
     nextItem: itemsPair.nextItem,
   };
 }
 
 /**
- * Читает настройки видео-заглушки из RAM и преобразует URL в медиа-цель CyTube.
- * @param {() => ({skipPlaceholder: boolean, placeholderUrl: string} | null)} getPlaceholderSettings Чтение настроек из RAM.
- * @returns {PlaceholderMediaTarget | null} Разобранная цель заглушки либо null, если автоскип выключен или ссылка пуста.
+ * Читает настройки видео-заглушки из RAM и преобразует список URL в медиа-цели CyTube.
+ * @param {() => ({skipPlaceholder: boolean, placeholderUrls?: Array<string>, placeholderUrl?: string} | null)} getPlaceholderSettings Чтение настроек из RAM.
+ * @returns {Array<PlaceholderMediaTarget>} Разобранные цели заглушек (пустой массив, если автоскип выключен или ссылок нет).
  */
-function readPlaceholderTarget(getPlaceholderSettings) {
-  if (typeof getPlaceholderSettings !== 'function') return null;
+function readPlaceholderTargets(getPlaceholderSettings) {
+  if (typeof getPlaceholderSettings !== 'function') return [];
   const settings = getPlaceholderSettings();
-  if (!settings?.skipPlaceholder || typeof settings.placeholderUrl !== 'string') return null;
-  const rawUrl = settings.placeholderUrl.trim();
-  if (!rawUrl) return null;
-  const parsed = parseMediaLink(rawUrl);
-  if (!parsed) return null;
-  return { type: parsed.type, id: parsed.id, rawUrl };
+  if (!settings?.skipPlaceholder) return [];
+  const rawUrls = extractRawPlaceholderUrls(settings);
+  const targets = [];
+  for (const entry of rawUrls) {
+    if (typeof entry !== 'string') continue;
+    const rawUrl = entry.trim();
+    if (!rawUrl) continue;
+    const parsed = parseMediaLink(rawUrl);
+    if (!parsed) continue;
+    targets.push({ type: parsed.type, id: parsed.id, rawUrl });
+  }
+  return targets;
 }
 
 /**
- * Проверяет, что текущий элемент плейлиста совпадает с видео-заглушкой, и ищет первый фильм после него.
+ * Извлекает список сырых URL видео-заглушек из объекта настроек (поддерживает массив placeholderUrls и строку placeholderUrl).
+ * @param {{placeholderUrls?: Array<string>, placeholderUrl?: string}} settings Объект настроек из RAM.
+ * @returns {Array<string>} Список строк URL для разбора.
+ */
+function extractRawPlaceholderUrls(settings) {
+  if (Array.isArray(settings.placeholderUrls)) {
+    return settings.placeholderUrls;
+  }
+  if (typeof settings.placeholderUrl === 'string') {
+    return settings.placeholderUrl.split(',');
+  }
+  return [];
+}
+
+/**
+ * Проверяет, что текущий элемент плейлиста входит в список видео-заглушек, и ищет первый фильм после всех заглушек.
+ * Если после текущей заглушки стоят только другие заглушки из списка, переход не выполняется, чтобы избежать переключения между заглушками.
  * @param {{items: Array<object>, currentUid: number | null}} playlistSnapshot Снимок локальной копии плейлиста комнаты.
- * @param {PlaceholderMediaTarget} placeholderTarget Разобранное медиа видео-заглушки.
+ * @param {Array<PlaceholderMediaTarget>} placeholderTargets Разобранные медиа видео-заглушек.
  * @returns {{currentItem: object, nextItem: object} | null} Пара текущего и следующего элементов либо null.
  */
-function findNextItemAfterPlaceholder(playlistSnapshot, placeholderTarget) {
+function findNextItemAfterPlaceholder(playlistSnapshot, placeholderTargets) {
   const items = Array.isArray(playlistSnapshot?.items) ? playlistSnapshot.items : [];
   const currentUid = playlistSnapshot?.currentUid ?? null;
-  if (currentUid === null || items.length < 2) return null;
+  if (currentUid === null || items.length < 2 || placeholderTargets.length === 0) return null;
 
   const currentIndex = items.findIndex((item) => item.uid === currentUid);
   if (currentIndex === -1) return null;
 
   const currentItem = items[currentIndex];
-  if (!matchesPlaceholderMedia(currentItem?.media, placeholderTarget)) return null;
+  if (!matchesAnyPlaceholderMedia(currentItem?.media, placeholderTargets)) return null;
 
   for (let index = currentIndex + 1; index < items.length; index += 1) {
     const candidateItem = items[index];
-    if (!matchesPlaceholderMedia(candidateItem?.media, placeholderTarget)) {
+    if (!matchesAnyPlaceholderMedia(candidateItem?.media, placeholderTargets)) {
       return { currentItem, nextItem: candidateItem };
     }
   }
   return null;
+}
+
+/**
+ * Проверяет, совпадает ли медиа элемента плейлиста хотя бы с одной из настроенных видео-заглушек.
+ * @param {{type?: string, id?: string} | null | undefined} media Поле media элемента плейлиста CyTube.
+ * @param {Array<PlaceholderMediaTarget>} placeholderTargets Разобранные медиа видео-заглушек.
+ * @returns {boolean} Признак совпадения медиа с одной из видео-заглушек.
+ */
+function matchesAnyPlaceholderMedia(media, placeholderTargets) {
+  return placeholderTargets.some((placeholderTarget) => matchesPlaceholderMedia(media, placeholderTarget));
 }
 
 /**
@@ -328,9 +360,9 @@ async function performPlaceholderSkip(runtime, candidate, triggerReason) {
  */
 function isCandidateStillValid(runtime, candidate) {
   if (runtime.isStopped || !runtime.bot?.isReady?.()) return false;
-  const placeholderTarget = readPlaceholderTarget(runtime.getPlaceholderSettings);
-  if (!placeholderTarget) return false;
-  const currentPair = findNextItemAfterPlaceholder(runtime.bot.getPlaylist(), placeholderTarget);
+  const placeholderTargets = readPlaceholderTargets(runtime.getPlaceholderSettings);
+  if (placeholderTargets.length === 0) return false;
+  const currentPair = findNextItemAfterPlaceholder(runtime.bot.getPlaylist(), placeholderTargets);
   return Boolean(currentPair && currentPair.nextItem.uid === candidate.nextItem.uid);
 }
 

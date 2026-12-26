@@ -89,13 +89,14 @@ function readEnv() {
 
 /**
  * Читает необязательные настройки webhook и сервиса moovieapi.
- * @returns {{webhookSecret: string, moovieApiUrl: string, moovieApiKey: string, moovieApiTimeoutMs: number}} Параметры интеграции.
+ * @returns {{webhookSecret: string, moovieApiUrl: string, moovieApiKey: string, moovieApiLogsToken: string, moovieApiTimeoutMs: number}} Параметры интеграции.
  */
 function readWebhookAndMoovieApiOptions() {
   return {
     webhookSecret: (process.env.SCHEDULER_WEBHOOK_SECRET || '').trim(),
     moovieApiUrl: (process.env.MOOVIEAPI_URL || '').trim().replace(/\/+$/, ''),
     moovieApiKey: (process.env.MOOVIEAPI_API_KEY || '').trim(),
+    moovieApiLogsToken: (process.env.MOOVIEAPI_LOGS_TOKEN || '').trim(),
     // Таймаут запроса resolve к moovieapi в мс; 30 с покрывает медленные ответы HDRezka/Filmix.
     moovieApiTimeoutMs: parseInt(process.env.MOOVIEAPI_TIMEOUT_MS, 10) || 30_000,
   };

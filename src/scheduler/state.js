@@ -37,7 +37,10 @@ function createSchedulerState({ db, now = getCurrentTime }) {
   const settings = {
     watchedUrlExclusions: [],
     posterSettings: { showChipPosters: true, showDialogPosters: true },
-    placeholderSettings: { ...DEFAULT_PLACEHOLDER_SETTINGS },
+    placeholderSettings: {
+      skipPlaceholder: DEFAULT_PLACEHOLDER_SETTINGS.skipPlaceholder,
+      placeholderUrls: [...DEFAULT_PLACEHOLDER_SETTINGS.placeholderUrls],
+    },
     minAdminRank: null,
   };
   let isInitialized = false;
@@ -317,7 +320,7 @@ function createPosterSettingsApi(db, settings, isInitialized) {
 /**
  * Создаёт методы чтения и сохранения настроек автоскипа видео-заглушки с RAM-кешем.
  * @param {object} db Интерфейс SQL-операций настроек.
- * @param {{placeholderSettings: {skipPlaceholder: boolean, placeholderUrl: string}}} settings RAM-кеш настроек.
+ * @param {{placeholderSettings: {skipPlaceholder: boolean, placeholderUrls: Array<string>}}} settings RAM-кеш настроек.
  * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
  * @returns {object} Методы getPlaceholderSettings и savePlaceholderSettings.
  */
@@ -325,24 +328,33 @@ function createPlaceholderSettingsApi(db, settings, isInitialized) {
   return {
     /**
      * Возвращает копию настроек автоскипа видео-заглушки из RAM.
-     * @returns {{skipPlaceholder: boolean, placeholderUrl: string}} Текущие настройки видео-заглушки.
+     * @returns {{skipPlaceholder: boolean, placeholderUrls: Array<string>}} Текущие настройки видео-заглушки.
      * @throws {Error} Если RAM-состояние ещё не инициализировано.
      */
     getPlaceholderSettings: () => {
       assertInitialized(isInitialized());
-      return { ...settings.placeholderSettings };
+      return {
+        skipPlaceholder: settings.placeholderSettings.skipPlaceholder,
+        placeholderUrls: [...settings.placeholderSettings.placeholderUrls],
+      };
     },
     /**
      * Сохраняет настройки автоскипа видео-заглушки в БД и обновляет RAM после подтверждения.
-     * @param {{skipPlaceholder: boolean, placeholderUrl: string}} placeholderSettings Проверенные настройки.
-     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые настройки.
+     * @param {{skipPlaceholder: boolean, placeholderUrls: Array<string>}} placeholderSettings Проверенные настройки.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Сохранённые настройки.
      * @throws {Error} Если RAM-состояние не инициализировано или UPSERT завершился ошибкой.
      */
     savePlaceholderSettings: async (placeholderSettings) => {
       assertInitialized(isInitialized());
       const saved = await db.savePlaceholderSettings(placeholderSettings);
-      settings.placeholderSettings = { ...saved };
-      return { ...settings.placeholderSettings };
+      settings.placeholderSettings = {
+        skipPlaceholder: saved.skipPlaceholder,
+        placeholderUrls: Array.isArray(saved.placeholderUrls) ? [...saved.placeholderUrls] : [],
+      };
+      return {
+        skipPlaceholder: settings.placeholderSettings.skipPlaceholder,
+        placeholderUrls: [...settings.placeholderSettings.placeholderUrls],
+      };
     },
   };
 }
@@ -442,7 +454,10 @@ async function loadInitialSettings(db, settings) {
     : { showChipPosters: true, showDialogPosters: true };
   settings.placeholderSettings = db.loadPlaceholderSettings
     ? await db.loadPlaceholderSettings()
-    : { ...DEFAULT_PLACEHOLDER_SETTINGS };
+    : {
+      skipPlaceholder: DEFAULT_PLACEHOLDER_SETTINGS.skipPlaceholder,
+      placeholderUrls: [...DEFAULT_PLACEHOLDER_SETTINGS.placeholderUrls],
+    };
   settings.minAdminRank = db.loadMinAdminRank
     ? await db.loadMinAdminRank()
     : null;

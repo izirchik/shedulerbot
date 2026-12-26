@@ -137,13 +137,14 @@ const DEFAULT_POSTER_SETTINGS = Object.freeze({
   showChipPosters: true,
   showDialogPosters: true,
 });
-// Ключ таблицы settings с настройками автоскипа прикреплённого видео-заглушки канала (JSON-объект).
+// Ключ таблицы settings с настройками автоскипа прикреплённых видео-заглушек канала (JSON-объект).
 const PLACEHOLDER_SETTINGS_KEY = 'placeholder_video_settings';
-// Текущая ссылка прикреплённого видео-заглушки на канале по умолчанию.
+// Ссылка прикреплённого видео-заглушки на канале по умолчанию.
 const DEFAULT_PLACEHOLDER_VIDEO_URL = 'https://youtube.com/watch?v=xORCbIptqcc';
+const DEFAULT_PLACEHOLDER_VIDEO_URLS = Object.freeze([DEFAULT_PLACEHOLDER_VIDEO_URL]);
 const DEFAULT_PLACEHOLDER_SETTINGS = Object.freeze({
   skipPlaceholder: true,
-  placeholderUrl: DEFAULT_PLACEHOLDER_VIDEO_URL,
+  placeholderUrls: DEFAULT_PLACEHOLDER_VIDEO_URLS,
 });
 // Ключ таблицы settings со строкой Cookie для стороннего сервиса-парсера HDRezka (JSON-строка).
 const REZKA_COOKIE_KEY = 'rezka_cookie';
@@ -779,8 +780,8 @@ function buildSettingsQueries(pool) {
       return normalizePosterSettings(saved);
     },
     /**
-     * Читает настройки автоскипа прикреплённого видео-заглушки канала.
-     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Нормализованные настройки видео-заглушки.
+     * Читает настройки автоскипа прикреплённых видео-заглушек канала.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Нормализованные настройки видео-заглушки.
      * @throws {Error} Если SELECT завершился ошибкой.
      */
     loadPlaceholderSettings: async () => {
@@ -788,9 +789,9 @@ function buildSettingsQueries(pool) {
       return normalizePlaceholderSettings(value);
     },
     /**
-     * Сохраняет настройки автоскипа прикреплённого видео-заглушки канала.
-     * @param {{skipPlaceholder: boolean, placeholderUrl: string}} placeholderSettings Проверенные настройки видео-заглушки.
-     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrl: string}>} Сохранённые нормализованные настройки.
+     * Сохраняет настройки автоскипа прикреплённых видео-заглушек канала.
+     * @param {{skipPlaceholder: boolean, placeholderUrls: Array<string>}} placeholderSettings Проверенные настройки видео-заглушки.
+     * @returns {Promise<{skipPlaceholder: boolean, placeholderUrls: Array<string>}>} Сохранённые нормализованные настройки.
      * @throws {Error} Если UPSERT завершился ошибкой.
      */
     savePlaceholderSettings: async (placeholderSettings) => {
@@ -921,19 +922,46 @@ function normalizeParserCookies(value) {
 }
 
 /**
- * Приводит JSONB-значение настроек видео-заглушки к полному объекту с дефолтной ссылкой и переключателем.
+ * Приводит JSONB-значение настроек видео-заглушки к полному объекту с массивом ссылок и переключателем.
+ * Поддерживает миграцию на лету со старого строкового поля placeholderUrl в массив placeholderUrls.
  * @param {*} value Сырое значение из БД или параметра сохранения.
- * @returns {{skipPlaceholder: boolean, placeholderUrl: string}} Нормализованные настройки видео-заглушки.
+ * @returns {{skipPlaceholder: boolean, placeholderUrls: Array<string>}} Нормализованные настройки видео-заглушки.
  */
 function normalizePlaceholderSettings(value) {
   return {
     skipPlaceholder: typeof value?.skipPlaceholder === 'boolean'
       ? value.skipPlaceholder
       : DEFAULT_PLACEHOLDER_SETTINGS.skipPlaceholder,
-    placeholderUrl: typeof value?.placeholderUrl === 'string'
-      ? value.placeholderUrl.trim()
-      : DEFAULT_PLACEHOLDER_SETTINGS.placeholderUrl,
+    placeholderUrls: normalizePlaceholderUrls(value),
   };
+}
+
+/**
+ * Извлекает и нормализует массив ссылок видео-заглушки из JSONB-значения настройки.
+ * @param {*} value Сырое значение настройки из БД или запроса сохранения.
+ * @returns {Array<string>} Массив обрезанных непустых уникальных ссылок.
+ */
+function normalizePlaceholderUrls(value) {
+  if (Array.isArray(value?.placeholderUrls)) {
+    return deduplicateTrimmedUrls(value.placeholderUrls);
+  }
+  if (typeof value?.placeholderUrl === 'string') {
+    return deduplicateTrimmedUrls(value.placeholderUrl.split(','));
+  }
+  return [...DEFAULT_PLACEHOLDER_SETTINGS.placeholderUrls];
+}
+
+/**
+ * Обрезает пробелы вокруг URL, отбрасывает пустые элементы и удаляет дубликаты с сохранением порядка.
+ * @param {Array<*>} rawUrls Сырой список кандидатов на URL.
+ * @returns {Array<string>} Очищенный список уникальных непустых строк.
+ */
+function deduplicateTrimmedUrls(rawUrls) {
+  const cleaned = rawUrls
+    .filter((url) => typeof url === 'string')
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0);
+  return [...new Set(cleaned)];
 }
 
 /**
@@ -1006,6 +1034,7 @@ export {
   DEFAULT_PARSER_COOKIES,
   DEFAULT_PLACEHOLDER_SETTINGS,
   DEFAULT_PLACEHOLDER_VIDEO_URL,
+  DEFAULT_PLACEHOLDER_VIDEO_URLS,
   FILMIX_COOKIE_KEY,
   MIN_ADMIN_RANK_KEY,
   REZKA_COOKIE_KEY,
