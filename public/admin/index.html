@@ -127,6 +127,25 @@
         <p id="placeholder-settings-error" class="error" role="alert" hidden></p>
       </div>
       <div class="settings-block">
+        <h3>Доступ к админке из календаря</h3>
+        <p id="min-admin-rank-hint" class="settings-hint">Минимальный ранг CyTube для показа кнопки «Админ» в раскрытом календаре (также доступна пользователям из <code>sheduler_contrebutors</code>). Значение из БД имеет приоритет над <code>MIN_ADMIN_RANK</code> из <code>.env</code>.</p>
+        <label for="min-admin-rank-input">min_admin_rank</label>
+        <input
+          id="min-admin-rank-input"
+          class="settings-text-input"
+          type="number"
+          step="0.5"
+          min="0"
+          max="255"
+          placeholder="3"
+        >
+        <div class="settings-actions">
+          <button id="save-min-admin-rank" type="button">Сохранить</button>
+          <span id="min-admin-rank-status" class="settings-status" role="status"></span>
+        </div>
+        <p id="min-admin-rank-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="settings-block">
         <h3>Cookie сервиса-парсера</h3>
         <p class="settings-hint">Строки Cookie для авторизации стороннего сервиса-парсера на HDRezka и Filmix.</p>
         <label for="rezka-cookie-input">rezka cookie</label>

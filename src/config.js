@@ -9,6 +9,8 @@ const log = createLogger('config');
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 // Порог ранга CyTube по умолчанию (1.5 — младший модератор в стандартной сетке рангов CyTube).
 const DEFAULT_MIN_CREATE_RANK = 1.5;
+// Минимальный ранг CyTube по умолчанию для кнопки «Админ» в раскрытом календаре (3 — Rank.Admin).
+const DEFAULT_MIN_ADMIN_RANK = 3;
 // По умолчанию бот пытается повторно войти в комнату CyTube без ограничения числа попыток.
 const DEFAULT_CYTUBE_RECONNECT_ATTEMPTS = Infinity;
 
@@ -57,6 +59,7 @@ function readEnv() {
 
     adminUser:             process.env.ADMIN_USER || '',
     adminPassword:         process.env.ADMIN_PASSWORD || '',
+    minAdminRank:          readMinAdminRank(),
     ...readWebhookAndMoovieApiOptions(),
 
     // Задержка безопасного повтора в мс; 2000 мс сохраняют прежний интервал между попытками.
@@ -116,6 +119,22 @@ function readCytubeReconnectAttempts() {
       { variable: 'CYTUBE_RECONNECT_ATTEMPTS', value: rawValue },
       'Некорректное целое число в CYTUBE_RECONNECT_ATTEMPTS',
     );
+    process.exit(1);
+  }
+  return parsed;
+}
+
+/**
+ * Читает минимальный ранг CyTube для показа кнопки «Админ» в раскрытом календаре (по умолчанию 3).
+ * Значение из таблицы settings (ключ min_admin_rank) в Supabase имеет приоритет над переменной окружения.
+ * @returns {number} Числовой порог ранга CyTube.
+ */
+function readMinAdminRank() {
+  const rawValue = (process.env.MIN_ADMIN_RANK ?? process.env.min_admin_rank ?? '').trim();
+  if (rawValue === '') return DEFAULT_MIN_ADMIN_RANK;
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed)) {
+    log.error({ variable: 'MIN_ADMIN_RANK', value: rawValue }, 'Некорректное число в MIN_ADMIN_RANK');
     process.exit(1);
   }
   return parsed;

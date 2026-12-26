@@ -222,6 +222,18 @@ function createSettingsApi(events, settingsListeners, placeholderSkipper) {
       });
       return saved;
     },
+    getMinAdminRank: () => events.getMinAdminRank(),
+    getAdminRankSettings: () => events.getAdminRankSettings(),
+    /**
+     * Сохраняет min_admin_rank в БД и рассылает обновлённый порог всем открытым календарям.
+     * @param {*} input Новое значение min_admin_rank.
+     * @returns {Promise<{minAdminRank: number, source: 'database', envMinAdminRank: number}>} Сохранённые настройки.
+     */
+    saveMinAdminRank: async (input) => {
+      const saved = await events.saveMinAdminRank(input);
+      notifySettingsListeners(settingsListeners, { minAdminRank: saved.minAdminRank });
+      return saved;
+    },
     onSettingsChange: (listener) => settingsListeners.push(listener),
   };
 }

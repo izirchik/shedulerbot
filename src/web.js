@@ -20,7 +20,7 @@ const EVENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 // Время кеширования неизменяемых метаданных Кинопоиска в браузере (5 минут, в секундах).
 const KINOPOISK_CACHE_MAX_AGE_SECONDS = 300;
 // Статический мост не содержит конфигурацию; секреты и адрес бота встраиваются после JSON-экранирования.
-/* global window, document, MutationObserver, requestAnimationFrame, Node */
+/* global window, document, MutationObserver, requestAnimationFrame, Node, sheduler_contrebutors */
 /**
  * Встраивает календарь в плейсхолдер #motd #calendar и оставляет ограниченный мост подтверждения личности.
  * Функция не вызывается на сервере — её исходный код сериализуется через `.toString()` для `/loader.js`.
@@ -41,6 +41,8 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   const HIDDEN_BRIDGE_FRAME_STYLE = 'display:none;width:0;height:0;border:0';
   // Порог ранга модератора в CyTube (Rank.Moderator = 2).
   const MODERATOR_RANK = 2;
+  // Значение минимального ранга CyTube по умолчанию для кнопки «Админ» (3 — Rank.Admin).
+  const DEFAULT_ADMIN_BUTTON_MIN_RANK = 3;
   // CLIENT появляется только после логина, поэтому ждём его короткими шагами; единица — миллисекунды.
   const FEATURE_FLAG_POLL_MS = 500;
   // Максимальное время ожидания всплывающего окна PM после отправки challenge; единица — миллисекунды.
@@ -61,6 +63,10 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   let skipToggleTimeoutId = null;
   let boundCyTubeSocket = null;
   let lastObservedRank = null;
+  let lastObservedAdminAccess = null;
+  let minAdminRank = typeof settings.minAdminRank === 'number' && Number.isFinite(settings.minAdminRank)
+      ? settings.minAdminRank
+      : DEFAULT_ADMIN_BUTTON_MIN_RANK;
 
   /**
    * Вычисляет высоту iframe развёрнутого календаря в половину высоты окна браузера.
@@ -89,6 +95,7 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
     frame.src = settings.calendarUrl;
     frame.referrerPolicy = 'origin';
     frame.style.cssText = FRAME_STYLE;
+    frame.addEventListener('load', notifyFrameAdminAccess);
     return frame;
   }
 
@@ -150,6 +157,31 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
         { type: 'request-placeholder-skip-state' },
         settings.serviceOrigin,
     );
+  }
+
+  /**
+   * Сообщает встроенному iframe календаря, доступна ли текущему пользователю кнопка «Админ».
+   * @returns {void} Отправляет postMessage с флагом доступа в iframe сервиса.
+   */
+  function notifyFrameAdminAccess() {
+    if (!activeFrame || !activeFrame.contentWindow) return;
+    const allowed = canAccessAdminButton();
+    lastObservedAdminAccess = allowed;
+    activeFrame.contentWindow.postMessage(
+        { type: 'admin-access-state', allowed },
+        settings.serviceOrigin,
+    );
+  }
+
+  /**
+   * Отправляет обновлённый флаг доступа к админке при смене пользователя, ранга или списка sheduler_contrebutors.
+   * @returns {void} Уведомляет iframe только при изменении вычисленного флага.
+   */
+  function syncAdminAccessState() {
+    const currentAccess = canAccessAdminButton();
+    if (currentAccess === lastObservedAdminAccess) return;
+    lastObservedAdminAccess = currentAccess;
+    notifyFrameAdminAccess();
   }
 
   /**
@@ -286,6 +318,7 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
     bindCyTubeRankEvents();
     syncCalendar();
     syncModeratorSkipControl();
+    syncAdminAccessState();
   }
 
   /**
@@ -402,6 +435,17 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
       }
       return;
     }
+    if (message.type === 'request-admin-access') {
+      notifyFrameAdminAccess();
+      return;
+    }
+    if (message.type === 'admin-rank-setting'
+      && typeof message.minAdminRank === 'number'
+      && Number.isFinite(message.minAdminRank)) {
+      minAdminRank = message.minAdminRank;
+      syncAdminAccessState();
+      return;
+    }
     if (message.type === 'placeholder-skip-state') {
       const isStateLoaded = typeof message.skipPlaceholder === 'boolean' && message.loaded !== false;
       if (isStateLoaded) {
@@ -447,11 +491,12 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
   });
 
   /**
-   * Извлекает список разрешённых пользователей из window.CALENDAR_USERS.
-   * @returns {Set<string> | null} Множество имён пользователей или null, если ограничение не задано.
+   * Разбирает список имён пользователей из строки (через запятую), массива или Set.
+   * @param {unknown} rawUsers Сырое значение глобальной переменной списка пользователей.
+   * @param {boolean} [lowerCase=false] Приводить ли имена к нижнему регистру.
+   * @returns {Set<string> | null} Непустое множество имён либо null.
    */
-  function getAllowedUserNames() {
-    const rawUsers = window.CALENDAR_USERS;
+  function parseUserNameList(rawUsers, lowerCase = false) {
     if (rawUsers == null) return null;
     const items = typeof rawUsers === 'string'
         ? rawUsers.split(',')
@@ -459,10 +504,59 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
     const allowedUsers = new Set();
     for (const item of items) {
       if (typeof item !== 'string') continue;
-      const userName = item.trim();
+      const trimmed = item.trim();
+      const userName = lowerCase ? trimmed.toLowerCase() : trimmed;
       if (userName) allowedUsers.add(userName);
     }
     return allowedUsers.size > 0 ? allowedUsers : null;
+  }
+
+  /**
+   * Извлекает список разрешённых пользователей из window.CALENDAR_USERS.
+   * @returns {Set<string> | null} Множество имён пользователей или null, если ограничение не задано.
+   */
+  function getAllowedUserNames() {
+    return parseUserNameList(window.CALENDAR_USERS, false);
+  }
+
+  /**
+   * Извлекает список пользователей с доступом к кнопке админки из глобальной переменной sheduler_contrebutors.
+   * @returns {Set<string> | null} Множество имён в нижнем регистре либо null, если переменная не задана.
+   */
+  function getSchedulerContributorNames() {
+    // Проверяем как свойство window, так и глобальную лексическую область (const/let в Channel JS).
+    const rawContributors = typeof window.sheduler_contrebutors !== 'undefined'
+        ? window.sheduler_contrebutors
+        : (typeof sheduler_contrebutors !== 'undefined' ? sheduler_contrebutors : null);
+    return parseUserNameList(rawContributors, true);
+  }
+
+  /**
+   * Проверяет, указан ли текущий пользователь CyTube в глобальной переменной sheduler_contrebutors.
+   * @returns {boolean} True, если имя пользователя присутствует в списке sheduler_contrebutors.
+   */
+  function isSchedulerContributor() {
+    const contributors = getSchedulerContributorNames();
+    if (!contributors) return false;
+    const userName = typeof window.CLIENT?.name === 'string' ? window.CLIENT.name.trim().toLowerCase() : '';
+    return Boolean(userName) && contributors.has(userName);
+  }
+
+  /**
+   * Проверяет, имеет ли текущий пользователь CyTube ранг не ниже текущего порога minAdminRank.
+   * @returns {boolean} True для пользователей с рангом не ниже minAdminRank.
+   */
+  function hasAdminButtonRank() {
+    const client = window.CLIENT;
+    return Boolean(client) && typeof client.rank === 'number' && client.rank >= minAdminRank;
+  }
+
+  /**
+   * Определяет, доступна ли текущему пользователю кнопка «Админ» (ранг >= 3 или список sheduler_contrebutors).
+   * @returns {boolean} True, если пользователь имеет право открывать оверлей /admin.
+   */
+  function canAccessAdminButton() {
+    return hasAdminButtonRank() || isSchedulerContributor();
   }
 
   /**
@@ -495,6 +589,7 @@ const LOADER_SCRIPT_TEMPLATE = (settings) => {
       if (!isObservingRoom && (isFeatureEnabled() || isRoomModerator())) {
         observeRoom();
       }
+      syncAdminAccessState();
     }, FEATURE_FLAG_POLL_MS);
   }
 
@@ -538,7 +633,7 @@ function buildApp(config, bot, scheduler, db) {
   app.use('/calendar', setCalendarHeaders(config));
   app.get('/calendar/api/events/:id/kinopoisk', createEventKinopoiskHandler(db));
   app.use('/calendar', express.static(CALENDAR_DIR, { index: 'index.html' }));
-  app.get('/loader.js', createLoaderHandler(config));
+  app.get('/loader.js', createLoaderHandler(config, scheduler));
   app.use('/vendor/fullcalendar', express.static(FULLCALENDAR_DIR, { fallthrough: false, maxAge: '1d' }));
 
   /**
@@ -581,7 +676,7 @@ function buildApp(config, bot, scheduler, db) {
  */
 function mountAdminRoutes(app, config, bot, scheduler, db, requireAdminAuth) {
   app.use('/admin', requireAdminAuth);
-  app.get('/admin', setAdminPageHeaders, sendAdminPage);
+  app.get('/admin', setAdminPageHeaders(config), sendAdminPage);
   app.get('/admin/calendar', setCalendarHeaders(config), setPrivatePageHeaders, sendCalendarPage);
   app.use(
       '/admin/api',
@@ -733,6 +828,7 @@ function setCalendarHeaders(config) {
         "img-src 'self' data: https:",
         "font-src 'self' data:",
         `connect-src 'self' ${socketProtocol}//${new URL(serviceOrigin).host}`,
+        "frame-src 'self'",
         `frame-ancestors 'self' ${cytubeOrigin}`,
         "base-uri 'self'",
         "object-src 'none'",
@@ -763,21 +859,31 @@ function setPrivatePageHeaders(_request, response, next) {
 }
 
 /**
- * Устанавливает CSP админки без разрешения встраивания посторонними страницами.
- * @param {import('express').Request} _request HTTP-запрос.
- * @param {import('express').Response} response HTTP-ответ.
- * @param {import('express').NextFunction} next Следующий обработчик Express.
- * @returns {void} Устанавливает заголовки страницы.
+ * Устанавливает CSP админки, разрешая встраивание только самим сервисом и комнатой CyTube (для оверлея в календаре).
+ * @param {object} config Настройки публичного и CyTube origin.
+ * @returns {import('express').RequestHandler} Middleware заголовков безопасности страницы админки.
  */
-function setAdminPageHeaders(_request, response, next) {
-  response.set({
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
-    'Cache-Control': 'no-store',
-    'Referrer-Policy': 'no-referrer',
-    'X-Robots-Tag': 'noindex, nofollow',
-    'X-Content-Type-Options': 'nosniff',
-  });
-  next();
+function setAdminPageHeaders(config) {
+  const cytubeOrigin = new URL(config.cytubeOrigin).origin;
+  return (_request, response, next) => {
+    response.set({
+      'Content-Security-Policy': [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "frame-src 'self'",
+        `frame-ancestors 'self' ${cytubeOrigin}`,
+        "base-uri 'self'",
+        "object-src 'none'",
+        "form-action 'self'",
+      ].join('; '),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    next();
+  };
 }
 
 /**
@@ -818,28 +924,51 @@ function createEventKinopoiskHandler(db) {
 /**
  * Создаёт обработчик динамического loader.js.
  * @param {object} config Настройки публичного адреса и аккаунта бота.
+ * @param {object | null} [scheduler=null] Фасад планировщика для чтения актуального min_admin_rank из RAM-кеша.
  * @returns {import('express').RequestHandler} HTTP-обработчик динамического JavaScript.
  */
-function createLoaderHandler(config) {
+function createLoaderHandler(config, scheduler = null) {
   return (_request, response) => {
     response
         .type('application/javascript')
         .set('Cache-Control', 'no-store')
-        .send(buildLoaderScript(config));
+        .send(buildLoaderScript(config, scheduler));
   };
+}
+
+/**
+ * Определяет действующий min_admin_rank: приоритет у значения в БД (через scheduler), иначе .env (config).
+ * @param {object} config Конфигурация приложения.
+ * @param {object | null} scheduler Фасад планировщика или null до инициализации.
+ * @returns {number} Действующий минимальный ранг для кнопки «Админ».
+ */
+function resolveLoaderMinAdminRank(config, scheduler) {
+  if (scheduler?.getMinAdminRank) {
+    try {
+      const rank = scheduler.getMinAdminRank();
+      if (typeof rank === 'number' && Number.isFinite(rank)) return rank;
+    } catch {
+      // До завершения scheduler.initialize() используем значение из .env.
+    }
+  }
+  return typeof config?.minAdminRank === 'number' && Number.isFinite(config.minAdminRank)
+    ? config.minAdminRank
+    : 3;
 }
 
 /**
  * Строит Channel JS loader с мостом, допускающим только challenge ожидаемого iframe.
  * @param {object} config Настройки адреса календаря и имени CyTube-бота.
+ * @param {object | null} [scheduler=null] Фасад планировщика для чтения актуального min_admin_rank.
  * @returns {string} JavaScript-код для динамического `/loader.js`.
  */
-function buildLoaderScript(config) {
+function buildLoaderScript(config, scheduler = null) {
   const serviceOrigin = new URL(config.publicBaseUrl).origin;
   const settings = safeJavaScriptLiteral({
     serviceOrigin,
     calendarUrl: `${serviceOrigin}/calendar/?embed=1`,
     botName: config.cytubeUser,
+    minAdminRank: resolveLoaderMinAdminRank(config, scheduler),
   });
   return `(${LOADER_SCRIPT_TEMPLATE.toString()})(${settings});\n`;
 }

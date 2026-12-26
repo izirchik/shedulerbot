@@ -38,6 +38,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
     watchedUrlExclusions: [],
     posterSettings: { showChipPosters: true, showDialogPosters: true },
     placeholderSettings: { ...DEFAULT_PLACEHOLDER_SETTINGS },
+    minAdminRank: null,
   };
   let isInitialized = false;
 
@@ -53,6 +54,7 @@ function createSchedulerState({ db, now = getCurrentTime }) {
     ...createWatchedApi(db, events, settings, now, () => isInitialized),
     ...createPosterSettingsApi(db, settings, () => isInitialized),
     ...createPlaceholderSettingsApi(db, settings, () => isInitialized),
+    ...createMinAdminRankApi(db, settings, () => isInitialized),
     /**
      * Загружает начальное расписание и восстанавливает прерванные попытки.
      * @returns {Promise<void>} Завершается после загрузки состояния из PostgreSQL.
@@ -346,6 +348,39 @@ function createPlaceholderSettingsApi(db, settings, isInitialized) {
 }
 
 /**
+ * Создаёт методы чтения и сохранения переопределения min_admin_rank с RAM-кешем.
+ * @param {object} db Интерфейс SQL-операций настроек.
+ * @param {{minAdminRank: number | null}} settings RAM-кеш настроек.
+ * @param {() => boolean} isInitialized Признак готовности RAM-кеша.
+ * @returns {object} Методы getMinAdminRank и saveMinAdminRank.
+ */
+function createMinAdminRankApi(db, settings, isInitialized) {
+  return {
+    /**
+     * Возвращает значение min_admin_rank из таблицы settings в RAM либо null, если переопределение не задано.
+     * @returns {number | null} Значение из БД или null.
+     * @throws {Error} Если RAM-состояние ещё не инициализировано.
+     */
+    getMinAdminRank: () => {
+      assertInitialized(isInitialized());
+      return settings.minAdminRank;
+    },
+    /**
+     * Сохраняет min_admin_rank в таблицу settings и обновляет RAM-кеш после подтверждения БД.
+     * @param {number} rank Проверенное конечное число ранга.
+     * @returns {Promise<number>} Сохранённое числовое значение.
+     * @throws {Error} Если RAM-состояние не инициализировано или UPSERT завершился ошибкой.
+     */
+    saveMinAdminRank: async (rank) => {
+      assertInitialized(isInitialized());
+      const saved = await db.saveMinAdminRank(rank);
+      settings.minAdminRank = saved;
+      return saved;
+    },
+  };
+}
+
+/**
  * Ищет незавершённую (end_at в будущем) запись просмотра указанного медиа.
  * @param {Map<string, ScheduledEvent>} events RAM-карта событий.
  * @param {string} mediaType Тип медиа CyTube.
@@ -408,6 +443,9 @@ async function loadInitialSettings(db, settings) {
   settings.placeholderSettings = db.loadPlaceholderSettings
     ? await db.loadPlaceholderSettings()
     : { ...DEFAULT_PLACEHOLDER_SETTINGS };
+  settings.minAdminRank = db.loadMinAdminRank
+    ? await db.loadMinAdminRank()
+    : null;
 }
 
 /**

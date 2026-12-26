@@ -194,6 +194,18 @@ function attachSettingsRoutes(router, config, scheduler, db) {
     },
   ));
 
+  router.get('/settings/admin-rank', asyncRoute(
+    (_request, response) => {
+      response.json(scheduler.getAdminRankSettings());
+    },
+  ));
+
+  router.put('/settings/admin-rank', requireAdminMutation(config), asyncRoute(
+    async (request, response) => {
+      response.json(await scheduler.saveMinAdminRank(request.body));
+    },
+  ));
+
   attachParserCookieRoutes(router, config, db);
 }
 

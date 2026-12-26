@@ -153,6 +153,10 @@ const DEFAULT_PARSER_COOKIES = Object.freeze({
   rezkaCookie: '',
   filmixCookie: '',
 });
+// Ключ таблицы settings с минимальным рангом CyTube для показа кнопки «Админ» в раскрытом календаре (JSON-число).
+const MIN_ADMIN_RANK_KEY = 'min_admin_rank';
+// Значение min_admin_rank по умолчанию, если не задано ни в БД, ни в .env (Rank.Admin = 3).
+const DEFAULT_MIN_ADMIN_RANK = 3;
 
 /**
  * Создаёт пул PostgreSQL, проверяет схему и возвращает интерфейс доступа к данным.
@@ -810,6 +814,25 @@ function buildSettingsQueries(pool) {
      * @throws {Error} Если UPSERT завершился ошибкой.
      */
     saveParserCookies: (parserCookies) => saveParserCookies(pool, parserCookies),
+    /**
+     * Читает переопределение минимального ранга админки (ключ min_admin_rank).
+     * @returns {Promise<number | null>} Число из таблицы settings или null, если ключ не задан.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadMinAdminRank: async () => {
+      const value = await getSetting(pool, MIN_ADMIN_RANK_KEY);
+      return normalizeMinAdminRank(value);
+    },
+    /**
+     * Сохраняет минимальный ранг для кнопки «Админ» в таблице settings (ключ min_admin_rank).
+     * @param {number} rank Проверенное конечное число ранга.
+     * @returns {Promise<number>} Сохранённое числовое значение из БД.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveMinAdminRank: async (rank) => {
+      const saved = await saveSetting(pool, MIN_ADMIN_RANK_KEY, rank);
+      return normalizeMinAdminRank(saved);
+    },
   };
 }
 
@@ -860,6 +883,20 @@ async function saveParserCookies(pool, parserCookies) {
     rezkaCookie: rowsByKey.get(REZKA_COOKIE_KEY),
     filmixCookie: rowsByKey.get(FILMIX_COOKIE_KEY),
   });
+}
+
+/**
+ * Приводит JSONB-значение настройки min_admin_rank к конечному числу либо null.
+ * @param {*} value Сырое значение из таблицы settings.
+ * @returns {number | null} Конечное число ранга или null, если значение не задано/некорректно.
+ */
+function normalizeMinAdminRank(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value.trim());
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
 }
 
 /**
@@ -965,10 +1002,12 @@ async function closePool(pool, state) {
 }
 
 export {
+  DEFAULT_MIN_ADMIN_RANK,
   DEFAULT_PARSER_COOKIES,
   DEFAULT_PLACEHOLDER_SETTINGS,
   DEFAULT_PLACEHOLDER_VIDEO_URL,
   FILMIX_COOKIE_KEY,
+  MIN_ADMIN_RANK_KEY,
   REZKA_COOKIE_KEY,
   createDatabaseTelemetry,
   createDb,

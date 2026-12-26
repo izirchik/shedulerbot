@@ -25,6 +25,8 @@ const COMPACT_SLIDE_DURATION_MS = 360;
 const COMPACT_SLIDE_CLEANUP_BUFFER_MS = 60;
 // Порог минимального ранга для редактирования по умолчанию; сервер уточняет значение через config.
 const DEFAULT_MIN_CREATE_RANK = 1.5;
+// Минимальный ранг пользователя CyTube по умолчанию для кнопки «Админ»; сервер уточняет значение через config/settings.
+const DEFAULT_MIN_ADMIN_RANK = 3;
 // Максимум отображаемых жанров в шапке Кинопоиска (одна строка с overflow: hidden).
 const MAX_KINOPOISK_GENRES = 5;
 // Максимум стран и режиссёров в компактной строке метаданных шапки Кинопоиска.
@@ -59,6 +61,7 @@ const state = {
   calendar: null,
   actor: null,
   minCreateRank: DEFAULT_MIN_CREATE_RANK,
+  minAdminRank: DEFAULT_MIN_ADMIN_RANK,
   cytubeOrigin: null,
   posterSettings: { showChipPosters: true, showDialogPosters: true },
   placeholderSettings: { skipPlaceholder: true },
@@ -72,6 +75,7 @@ const state = {
   eventDialogOpenSeq: 0,
   isSaving: false,
   isCompactMode: initialCompactMode,
+  canOpenAdmin: false,
   compactSlide: null,
   adminApiBase,
   serverClockOffsetMs: 0,
@@ -92,8 +96,12 @@ const youtubeFilterLabel = document.querySelector('.youtube-filter');
 const showYouTubeCheckbox = document.querySelector('#show-youtube');
 const mineFilterLabel = document.querySelector('.mine-filter');
 const mineOnlyCheckbox = document.querySelector('#mine-only');
+const openAdminButton = document.querySelector('#open-admin');
 const collapseCalendarButton = document.querySelector('#collapse-calendar');
 const collapseCalendarBottomButton = document.querySelector('#collapse-calendar-bottom');
+const adminFrameOverlay = document.querySelector('#admin-frame-overlay');
+const adminFrame = document.querySelector('#admin-frame');
+const closeAdminFrameButton = document.querySelector('#close-admin-frame');
 const calendarDialog = document.querySelector('#event-dialog');
 const compactEventDialog = document.querySelector('#compact-event-dialog');
 const compactEventTime = document.querySelector('#compact-event-time');
@@ -166,6 +174,13 @@ function registerCalendarControls() {
   compactPrevWeekButton.addEventListener('click', () => shiftCompactCalendar(-ROLLING_WEEK_DAYS));
   compactNextWeekButton.addEventListener('click', () => shiftCompactCalendar(ROLLING_WEEK_DAYS));
   expandCalendarButton.addEventListener('click', () => setCompactMode(false));
+  openAdminButton?.addEventListener('click', openAdminFrame);
+  closeAdminFrameButton?.addEventListener('click', closeAdminFrame);
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && adminFrameOverlay && !adminFrameOverlay.hidden) {
+      closeAdminFrame();
+    }
+  });
   collapseCalendarButton.addEventListener('click', handleCollapseCalendarClick);
   collapseCalendarBottomButton.addEventListener('click', handleCollapseCalendarClick);
   document.querySelector('#calendar').addEventListener('click', handleCompactCalendarClick);
@@ -215,6 +230,9 @@ function registerCalendarControls() {
     window.addEventListener('message', handleAdminPosterSettingsMessage);
   } else if (isEmbeddedCalendar) {
     window.addEventListener('message', handleRoomBridgeMessage);
+    requestParentAdminAccess();
+  } else {
+    syncAdminAccessState();
   }
   eventForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -345,6 +363,9 @@ function setCompactMode(compact) {
   if (!state.isCompactMode && compactEventDialog.open) {
     compactEventDialog.close();
   }
+  if (state.isCompactMode) {
+    closeAdminFrame();
+  }
   mountCompactExpandButton();
   mountFullToolbarControls();
   applyCompactModeClasses();
@@ -368,6 +389,9 @@ function setCompactMode(compact) {
   notifyParentCalendarMode(state.isCompactMode);
   if (wasCompact && !state.isCompactMode) {
     requestExpandAuthorization();
+    if (isEmbeddedCalendar) {
+      requestParentAdminAccess();
+    }
   }
 }
 
@@ -419,6 +443,9 @@ function mountFullToolbarControls() {
   if (state.isCompactMode) {
     if (youtubeFilterLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(youtubeFilterLabel);
     if (mineFilterLabel.parentElement !== calendarToolbarDock) calendarToolbarDock.append(mineFilterLabel);
+    if (openAdminButton && openAdminButton.parentElement !== calendarToolbarDock) {
+      calendarToolbarDock.append(openAdminButton);
+    }
     if (collapseCalendarButton.parentElement !== calendarToolbarDock) calendarToolbarDock.append(collapseCalendarButton);
     return;
   }
@@ -436,10 +463,18 @@ function mountFullToolbarControls() {
   if (createEventButton) {
     rightChunk.insertBefore(youtubeFilterLabel, createEventButton);
     rightChunk.insertBefore(mineFilterLabel, createEventButton);
-    createEventButton.after(collapseCalendarButton);
+    if (openAdminButton) {
+      createEventButton.after(openAdminButton, collapseCalendarButton);
+    } else {
+      createEventButton.after(collapseCalendarButton);
+    }
     return;
   }
-  rightChunk.append(youtubeFilterLabel, mineFilterLabel, collapseCalendarButton);
+  if (openAdminButton) {
+    rightChunk.append(youtubeFilterLabel, mineFilterLabel, openAdminButton, collapseCalendarButton);
+  } else {
+    rightChunk.append(youtubeFilterLabel, mineFilterLabel, collapseCalendarButton);
+  }
 }
 
 /**
@@ -455,6 +490,121 @@ function applyCompactModeClasses() {
   const shouldHideCollapse = state.isCompactMode || isAdminCalendar;
   collapseCalendarButton.hidden = shouldHideCollapse;
   collapseCalendarBottomButton.hidden = shouldHideCollapse;
+  syncAdminAccessState();
+}
+
+/**
+ * Разбирает список имён пользователей из строки (через запятую), массива или Set в нижний регистр.
+ * @param {unknown} rawUsers Значение глобальной переменной sheduler_contrebutors.
+ * @returns {Set<string> | null} Непустое множество имён в нижнем регистре либо null.
+ */
+function parseContributorNames(rawUsers) {
+  if (rawUsers == null) return null;
+  const items = typeof rawUsers === 'string'
+      ? rawUsers.split(',')
+      : (Array.isArray(rawUsers) || rawUsers instanceof Set ? Array.from(rawUsers) : []);
+  const names = new Set();
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    const normalized = item.trim().toLowerCase();
+    if (normalized) names.add(normalized);
+  }
+  return names.size > 0 ? names : null;
+}
+
+/**
+ * Проверяет доступ к кнопке «Админ» по рангу (>= minAdminRank) или глобальной переменной sheduler_contrebutors (вне iframe CyTube).
+ * @returns {boolean} True, если ранг пользователя >= state.minAdminRank либо его имя указано в sheduler_contrebutors.
+ */
+function resolveLocalAdminAccess() {
+  if (isAdminCalendar) return false;
+  const userRank = typeof window.CLIENT?.rank === 'number'
+      ? window.CLIENT.rank
+      : (typeof state.actor?.rank === 'number' ? state.actor.rank : null);
+  if (userRank !== null && userRank >= state.minAdminRank) return true;
+  /* global sheduler_contrebutors */
+  const rawContributors = typeof window.sheduler_contrebutors !== 'undefined'
+      ? window.sheduler_contrebutors
+      : (typeof sheduler_contrebutors !== 'undefined' ? sheduler_contrebutors : null);
+  const contributors = parseContributorNames(rawContributors);
+  if (!contributors) return false;
+  const rawUserName = typeof window.CLIENT?.name === 'string'
+      ? window.CLIENT.name
+      : (typeof state.actor?.username === 'string' ? state.actor.username : '');
+  const normalizedUser = rawUserName.trim().toLowerCase();
+  return Boolean(normalizedUser) && contributors.has(normalizedUser);
+}
+
+/**
+ * Синхронизирует видимость кнопки «Админ» и закрывает оверлей при потере доступа.
+ * @returns {void} Обновляет hidden кнопки #open-admin и при необходимости закрывает фрейм /admin.
+ */
+function syncAdminAccessState() {
+  if (!isEmbeddedCalendar) {
+    state.canOpenAdmin = resolveLocalAdminAccess();
+  }
+  const shouldShowAdmin = !state.isCompactMode && !isAdminCalendar && state.canOpenAdmin;
+  if (openAdminButton) {
+    openAdminButton.hidden = !shouldShowAdmin;
+  }
+  if (!shouldShowAdmin && adminFrameOverlay && !adminFrameOverlay.hidden) {
+    closeAdminFrame();
+  }
+}
+
+/**
+ * Запрашивает у родительской страницы CyTube проверку текущего пользователя по рангу и sheduler_contrebutors.
+ * @returns {void} Отправляет postMessage родительскому окну комнаты, если известен его origin.
+ */
+function requestParentAdminAccess() {
+  if (isAdminCalendar) return;
+  const parentOrigin = resolveEmbeddedParentOrigin();
+  if (!parentOrigin) return;
+  window.parent.postMessage({ type: 'request-admin-access' }, parentOrigin);
+}
+
+/**
+ * Применяет обновлённый минимальный ранг для кнопки «Админ» и синхронизирует его с родительским loader.
+ * @param {number | undefined} nextMinAdminRank Новое значение min_admin_rank с сервера.
+ * @returns {void} Обновляет state.minAdminRank, уведомляет родительское окно и пересчитывает видимость кнопки.
+ */
+function applyMinAdminRank(nextMinAdminRank) {
+  if (typeof nextMinAdminRank !== 'number' || !Number.isFinite(nextMinAdminRank)) return;
+  state.minAdminRank = nextMinAdminRank;
+  if (isEmbeddedCalendar && !isAdminCalendar) {
+    const parentOrigin = resolveEmbeddedParentOrigin();
+    if (parentOrigin) {
+      window.parent.postMessage({ type: 'admin-rank-setting', minAdminRank: nextMinAdminRank }, parentOrigin);
+    }
+  }
+  syncAdminAccessState();
+}
+
+/**
+ * Открывает оверлей с фреймом /admin поверх раскрытого календаря.
+ * @returns {void} Загружает /admin во фрейм и переводит фокус на кнопку закрытия.
+ */
+function openAdminFrame() {
+  if (isAdminCalendar || state.isCompactMode || !state.canOpenAdmin) return;
+  if (!adminFrameOverlay || !adminFrame) return;
+  adminFrame.src = '/admin';
+  adminFrameOverlay.hidden = false;
+  closeAdminFrameButton?.focus();
+}
+
+/**
+ * Закрывает оверлей админки и выгружает фрейм /admin, чтобы остановить его фоновые запросы.
+ * @returns {void} Скрывает оверлей и возвращает фокус кнопке «Админ».
+ */
+function closeAdminFrame() {
+  if (!adminFrameOverlay || adminFrameOverlay.hidden) return;
+  adminFrameOverlay.hidden = true;
+  if (adminFrame) {
+    adminFrame.src = 'about:blank';
+  }
+  if (openAdminButton && !openAdminButton.hidden) {
+    openAdminButton.focus();
+  }
 }
 
 /**
@@ -2633,6 +2783,12 @@ function applyServerConfig(config) {
   }
   if (typeof config?.cytubeOrigin === 'string' && config.cytubeOrigin) {
     state.cytubeOrigin = config.cytubeOrigin;
+    if (isEmbeddedCalendar && !isAdminCalendar) {
+      requestParentAdminAccess();
+    }
+  }
+  if (typeof config?.minAdminRank === 'number' && Number.isFinite(config.minAdminRank)) {
+    applyMinAdminRank(config.minAdminRank);
   }
   if (config?.posterSettings) {
     applyPosterSettings(config.posterSettings);
@@ -2655,6 +2811,9 @@ function applySettingsUpdate(payload) {
   }
   if (payload?.placeholderSettings) {
     applyPlaceholderSettings(payload.placeholderSettings);
+  }
+  if (typeof payload?.minAdminRank === 'number' && Number.isFinite(payload.minAdminRank)) {
+    applyMinAdminRank(payload.minAdminRank);
   }
 }
 
@@ -2717,6 +2876,11 @@ function handleRoomBridgeMessage(messageEvent) {
     return;
   }
   const messageType = messageEvent.data?.type;
+  if (messageType === 'admin-access-state') {
+    state.canOpenAdmin = Boolean(messageEvent.data?.allowed);
+    syncAdminAccessState();
+    return;
+  }
   if (messageType === 'request-placeholder-skip-state') {
     notifyParentPlaceholderSkipState();
     return;
@@ -2930,6 +3094,7 @@ function updateCalendarEditingState() {
   if (calendarDialog.open) {
     applyEventFormAccessState(state.selectedEvent, false);
   }
+  syncAdminAccessState();
 }
 
 /**

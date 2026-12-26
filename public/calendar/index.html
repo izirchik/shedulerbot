@@ -20,6 +20,12 @@
       </label>
 
       <label class="mine-filter"><input id="mine-only" type="checkbox"> Мое</label>
+      <button id="open-admin" type="button" class="secondary-button toolbar-admin-button" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+        </svg>
+        <span>Админ</span>
+      </button>
       <button id="collapse-calendar" type="button" class="secondary-button toolbar-collapse-button" hidden>Свернуть</button>
     </div>
     <div class="calendar-stage">
@@ -77,6 +83,13 @@
       </button>
     </div>
   </main>
+
+  <div id="admin-frame-overlay" class="admin-frame-overlay" role="dialog" aria-modal="true" aria-label="Панель администратора" hidden>
+    <div class="admin-frame-header">
+      <button id="close-admin-frame" type="button" class="admin-frame-close" title="Закрыть админку" aria-label="Закрыть админку">&times;</button>
+    </div>
+    <iframe id="admin-frame" class="admin-frame" title="Панель администратора"></iframe>
+  </div>
 
   <dialog id="compact-event-dialog" class="compact-event-dialog">
     <div class="compact-event-row">

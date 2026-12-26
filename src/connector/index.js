@@ -126,6 +126,9 @@ async function sendInitialState(socket, scheduler, bot, config) {
     const clientConfig = {
       commands: [],
       minCreateRank: config?.minCreateRank,
+      minAdminRank: scheduler.getMinAdminRank
+        ? scheduler.getMinAdminRank()
+        : config?.minAdminRank,
       cytubeOrigin: config?.cytubeOrigin ? new URL(config.cytubeOrigin).origin : undefined,
       posterSettings: scheduler.getPosterSettings
         ? scheduler.getPosterSettings()

@@ -8,7 +8,13 @@ import { createLogger, short } from '../logger.js';
 
 const log = createLogger('scheduler/events');
 // Максимум URL-исключений автозаписи просмотров: защита от раздувания JSONB и O(n) проверки на каждом changeMedia.
+// Максимальное число URL-исключений автозаписи просмотров (защита от переполнения JSONB).
 const MAX_WATCHED_EXCLUSIONS = 500;
+// Значение min_admin_rank по умолчанию, если не задано ни в БД, ни в .env (Rank.Admin = 3).
+const DEFAULT_MIN_ADMIN_RANK = 3;
+// Границы допустимого ранга CyTube для кнопки «Админ» (0 — гость, 255 — SiteAdmin).
+const MIN_ALLOWED_ADMIN_RANK = 0;
+const MAX_ALLOWED_ADMIN_RANK = 255;
 // Максимальная длина одного URL-исключения в символах, как у media_url событий.
 const MAX_EXCLUSION_LENGTH = 2000;
 // Полная ссылка Кинопоиска в title: хранится целиком в kpid и вырезается из названия карточки.
@@ -36,6 +42,9 @@ function createEvents({ db, can, config, now = () => new Date() }) {
     getPlaceholderSettings: () => db.getPlaceholderSettings(),
     savePlaceholderSettings: (placeholderSettings) => savePlaceholderSettings(db, placeholderSettings),
     setPlaceholderSkip: (actor, input) => setPlaceholderSkip(db, can, actor, input),
+    getMinAdminRank: () => resolveMinAdminRank(db, config),
+    getAdminRankSettings: () => buildAdminRankSettings(db, config),
+    saveMinAdminRank: (input) => saveMinAdminRank(db, config, input),
     list: () => db.listCalendarEvents(),
     listAdmin: () => db.listAdminEvents(),
   };
@@ -494,6 +503,77 @@ function validatePlaceholderSettings(input) {
   return {
     skipPlaceholder: input.skipPlaceholder,
     placeholderUrl,
+  };
+}
+
+/**
+ * Определяет значение min_admin_rank из .env либо стандартный порог 3.
+ * @param {object} config Конфигурация приложения.
+ * @returns {number} Порог ранга из .env или 3 по умолчанию.
+ */
+function resolveEnvMinAdminRank(config) {
+  return typeof config?.minAdminRank === 'number' && Number.isFinite(config.minAdminRank)
+    ? config.minAdminRank
+    : DEFAULT_MIN_ADMIN_RANK;
+}
+
+/**
+ * Вычисляет эффективное значение min_admin_rank: приоритет у значения в БД (Supabase settings), иначе .env.
+ * @param {object} db RAM-состояние планировщика.
+ * @param {object} config Конфигурация приложения.
+ * @returns {number} Действующий минимальный ранг для кнопки «Админ».
+ */
+function resolveMinAdminRank(db, config) {
+  const dbValue = db.getMinAdminRank ? db.getMinAdminRank() : null;
+  if (typeof dbValue === 'number' && Number.isFinite(dbValue)) return dbValue;
+  return resolveEnvMinAdminRank(config);
+}
+
+/**
+ * Формирует полные метаданные настройки min_admin_rank для админки (действующее значение, источник и дефолт из .env).
+ * @param {object} db RAM-состояние планировщика.
+ * @param {object} config Конфигурация приложения.
+ * @returns {{minAdminRank: number, source: 'database' | 'env', envMinAdminRank: number}} Текущие параметры ранга.
+ */
+function buildAdminRankSettings(db, config) {
+  const envMinAdminRank = resolveEnvMinAdminRank(config);
+  const dbValue = db.getMinAdminRank ? db.getMinAdminRank() : null;
+  const hasDbOverride = typeof dbValue === 'number' && Number.isFinite(dbValue);
+  return {
+    minAdminRank: hasDbOverride ? dbValue : envMinAdminRank,
+    source: hasDbOverride ? 'database' : 'env',
+    envMinAdminRank,
+  };
+}
+
+/**
+ * Проверяет и сохраняет min_admin_rank в таблицу settings и RAM-кеш планировщика.
+ * @param {object} db RAM-состояние планировщика с методом saveMinAdminRank.
+ * @param {object} config Конфигурация приложения.
+ * @param {*} input Тело запроса администратора ({minAdminRank} или {min_admin_rank} или число).
+ * @returns {Promise<{minAdminRank: number, source: 'database', envMinAdminRank: number}>} Сохранённые настройки ранга.
+ * @throws {Error} Бросает fail('invalid', ...) при некорректном числе или выходе за пределы диапазона.
+ */
+async function saveMinAdminRank(db, config, input) {
+  const rawRank = typeof input === 'number' || typeof input === 'string'
+    ? input
+    : (input?.minAdminRank !== undefined ? input.minAdminRank : input?.min_admin_rank);
+  const parsed = typeof rawRank === 'string' && rawRank.trim() !== ''
+    ? Number(rawRank.trim())
+    : (typeof rawRank === 'number' ? rawRank : NaN);
+  if (!Number.isFinite(parsed) || parsed < MIN_ALLOWED_ADMIN_RANK || parsed > MAX_ALLOWED_ADMIN_RANK) {
+    throw fail(
+      'invalid',
+      `Поле min_admin_rank должно быть числом от ${MIN_ALLOWED_ADMIN_RANK} до ${MAX_ALLOWED_ADMIN_RANK}`,
+      { field: 'minAdminRank' },
+    );
+  }
+  const saved = await db.saveMinAdminRank(parsed);
+  log.info({ minAdminRank: saved }, 'Настройка min_admin_rank сохранена');
+  return {
+    minAdminRank: saved,
+    source: 'database',
+    envMinAdminRank: resolveEnvMinAdminRank(config),
   };
 }
 

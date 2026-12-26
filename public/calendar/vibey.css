@@ -265,7 +265,8 @@
   outline-offset: 2px;
 }
 
-:root.dark body .vibey-demo.fc button.toolbar-collapse-button {
+:root.dark body .vibey-demo.fc button.toolbar-collapse-button,
+:root.dark body .vibey-demo.fc button.toolbar-admin-button {
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid var(--border-primary);
@@ -278,7 +279,8 @@
   white-space: nowrap;
 }
 
-:root.dark body .vibey-demo.fc button.toolbar-collapse-button:hover {
+:root.dark body .vibey-demo.fc button.toolbar-collapse-button:hover,
+:root.dark body .vibey-demo.fc button.toolbar-admin-button:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
@@ -993,6 +995,17 @@
 /* Убираем штатный разделитель FullCalendar « - » после времени у коротких событий, иначе он торчит в конце строки. */
 .vibey-demo.vibey-compact.fc .fc-timegrid-event-short .fc-event-time::after {
   content: none;
+}
+
+:root.dark body button.admin-frame-close {
+  border: 0;
+  color: #a3a3a3;
+  background: transparent;
+}
+
+:root.dark body button.admin-frame-close:hover {
+  color: #fafafa;
+  background: #262626;
 }
 
 @media (max-width: 760px) {

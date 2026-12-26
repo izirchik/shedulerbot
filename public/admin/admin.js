@@ -12,6 +12,8 @@ let isSavingPlaceholderSettings = false;
 let lastSavedPlaceholderSkip = true;
 let isParserCookiesDirty = false;
 let isSavingParserCookies = false;
+let isMinAdminRankDirty = false;
+let isSavingMinAdminRank = false;
 
 /**
  * Настраивает вкладки, кнопки и форму настроек, затем загружает состояние админки.
@@ -48,6 +50,9 @@ function registerSettingsControls() {
   document.querySelector('#filmix-cookie-input').addEventListener('input', handleParserCookieInput);
   document.querySelector('#filmix-cookie-input').addEventListener('keydown', handleParserCookieKeydown);
   document.querySelector('#save-parser-cookies').addEventListener('click', () => void saveParserCookies());
+  document.querySelector('#min-admin-rank-input').addEventListener('input', handleMinAdminRankInput);
+  document.querySelector('#min-admin-rank-input').addEventListener('keydown', handleMinAdminRankKeydown);
+  document.querySelector('#save-min-admin-rank').addEventListener('click', () => void saveMinAdminRank());
 }
 
 /**
@@ -76,12 +81,13 @@ function showAdminTab(tabName) {
 async function refreshAdminPage(forceReloadSettings = false) {
   try {
     const isSettingsTabOpen = !document.querySelector('#tab-settings').hidden;
-    const [status, events, exclusions, posterSettings, placeholderSettings] = await Promise.all([
+    const [status, events, exclusions, posterSettings, placeholderSettings, adminRankSettings] = await Promise.all([
       fetchAdminApi('/status'),
       fetchAdminApi('/events'),
       fetchAdminApi('/settings/watched-exclusions'),
       fetchAdminApi('/settings/posters'),
       fetchAdminApi('/settings/placeholder'),
+      fetchAdminApi('/settings/admin-rank'),
     ]);
     renderAdminStatus(status);
     currentEvents = Array.isArray(events.events) ? events.events : [];
@@ -89,6 +95,7 @@ async function refreshAdminPage(forceReloadSettings = false) {
     renderWatchedExclusions(exclusions?.urls, forceReloadSettings);
     renderPosterSettings(posterSettings);
     renderPlaceholderSettings(placeholderSettings, forceReloadSettings);
+    renderMinAdminRankSettings(adminRankSettings, forceReloadSettings);
     if (forceReloadSettings && isSettingsTabOpen) {
       await loadParserCookies(true);
     }
@@ -737,6 +744,93 @@ async function saveParserCookies() {
     isSavingParserCookies = false;
     rezkaInput.disabled = false;
     filmixInput.disabled = false;
+    saveButton.disabled = false;
+  }
+}
+
+/**
+ * Отмечает поле min_admin_rank изменённым, чтобы фоновый refresh не перезаписал ввод.
+ * @returns {void} Сбрасывает прошлый статус сохранения и скрывает ошибку.
+ */
+function handleMinAdminRankInput() {
+  isMinAdminRankDirty = true;
+  document.querySelector('#min-admin-rank-status').textContent = '';
+  document.querySelector('#min-admin-rank-error').hidden = true;
+}
+
+/**
+ * Сохраняет min_admin_rank по нажатию Enter в поле ввода.
+ * @param {KeyboardEvent} keyboardEvent Событие нажатия клавиши.
+ * @returns {void} Запускает сохранение без перезагрузки страницы.
+ */
+function handleMinAdminRankKeydown(keyboardEvent) {
+  if (keyboardEvent.key !== 'Enter') return;
+  keyboardEvent.preventDefault();
+  void saveMinAdminRank();
+}
+
+/**
+ * Синхронизирует поле min_admin_rank и подсказку источника (Supabase / .env) с состоянием сервера.
+ * @param {{minAdminRank?: number, source?: string, envMinAdminRank?: number} | undefined} settings Настройки ранга с сервера.
+ * @param {boolean} [forceOverwrite=false] Принудительно перезаписывает поле даже при несохранённых правках.
+ * @returns {void} Обновляет поле ввода и статус источника.
+ */
+function renderMinAdminRankSettings(settings, forceOverwrite = false) {
+  if (isSavingMinAdminRank || !settings) return;
+  const input = document.querySelector('#min-admin-rank-input');
+  const statusElement = document.querySelector('#min-admin-rank-status');
+  if (!forceOverwrite && (isMinAdminRankDirty || document.activeElement === input)) {
+    return;
+  }
+  if (typeof settings.minAdminRank === 'number' && Number.isFinite(settings.minAdminRank)) {
+    input.value = String(settings.minAdminRank);
+  }
+  if (!isMinAdminRankDirty && statusElement.textContent !== 'Сохранено') {
+    const sourceLabel = settings.source === 'database'
+      ? `Источник: Supabase (в .env: ${settings.envMinAdminRank})`
+      : 'Источник: .env';
+    statusElement.textContent = sourceLabel;
+  }
+  isMinAdminRankDirty = false;
+}
+
+/**
+ * Сохраняет min_admin_rank в таблицу settings через защищённый admin API.
+ * @returns {Promise<void>} Завершается после ответа сервера и обновления поля.
+ */
+async function saveMinAdminRank() {
+  const input = document.querySelector('#min-admin-rank-input');
+  const saveButton = document.querySelector('#save-min-admin-rank');
+  const statusElement = document.querySelector('#min-admin-rank-status');
+  const errorElement = document.querySelector('#min-admin-rank-error');
+  const rawValue = input.value.trim();
+  const parsed = rawValue === '' ? NaN : Number(rawValue);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 255) {
+    errorElement.textContent = 'Укажите число от 0 до 255';
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+    return;
+  }
+  isSavingMinAdminRank = true;
+  input.disabled = true;
+  saveButton.disabled = true;
+  statusElement.textContent = 'Сохранение…';
+  errorElement.hidden = true;
+  try {
+    const saved = await fetchAdminApi('/settings/admin-rank', {
+      method: 'PUT',
+      body: JSON.stringify({ minAdminRank: parsed }),
+    });
+    input.value = String(saved.minAdminRank);
+    isMinAdminRankDirty = false;
+    statusElement.textContent = 'Сохранено';
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+  } finally {
+    isSavingMinAdminRank = false;
+    input.disabled = false;
     saveButton.disabled = false;
   }
 }
