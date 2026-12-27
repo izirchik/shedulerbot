@@ -32,7 +32,7 @@
 | **Логи приложения (кольцевой буфер)** | `index.html`, `admin.js` | `#tab-logs`, `#admin-logs` |
 | **Календарь администратора** | `index.html`, `admin.js` | `#tab-calendar`, `#admin-calendar-frame` |
 | **Парсер MoovieAPI (журнал ошибок)** | `index.html`, `admin.js`, `admin.css` | `#tab-moovieapi`, `#moovieapi-tab-badge`, `loadMoovieApiLogs()`, `renderMoovieApiLogs()`, `clearMoovieApiLogs()` |
-| **Настройки** (постеры, заглушка, `min_admin_rank`, cookie парсера, исключения) | `index.html`, `admin.js`, `admin.css` | `#tab-settings`, `registerSettingsControls()`, `save*Settings()`, `loadParserCookies()`, `saveParserCookies()` |
+| **Настройки** (постеры, заглушка, `min_admin_rank`, cookie парсера, исключения, все переменные и флаги из `settings`) | `index.html`, `admin.js`, `admin.css` | `#tab-settings`, `registerSettingsControls()`, `save*Settings()`, `loadParserCookies()`, `saveParserCookies()`, `loadAppSettings()`, `renderAppSettings()`, `saveSingleAppSetting()` |
 | **Тестовая страница встраивания** | `public/test/index.html` | — |
 
 ---
@@ -42,11 +42,12 @@
 | Подсистема | Файл | Назначение |
 |---|---|---|
 | **Точка входа и жизненный цикл** | `src/index.js` | Сборка модулей, порядок старта, leader-lock, graceful shutdown |
-| **Конфигурация** | `src/config.js` | Чтение и валидация `process.env`, режимы логирования |
-| **Логгер и буфер админки** | `src/logger.js` | `createLogger()`, `traceId`, `DEBUG`/`TRACE`, `short()`, `getRecentLogs()` |
-| **PostgreSQL и `settings`** | `src/db.js` | Pool `pg`, схема, leader-lock, SQL для `scheduled_events` и `settings` (`watched_url_exclusions`, `calendar_poster_settings`, `placeholder_video_settings`, `rezka_cookie`, `filmix_cookie`, `min_admin_rank`, `moovieapi_url`, `moovieapi_logs_token`) |
+| **Реестр настроек** | `src/settings-registry.js` | Единый реестр ключей `settings` в Supabase, дефолты, legacy env, группы UI и валидация |
+| **Конфигурация** | `src/config.js` | Bootstrap из `process.env`, слияние с `settings` (приоритет `Supabase > переменные окружения`), автомиграция и live-обновление |
+| **Логгер и буфер админки** | `src/logger.js` | `createLogger()`, `applyLoggingConfig()`, `traceId`, `DEBUG`/`TRACE`, `short()`, `getRecentLogs()` |
+| **PostgreSQL и `settings`** | `src/db.js` | Pool `pg`, схема, leader-lock, SQL для `scheduled_events` и `settings` (`loadAllSettings`, `saveSettingsBatch` и специализированные обёртки) |
 | **HTTP-сервер и маршруты** | `src/web.js` | Express, статика, `/loader.js`, `/calendar/api/events/:id/kinopoisk`, `/state`, Basic auth для `/admin`, маскирование заголовков |
-| **REST API админки** | `src/admin/index.js` | `/admin/api/*`: статус, события, настройки, прокси логов MoovieAPI (`GET /moovieapi-logs`, `POST /moovieapi-logs/clear` с токеном из `settings` → fallback `.env` и автоперечитыванием при `401`), переподключение бота |
+| **REST API админки** | `src/admin/index.js` | `/admin/api/*`: статус, события, настройки (включая `GET/PUT /settings/app`), прокси логов MoovieAPI (`GET /moovieapi-logs`, `POST /moovieapi-logs/clear`), переподключение бота |
 | **Webhook приёма событий** | `src/webhook/index.js` | `POST /api/webhook/events` с проверкой `X-Webhook-Secret` |
 | **Клиент MoovieAPI** | `src/moovieapi/index.js` | `createMoovieApiClient()`: динамический URL из `settings.moovieapi_url` (кеш 60 с), `POST /api/media/resolve`, `GET /api/logs`, `POST /api/logs/clear` |
 | **Socket.IO для браузеров** | `src/connector/index.js` | Realtime-синхронизация, рассылка `settings:changed`, CRUD, `settings:placeholderSkip` |

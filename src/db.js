@@ -749,6 +749,19 @@ function buildSettingsQueries(pool) {
      */
     saveSetting: (key, value) => saveSetting(pool, key, value),
     /**
+     * Загружает все строки таблицы settings одним SQL-запросом.
+     * @returns {Promise<Map<string, *>>} Карта key -> JSONB-значение.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadAllSettings: () => loadAllSettings(pool),
+    /**
+     * Атомарно сохраняет пакет настроек (массив пар [key, value]) одним UPSERT-запросом.
+     * @param {Array<[string, *]>} entries Пары ключ-значение для сохранения.
+     * @returns {Promise<Map<string, *>>} Карта сохранённых значений из БД.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveSettingsBatch: (entries) => saveSettingsBatch(pool, entries),
+    /**
      * Читает список URL-исключений автозаписи просмотров.
      * @returns {Promise<Array<string>>} Массив строк; [] если настройки нет или она не массив.
      * @throws {Error} Если SELECT завершился ошибкой.
@@ -1062,6 +1075,43 @@ async function saveSetting(pool, key, value) {
     RETURNING value;`;
   const result = await queryWithTrace(pool, sql, [key, JSON.stringify(value)], 'save setting');
   return result.rows[0].value;
+}
+
+/**
+ * Читает все ключи и JSONB-значения таблицы settings одним SQL-запросом.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @returns {Promise<Map<string, *>>} Карта ключ -> разобранное JSONB-значение.
+ * @throws {Error} Если SELECT завершился ошибкой.
+ */
+async function loadAllSettings(pool) {
+  const sql = 'SELECT key, value FROM settings ORDER BY key;';
+  const result = await queryWithTrace(pool, sql, [], 'load all settings');
+  return new Map(result.rows.map((row) => [row.key, row.value]));
+}
+
+/**
+ * Сохраняет пакет настроек одним параметризованным UPSERT-запросом.
+ * @param {Pool} pool Пул соединений PostgreSQL.
+ * @param {Array<[string, *]>} entries Массив пар [key, value].
+ * @returns {Promise<Map<string, *>>} Карта сохранённых значений из БД.
+ * @throws {Error} Если UPSERT завершился ошибкой.
+ */
+async function saveSettingsBatch(pool, entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return new Map();
+  const placeholders = [];
+  const params = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const [key, value] = entries[index];
+    const base = index * 2;
+    placeholders.push(`($${base + 1}, $${base + 2}::jsonb, now())`);
+    params.push(key, JSON.stringify(value));
+  }
+  const sql = `INSERT INTO settings (key, value, updated_at)
+    VALUES ${placeholders.join(', ')}
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+    RETURNING key, value;`;
+  const result = await queryWithTrace(pool, sql, params, 'save settings batch');
+  return new Map(result.rows.map((row) => [row.key, row.value]));
 }
 
 /**

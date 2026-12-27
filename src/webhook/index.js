@@ -18,18 +18,24 @@ const MAX_BATCH_EVENTS = 100;
  */
 function createWebhookRouter({ config, scheduler }) {
   const router = express.Router();
-  router.use(createSecretGuard(config.webhookSecret));
+  router.use(createSecretGuard(() => String(config?.webhookSecret || '').trim()));
   router.post('/events', createEventsHandler(scheduler));
   return router;
 }
 
 /**
  * Создаёт middleware проверки заголовка X-Webhook-Secret через timingSafeEqual.
- * @param {string} expectedSecret Секрет из SCHEDULER_WEBHOOK_SECRET.
+ * Читает секрет динамически, чтобы изменения в админке применялись без перезапуска.
+ * @param {() => string} getExpectedSecret Функция чтения текущего SCHEDULER_WEBHOOK_SECRET.
  * @returns {import('express').RequestHandler} Middleware авторизации webhook.
  */
-function createSecretGuard(expectedSecret) {
+function createSecretGuard(getExpectedSecret) {
   return (request, response, next) => {
+    const expectedSecret = getExpectedSecret();
+    if (!expectedSecret) {
+      response.status(503).json({ ok: false, code: 'unconfigured', message: 'Webhook отключён: задайте scheduler_webhook_secret в настройках' });
+      return;
+    }
     const provided = request.get('x-webhook-secret') || '';
     if (!matchesSecret(provided, expectedSecret)) {
       log.warn({ path: request.originalUrl }, 'Отклонён webhook-запрос с неверным секретом');

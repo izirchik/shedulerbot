@@ -10,20 +10,30 @@ const CHALLENGE_TTL_MS = 60_000;
 // Порог минимального ранга по умолчанию совпадает с модераторским рангом CyTube (1.5).
 const DEFAULT_MIN_CREATE_RANK = 1.5;
 
-function createAuth({ directory, minCreateRank, now = () => Date.now() }) {
+function createAuth({ directory, minCreateRank, getMinCreateRank = null, now = () => Date.now() }) {
   const challenges = new Map();
   const grants = new Map();
-  const resolvedMinCreateRank = typeof minCreateRank === 'number'
+  const fallbackMinCreateRank = typeof minCreateRank === 'number'
     ? minCreateRank
     : DEFAULT_MIN_CREATE_RANK;
-  const permissions = createPermissions(directory, { minCreateRank: resolvedMinCreateRank });
+  const resolveMinCreateRank = () => {
+    if (typeof getMinCreateRank === 'function') {
+      const dynamicValue = getMinCreateRank();
+      if (typeof dynamicValue === 'number' && Number.isFinite(dynamicValue)) return dynamicValue;
+    }
+    return fallbackMinCreateRank;
+  };
+  const permissions = createPermissions(directory, {
+    minCreateRank: fallbackMinCreateRank,
+    getMinCreateRank: resolveMinCreateRank,
+  });
 
   log.trace({}, 'Модуль авторизации создан');
 
   return {
     requestChallenge: (socketId) => requestChallenge(challenges, socketId, now),
-    handleProof: (text, username) => handleProof(challenges, grants, directory, permissions, resolvedMinCreateRank, text, username, now),
-    getActor: (socketId) => getActor(grants, directory, permissions, resolvedMinCreateRank, socketId),
+    handleProof: (text, username) => handleProof(challenges, grants, directory, permissions, resolveMinCreateRank(), text, username, now),
+    getActor: (socketId) => getActor(grants, directory, permissions, resolveMinCreateRank(), socketId),
     forgetSocket: (socketId) => forgetSocket(challenges, grants, socketId),
     can: permissions.can,
   };

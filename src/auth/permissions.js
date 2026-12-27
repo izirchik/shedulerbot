@@ -16,12 +16,19 @@ const MODERATOR_RANK = 2;
  * @returns {{can: Function}} Объект с методом проверки прав.
  */
 function createPermissions(directory, options = {}) {
-  const minCreateRank = typeof options.minCreateRank === 'number'
+  const fallbackMinCreateRank = typeof options.minCreateRank === 'number'
     ? options.minCreateRank
     : DEFAULT_MIN_CREATE_RANK;
+  const getMinCreateRank = typeof options.getMinCreateRank === 'function'
+    ? options.getMinCreateRank
+    : () => fallbackMinCreateRank;
 
   return {
     can: (actor, action, event) => {
+      const dynamicRank = getMinCreateRank();
+      const minCreateRank = typeof dynamicRank === 'number' && Number.isFinite(dynamicRank)
+        ? dynamicRank
+        : fallbackMinCreateRank;
       const verdict = checkPermission(directory, minCreateRank, actor, action, event);
       if (log.isLevelEnabled('trace')) {
         log.trace({

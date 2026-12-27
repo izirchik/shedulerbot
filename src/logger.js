@@ -20,12 +20,15 @@ const MAX_SHORT_ARRAY_ITEMS = 10;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 const recentLogs = [];
 const traceStorage = new AsyncLocalStorage();
-const rawDebugSetting = (process.env.DEBUG || '').trim();
-const debugSetting = parseModuleSetting(rawDebugSetting);
-const traceSetting = parseModuleSetting(process.env.TRACE);
-const moduleExclusions = [...debugSetting.exclusions, ...traceSetting.exclusions];
-const hasDebugSelection = debugSetting.isGlobal || debugSetting.selectors.length > 0;
-const hasTraceSelection = traceSetting.isGlobal || traceSetting.selectors.length > 0;
+const registeredLoggers = new Set();
+let rawDebugSetting = (process.env.DEBUG || '').trim();
+let rawTraceSetting = (process.env.TRACE || '').trim();
+let configuredLogLevel = (process.env.LOG_LEVEL || 'info').trim().toLowerCase();
+let debugSetting = parseModuleSetting(rawDebugSetting);
+let traceSetting = parseModuleSetting(rawTraceSetting);
+let moduleExclusions = [...debugSetting.exclusions, ...traceSetting.exclusions];
+let hasDebugSelection = debugSetting.isGlobal || debugSetting.selectors.length > 0;
+let hasTraceSelection = traceSetting.isGlobal || traceSetting.selectors.length > 0;
 let bufferLevel = 'info';
 if (hasDebugSelection) bufferLevel = 'debug';
 if (hasTraceSelection) bufferLevel = 'trace';
@@ -45,12 +48,48 @@ const output = pino.multistream(streams);
  */
 function createLogger(moduleName) {
   const name = String(moduleName || 'app');
-  return pino({
+  const logger = pino({
     level: resolveModuleLevel(name),
     base: { module: name },
     timestamp: pino.stdTimeFunctions.isoTime,
     mixin: addTraceContext,
   }, output);
+  registeredLoggers.add({ name, logger });
+  return logger;
+}
+
+/**
+ * Применяет новые настройки логирования ко всем созданным логгерам без перезапуска процесса.
+ * @param {{logLevel?: string, debug?: string, trace?: string}} nextOptions Новые параметры логирования.
+ * @returns {void} Обновляет уровни модулей и таймер предупреждения о DEBUG/TRACE.
+ */
+function applyLoggingConfig(nextOptions = {}) {
+  if (typeof nextOptions.logLevel === 'string' && nextOptions.logLevel.trim()) {
+    const candidate = nextOptions.logLevel.trim().toLowerCase();
+    if (LOG_LEVELS.includes(candidate)) configuredLogLevel = candidate;
+  }
+  if (typeof nextOptions.debug === 'string') {
+    rawDebugSetting = nextOptions.debug.trim();
+  }
+  if (typeof nextOptions.trace === 'string') {
+    rawTraceSetting = nextOptions.trace.trim();
+  }
+  debugSetting = parseModuleSetting(rawDebugSetting);
+  traceSetting = parseModuleSetting(rawTraceSetting);
+  moduleExclusions = [...debugSetting.exclusions, ...traceSetting.exclusions];
+  hasDebugSelection = debugSetting.isGlobal || debugSetting.selectors.length > 0;
+  hasTraceSelection = traceSetting.isGlobal || traceSetting.selectors.length > 0;
+
+  let nextBufferLevel = 'info';
+  if (hasDebugSelection) nextBufferLevel = 'debug';
+  if (hasTraceSelection) nextBufferLevel = 'trace';
+  bufferLevel = nextBufferLevel;
+
+  for (const entry of registeredLoggers) {
+    if (entry.logger === debugWarningLog) continue;
+    entry.logger.level = resolveModuleLevel(entry.name);
+  }
+  syncDebugWarningTimer();
 }
 
 /**
@@ -113,8 +152,7 @@ function resolveModuleLevel(moduleName) {
   if (isModuleSelected(moduleName, traceSetting)) return 'trace';
   if (isModuleSelected(moduleName, debugSetting)) return 'debug';
 
-  const configuredLevel = (process.env.LOG_LEVEL || 'info').trim().toLowerCase();
-  return LOG_LEVELS.includes(configuredLevel) ? configuredLevel : 'info';
+  return LOG_LEVELS.includes(configuredLogLevel) ? configuredLogLevel : 'info';
 }
 
 /**
@@ -208,8 +246,8 @@ let debugWarningTimer = null;
  */
 function writeDebugWarning() {
   debugWarningLog.warn({
-    debug: process.env.DEBUG,
-    trace: process.env.TRACE,
+    debug: rawDebugSetting,
+    trace: rawTraceSetting,
     raw: {
       warning: 'TRACE может записывать пароли, токены, challenge-коды, тела запросов и SQL-параметры в stdout и кольцевой буфер',
     },
@@ -226,11 +264,22 @@ function stopDebugWarning() {
   debugWarningTimer = null;
 }
 
-if (rawDebugSetting === '1' || hasTraceSelection) {
-  writeDebugWarning();
-  // Сохраняет прежний период предупреждений: повторять сообщение раз в пять минут.
-  debugWarningTimer = setInterval(writeDebugWarning, 5 * 60 * 1000);
-  debugWarningTimer.unref();
+/**
+ * Включает или выключает периодическое предупреждение в зависимости от текущих флагов DEBUG/TRACE.
+ * @returns {void} Ничего не возвращает.
+ */
+function syncDebugWarningTimer() {
+  const shouldWarn = rawDebugSetting === '1' || hasTraceSelection;
+  if (shouldWarn && !debugWarningTimer) {
+    writeDebugWarning();
+    // Сохраняет прежний период предупреждений: повторять сообщение раз в пять минут.
+    debugWarningTimer = setInterval(writeDebugWarning, 5 * 60 * 1000);
+    debugWarningTimer.unref();
+  } else if (!shouldWarn && debugWarningTimer) {
+    stopDebugWarning();
+  }
 }
 
-export { createLogger, getRecentLogs, runWithTraceId, short, stopDebugWarning };
+syncDebugWarningTimer();
+
+export { applyLoggingConfig, createLogger, getRecentLogs, runWithTraceId, short, stopDebugWarning };

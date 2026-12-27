@@ -14,6 +14,8 @@ let isParserCookiesDirty = false;
 let isSavingParserCookies = false;
 let isMinAdminRankDirty = false;
 let isSavingMinAdminRank = false;
+let appSettingsSnapshot = null;
+const dirtyAppSettingKeys = new Set();
 // Задержка перед отправкой поискового запроса журнала MoovieAPI (мс), чтобы не спамить API на каждый символ.
 const MOOVIEAPI_SEARCH_DEBOUNCE_MS = 300;
 let moovieApiOffset = 0;
@@ -61,6 +63,8 @@ function registerSettingsControls() {
   document.querySelector('#min-admin-rank-input').addEventListener('input', handleMinAdminRankInput);
   document.querySelector('#min-admin-rank-input').addEventListener('keydown', handleMinAdminRankKeydown);
   document.querySelector('#save-min-admin-rank').addEventListener('click', () => void saveMinAdminRank());
+  document.querySelector('#app-settings-search').addEventListener('input', renderAppSettings);
+  document.querySelector('#app-settings-reload').addEventListener('click', () => void loadAppSettings(true));
 }
 
 /**
@@ -77,6 +81,7 @@ function showAdminTab(tabName) {
   }
   if (tabName === 'settings') {
     void loadParserCookies(false);
+    void loadAppSettings(false);
   }
   if (tabName === 'moovieapi') {
     void loadMoovieApiLogs();
@@ -112,6 +117,7 @@ async function refreshAdminPage(forceReloadSettings = false) {
     renderMinAdminRankSettings(adminRankSettings, forceReloadSettings);
     if (forceReloadSettings && isSettingsTabOpen) {
       await loadParserCookies(true);
+      await loadAppSettings(true);
     }
     document.querySelector('#admin-status').textContent = `Обновлено ${new Date(status.serverTime).toLocaleString('ru-RU', { hour12: false })}`;
     document.querySelector('#admin-logs').textContent = (status.logs || [])
@@ -1239,6 +1245,292 @@ async function clearMoovieApiLogs() {
     statusElement.textContent = '';
   } finally {
     clearButton.disabled = false;
+  }
+}
+
+/**
+ * Загружает полный реестр настроек приложения (Supabase > переменные окружения).
+ * @param {boolean} [forceOverwrite=false] Перезаписывает несохранённые значения.
+ * @returns {Promise<void>} Завершается после рендера групп настроек.
+ */
+async function loadAppSettings(forceOverwrite = false) {
+  const statusElement = document.querySelector('#app-settings-status');
+  const errorElement = document.querySelector('#app-settings-error');
+  if (!forceOverwrite && dirtyAppSettingKeys.size > 0) return;
+  try {
+    const snapshot = await fetchAdminApi('/settings/app');
+    appSettingsSnapshot = snapshot;
+    if (forceOverwrite) dirtyAppSettingKeys.clear();
+    errorElement.hidden = true;
+    statusElement.textContent = '';
+    renderAppSettings();
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+  }
+}
+
+/**
+ * Отрисовывает группы настроек приложения с фильтром поиска и индикацией источника значения.
+ * @returns {void} Обновляет DOM внутри #app-settings-groups и #app-settings-bootstrap.
+ */
+function renderAppSettings() {
+  const container = document.querySelector('#app-settings-groups');
+  const bootstrapContainer = document.querySelector('#app-settings-bootstrap');
+  if (!container || !appSettingsSnapshot) return;
+
+  renderAppSettingsBootstrap(bootstrapContainer, appSettingsSnapshot.bootstrap);
+  const query = (document.querySelector('#app-settings-search')?.value || '').trim().toLowerCase();
+  const items = Array.isArray(appSettingsSnapshot.items) ? appSettingsSnapshot.items : [];
+  const groups = Array.isArray(appSettingsSnapshot.groups) ? appSettingsSnapshot.groups : [];
+  container.replaceChildren();
+
+  for (const group of groups) {
+    const groupItems = items.filter((item) => {
+      if (item.groupId !== group.id) return false;
+      if (!query) return true;
+      const haystack = `${item.key} ${item.label} ${item.description}`.toLowerCase();
+      return haystack.includes(query);
+    });
+    if (groupItems.length === 0) continue;
+
+    const section = document.createElement('div');
+    section.className = 'app-settings-group';
+    const title = document.createElement('h4');
+    title.textContent = group.title;
+    const desc = document.createElement('p');
+    desc.className = 'app-settings-group-desc';
+    desc.textContent = group.description;
+    section.append(title, desc);
+
+    for (const item of groupItems) {
+      section.append(createAppSettingRow(item));
+    }
+    container.append(section);
+  }
+}
+
+/**
+ * Отображает системные bootstrap-параметры, которые остаются только в окружении процесса.
+ * @param {HTMLElement | null} container Контейнер плашек.
+ * @param {{port?: number, nodeEnv?: string, databaseConfigured?: boolean} | undefined} bootstrap Сведения о запуске.
+ * @returns {void} Обновляет плашки bootstrap-конфигурации.
+ */
+function renderAppSettingsBootstrap(container, bootstrap) {
+  if (!container || !bootstrap) return;
+  container.replaceChildren();
+  const entries = [
+    `DATABASE_URL: ${bootstrap.databaseConfigured ? 'подключён' : 'не задан'}`,
+    `PORT: ${bootstrap.port ?? '—'}`,
+    `NODE_ENV: ${bootstrap.nodeEnv || '—'}`,
+  ];
+  for (const text of entries) {
+    const pill = document.createElement('span');
+    pill.className = 'app-settings-pill';
+    pill.textContent = text;
+    container.append(pill);
+  }
+}
+
+/**
+ * Создаёт строку визуального редактора для одной настройки таблицы settings.
+ * @param {object} item Описание и текущее значение настройки из GET /admin/api/settings/app.
+ * @returns {HTMLDivElement} Элемент строки с подписью, контролом, бейджами и кнопкой сохранения.
+ */
+function createAppSettingRow(item) {
+  const row = document.createElement('div');
+  row.className = 'app-settings-row';
+  row.dataset.settingKey = item.key;
+
+  const meta = document.createElement('div');
+  meta.className = 'app-settings-meta';
+  const labelLine = document.createElement('div');
+  labelLine.className = 'app-settings-label-line';
+  const labelEl = document.createElement('strong');
+  labelEl.textContent = item.label;
+  const sourcePill = createSettingPill(formatSettingSourceLabel(item.source), `app-settings-pill--${item.source}`);
+  const modePill = createSettingPill(formatApplyModeLabel(item.applyMode), `app-settings-pill--${item.applyMode}`);
+  labelLine.append(labelEl, sourcePill, modePill);
+
+  const keyEl = document.createElement('span');
+  keyEl.className = 'app-settings-key';
+  keyEl.textContent = `settings.${item.key}`;
+  const descEl = document.createElement('span');
+  descEl.className = 'app-settings-desc';
+  descEl.textContent = item.description;
+  meta.append(labelLine, keyEl, descEl);
+
+  const controlWrap = document.createElement('div');
+  controlWrap.className = 'app-settings-control';
+  const rowStatus = document.createElement('span');
+  rowStatus.className = 'app-settings-row-status';
+  rowStatus.hidden = true;
+
+  const input = buildSettingControlInput(item);
+  const readValue = () => (item.type === 'boolean' ? Boolean(input.checked) : input.value);
+
+  const markDirty = () => {
+    dirtyAppSettingKeys.add(item.key);
+    rowStatus.hidden = true;
+  };
+  input.addEventListener(item.type === 'boolean' || item.type === 'select' ? 'change' : 'input', markDirty);
+  if (item.type !== 'boolean' && item.type !== 'select') {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void saveSingleAppSetting(item.key, readValue(), saveButton, rowStatus);
+      }
+    });
+  }
+  controlWrap.append(input);
+
+  if (item.type === 'secret') {
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'secondary';
+    toggleBtn.textContent = 'Показать';
+    toggleBtn.addEventListener('click', () => {
+      const hidden = input.type === 'password';
+      input.type = hidden ? 'text' : 'password';
+      toggleBtn.textContent = hidden ? 'Скрыть' : 'Показать';
+    });
+    controlWrap.append(toggleBtn);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'app-settings-row-actions';
+  const saveButton = document.createElement('button');
+  saveButton.type = 'button';
+  saveButton.textContent = 'Сохранить';
+  saveButton.addEventListener('click', () => {
+    void saveSingleAppSetting(item.key, readValue(), saveButton, rowStatus);
+  });
+  actions.append(saveButton);
+
+  row.append(meta, controlWrap, actions, rowStatus);
+  return row;
+}
+
+/**
+ * Создаёт HTML-элемент ввода подходящего типа для одной настройки.
+ * @param {object} item Описание настройки.
+ * @returns {HTMLInputElement | HTMLSelectElement} Созданный элемент управления.
+ */
+function buildSettingControlInput(item) {
+  if (item.type === 'select') {
+    const select = document.createElement('select');
+    for (const optionValue of item.options || []) {
+      const option = document.createElement('option');
+      option.value = optionValue;
+      option.textContent = optionValue;
+      if (String(item.value) === optionValue) option.selected = true;
+      select.append(option);
+    }
+    return select;
+  }
+
+  const input = document.createElement('input');
+  if (item.type === 'boolean') {
+    input.type = 'checkbox';
+    input.checked = Boolean(item.value);
+    return input;
+  }
+  if (item.type === 'number') {
+    input.type = 'number';
+    if (item.min !== null) input.min = String(item.min);
+    if (item.max !== null) input.max = String(item.max);
+    if (item.step !== null) input.step = String(item.step);
+  } else if (item.type === 'secret') {
+    input.type = 'password';
+    input.autocomplete = 'new-password';
+  } else if (item.type === 'url') {
+    input.type = 'url';
+  } else {
+    input.type = 'text';
+  }
+  input.value = item.value === null || item.value === undefined ? '' : String(item.value);
+  input.placeholder = item.placeholder || '';
+  input.spellcheck = false;
+  return input;
+}
+
+/**
+ * Создаёт компактный цветной бейдж источника или режима применения настройки.
+ * @param {string} text Текст бейджа.
+ * @param {string} modifier Дополнительный CSS-класс.
+ * @returns {HTMLSpanElement} Готовый элемент бейджа.
+ */
+function createSettingPill(text, modifier) {
+  const pill = document.createElement('span');
+  pill.className = `app-settings-pill ${modifier || ''}`.trim();
+  pill.textContent = text;
+  return pill;
+}
+
+/**
+ * Переводит машинный код источника настройки в понятную подпись.
+ * @param {string} source Источник: 'database' | 'env' | 'default'.
+ * @returns {string} Подпись для бейджа.
+ */
+function formatSettingSourceLabel(source) {
+  if (source === 'database') return 'Supabase';
+  if (source === 'env') return 'ENV';
+  return 'default';
+}
+
+/**
+ * Переводит режим применения настройки в короткую подпись.
+ * @param {string} applyMode Режим: 'live' | 'reconnect' | 'restart'.
+ * @returns {string} Подпись для бейджа.
+ */
+function formatApplyModeLabel(applyMode) {
+  if (applyMode === 'reconnect') return 'переподключить бота';
+  if (applyMode === 'restart') return 'перезапуск';
+  return 'сразу';
+}
+
+/**
+ * Сохраняет одну настройку в таблицу settings через PUT /admin/api/settings/app.
+ * @param {string} key Ключ настройки.
+ * @param {string | number | boolean} value Новое значение из UI.
+ * @param {HTMLButtonElement} saveButton Кнопка «Сохранить» этой строки.
+ * @param {HTMLElement} rowStatus Элемент статуса этой строки.
+ * @returns {Promise<void>} Завершается после ответа сервера.
+ */
+async function saveSingleAppSetting(key, value, saveButton, rowStatus) {
+  saveButton.disabled = true;
+  rowStatus.hidden = false;
+  rowStatus.className = 'app-settings-row-status';
+  rowStatus.textContent = 'Сохранение…';
+  try {
+    const result = await fetchAdminApi('/settings/app', {
+      method: 'PUT',
+      body: JSON.stringify({ settings: { [key]: value } }),
+    });
+    appSettingsSnapshot = {
+      groups: result.groups,
+      items: result.items,
+      bootstrap: result.bootstrap,
+    };
+    dirtyAppSettingKeys.delete(key);
+    rowStatus.textContent = 'Сохранено в Supabase';
+    const updatedItem = (result.items || []).find((entry) => entry.key === key);
+    if (updatedItem) {
+      const row = document.querySelector(`[data-setting-key="${CSS.escape(key)}"]`);
+      const sourceBadge = row?.querySelector('.app-settings-pill--database, .app-settings-pill--env, .app-settings-pill--default');
+      if (sourceBadge) {
+        sourceBadge.className = 'app-settings-pill app-settings-pill--database';
+        sourceBadge.textContent = 'Supabase';
+      }
+      if (key === 'min_admin_rank') {
+        renderMinAdminRankSettings({ minAdminRank: updatedItem.value, source: 'database' }, true);
+      }
+    }
+  } catch (error) {
+    rowStatus.className = 'app-settings-row-status app-settings-row-status--error';
+    rowStatus.textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
   }
 }
 

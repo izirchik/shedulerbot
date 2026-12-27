@@ -2,7 +2,7 @@
 // Вход → конфигурация/БД → HTTP → leader-lock → загрузка RAM-состояния → connector/bot/scheduler
 // Не содержит бизнес-логики модулей, только связывает их жизненные циклы.
 
-import { loadConfig } from './config.js';
+import { hydrateConfigFromDatabase, loadConfig } from './config.js';
 import { createDb } from './db.js';
 import { createBot } from './bot/index.js';
 import { createAuth } from './auth/index.js';
@@ -10,7 +10,7 @@ import { createScheduler } from './scheduler/index.js';
 import { createMoovieApiClient } from './moovieapi/index.js';
 import { createConnector } from './connector/index.js';
 import { startWeb, closeServer } from './web.js';
-import { createLogger, stopDebugWarning } from './logger.js';
+import { applyLoggingConfig, createLogger, stopDebugWarning } from './logger.js';
 
 const log = createLogger('index');
 // Отсечка graceful shutdown — 10 секунд, чтобы дождаться активной scheduler-операции.
@@ -37,9 +37,15 @@ async function main() {
 
   const db = await createDb(config);
   log.trace({}, 'Модуль базы данных создан');
+  await hydrateConfigFromDatabase(config, db);
+  applyLoggingConfig({ logLevel: config.logLevel, debug: config.debug, trace: config.trace });
 
   const bot = createBot(config);
-  const auth = createAuth({ directory: bot.directory, minCreateRank: config.minCreateRank });
+  const auth = createAuth({
+    directory: bot.directory,
+    minCreateRank: config.minCreateRank,
+    getMinCreateRank: () => config.minCreateRank,
+  });
   const moovieApi = createMoovieApiClient(config, { loadBaseUrl: db.loadMoovieApiUrl });
   const scheduler = createScheduler({ db, bot, moovieApi, can: auth.can, config });
   const web = startWeb(config, bot, scheduler, db, moovieApi);

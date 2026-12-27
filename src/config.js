@@ -1,12 +1,17 @@
-// src/config.js — чтение env, проверка обязательных переменных и режима логирования.
-// Вход: process.env (через dotenv). Выход: замороженный объект конфига.
-// Не запускает приложение и не открывает соединения с БД или внешними сервисами.
+// src/config.js — чтение bootstrap-окружения, слияние с таблицей settings в Supabase и валидация.
+// Вход: process.env (bootstrap и legacy fallback) + таблица settings из БД.
+// Выход: изменяемый в рантайме объект конфигурации (обновляется при правках в админке).
 
 import 'dotenv/config';
 import { createLogger } from './logger.js';
+import {
+  APP_SETTINGS_DEFINITIONS,
+  LOG_LEVELS,
+  toRuntimeConfigValue,
+  validateSettingValue,
+} from './settings-registry.js';
 
 const log = createLogger('config');
-const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
 // Порог ранга CyTube по умолчанию (1.5 — младший модератор в стандартной сетке рангов CyTube).
 const DEFAULT_MIN_CREATE_RANK = 1.5;
 // Минимальный ранг CyTube по умолчанию для кнопки «Админ» в раскрытом календаре (3 — Rank.Admin).
@@ -15,104 +20,283 @@ const DEFAULT_MIN_ADMIN_RANK = 3;
 const DEFAULT_CYTUBE_RECONNECT_ATTEMPTS = Infinity;
 
 /**
- * Читает, проверяет и замораживает конфигурацию приложения.
- * @returns {object} Проверенная конфигурация приложения.
+ * Читает значение первой заданной переменной окружения (включая загруженные через dotenv/config).
+ * @param {...string} names Имена переменной (синонимы в порядке предпочтения).
+ * @returns {string} Первое найденное непустое значение либо пустая строка.
+ */
+function readEnvOrDotenv(...names) {
+  for (const name of names) {
+    const value = process.env[name];
+    if (value !== undefined && String(value).trim() !== '') {
+      return String(value).trim();
+    }
+  }
+  return '';
+}
+
+/**
+ * Читает значение переменной окружения с источником ('env' | null).
+ * Приоритет приложения: Supabase settings → переменные окружения.
+ * @param {Array<string>} names Синонимы имени переменной.
+ * @returns {{value: string, source: 'env'} | null} Найденное значение и его источник либо null.
+ */
+function readEnvOrDotenvWithSource(names) {
+  for (const name of names) {
+    const value = process.env[name];
+    if (value !== undefined && String(value).trim() !== '') {
+      return { value: String(value).trim(), source: 'env' };
+    }
+  }
+  return null;
+}
+
+/**
+ * Читает начальную конфигурацию из окружения.
+ * На этапе старта строго обязателен только DATABASE_URL, чтобы подключиться к Supabase
+ * и дочитать остальные настройки из таблицы settings.
+ * @returns {object} Начальная конфигурация приложения.
  */
 function loadConfig() {
   const raw = readEnv();
+  if (!raw.databaseUrl) {
+    exitWithMissing(['DATABASE_URL']);
+  }
   validateLoggingOptions(raw);
-  validateAdminCredentials(raw);
   attachBotResponseRegexes(raw);
   log.trace({
     port: raw.port,
     publicBaseUrl: raw.publicBaseUrl,
     nodeEnv: raw.nodeEnv,
     debugRegistry: raw.debugRegistry,
-  }, 'Конфигурация прочитана из окружения');
+  }, 'Начальная конфигурация прочитана из окружения');
 
-  const missing = findMissing(raw);
+  return raw;
+}
+
+/**
+ * Загружает настройки из таблицы settings в Supabase, мигрирует отсутствующие значения
+ * из переменных окружения и применяет результат к объекту runtime config.
+ * Приоритет: Supabase settings → переменные окружения → значение по умолчанию.
+ * @param {object} config Рабочий объект конфигурации.
+ * @param {{loadAllSettings: () => Promise<Map<string, *>>, saveSettingsBatch: (entries: Array<[string, *]>) => Promise<Map<string, *>>}} db Фасад БД.
+ * @returns {Promise<{sources: Record<string, 'database'|'env'|'default'>, migratedKeys: Array<string>}>} Сводка источников настроек.
+ */
+async function hydrateConfigFromDatabase(config, db) {
+  const dbRows = await db.loadAllSettings();
+  const sources = {};
+  const seedEntries = [];
+
+  for (const definition of APP_SETTINGS_DEFINITIONS) {
+    const hasDbValue = dbRows.has(definition.key);
+    const fallback = readLegacyEnvValueWithSource(definition);
+
+    if (hasDbValue) {
+      applyRawDbValue(config, definition, dbRows.get(definition.key));
+      sources[definition.key] = 'database';
+      continue;
+    }
+
+    if (fallback !== null) {
+      const validated = safeValidateForStartup(definition, fallback.value, config.nodeEnv);
+      config[definition.configKey] = toRuntimeConfigValue(definition, validated);
+      sources[definition.key] = fallback.source;
+      seedEntries.push([definition.key, validated]);
+      continue;
+    }
+
+    sources[definition.key] = 'default';
+  }
+
+  // Fallback для publicBaseUrl и cytubeOrigin после слияния с БД.
+  if (!config.publicBaseUrl) {
+    config.publicBaseUrl = readRenderExternalUrl();
+  }
+  if (!config.cytubeOrigin) {
+    config.cytubeOrigin = config.cytubeHost || '';
+  }
+
+  const migratedKeys = await seedMissingSettings(db, seedEntries);
+  config.settingSources = sources;
+
+  validateLoggingOptions(config);
+  validateAdminCredentials(config);
+  attachBotResponseRegexes(config);
+
+  const missing = findMissing(config);
   if (missing.length > 0) {
     exitWithMissing(missing);
   }
 
-  return freezeConfig(raw);
+  log.info({
+    dbKeysCount: dbRows.size,
+    migratedCount: migratedKeys.length,
+    migratedKeys,
+  }, 'Настройки приложения синхронизированы с таблицей settings');
+
+  return { sources, migratedKeys };
 }
 
 /**
- * Считывает переменные окружения и применяет значения по умолчанию.
+ * Применяет одно сохранённое значение настройки к runtime config на лету.
+ * @param {object} config Рабочий объект конфигурации.
+ * @param {import('./settings-registry.js').SettingDefinition} definition Описание настройки.
+ * @param {string|number|boolean} validatedValue Проверенное значение.
+ * @returns {void} Обновляет поля config и производные значения (regex, origin, source).
+ */
+function applySingleSettingToConfig(config, definition, validatedValue) {
+  config[definition.configKey] = toRuntimeConfigValue(definition, validatedValue);
+  if (config.settingSources) {
+    config.settingSources[definition.key] = 'database';
+  }
+  if (definition.key === 'cytube_host' && !config.cytubeOrigin) {
+    config.cytubeOrigin = config.cytubeHost;
+  }
+  if (definition.key === 'bot_response_success_message' || definition.key === 'bot_response_error_message') {
+    attachBotResponseRegexes(config);
+  }
+}
+
+/**
+ * Автоматически переносит отсутствующие в БД настройки из legacy env в таблицу settings.
+ * @param {{saveSettingsBatch: (entries: Array<[string, *]>) => Promise<Map<string, *>>}} db Фасад БД.
+ * @param {Array<[string, *]>} seedEntries Пары ключ-значение для начального заполнения.
+ * @returns {Promise<Array<string>>} Список успешно перенесённых ключей.
+ */
+async function seedMissingSettings(db, seedEntries) {
+  if (seedEntries.length === 0 || typeof db.saveSettingsBatch !== 'function') {
+    return [];
+  }
+  try {
+    await db.saveSettingsBatch(seedEntries);
+    return seedEntries.map(([key]) => key);
+  } catch (err) {
+    log.warn({ err, keys: seedEntries.map(([key]) => key) }, 'Не удалось автоматически перенести настройки из env в settings');
+    return [];
+  }
+}
+
+/**
+ * Применяет значение настройки из БД к config, игнорируя повреждённое значение с предупреждением.
+ * @param {object} config Рабочий объект конфигурации.
+ * @param {import('./settings-registry.js').SettingDefinition} definition Описание настройки.
+ * @param {*} dbValue Сырое JSONB-значение из таблицы settings.
+ * @returns {void} Обновляет свойство config при успешной проверке.
+ */
+function applyRawDbValue(config, definition, dbValue) {
+  try {
+    const validated = validateSettingValue(definition, dbValue, { nodeEnv: config.nodeEnv });
+    config[definition.configKey] = toRuntimeConfigValue(definition, validated);
+  } catch (err) {
+    log.warn(
+      { key: definition.key, err: err.message },
+      'Некорректное значение настройки в таблице settings — использован fallback',
+    );
+  }
+}
+
+/**
+ * Валидирует значение legacy env для миграции в таблицу settings.
+ * @param {import('./settings-registry.js').SettingDefinition} definition Описание настройки.
+ * @param {*} rawValue Значение из process.env.
+ * @param {string} nodeEnv Режим процесса.
+ * @returns {string|number|boolean} Нормализованное значение или defaultValue при ошибке.
+ */
+function safeValidateForStartup(definition, rawValue, nodeEnv) {
+  try {
+    return validateSettingValue(definition, rawValue, { nodeEnv });
+  } catch (err) {
+    log.error({ key: definition.key, err: err.message }, 'Некорректное значение в переменной окружения');
+    process.exit(1);
+  }
+}
+
+/**
+ * Возвращает первое заданное значение настройки по приоритету: .env → переменные окружения.
+ * @param {import('./settings-registry.js').SettingDefinition} definition Описание настройки.
+ * @returns {{value: string, source: 'dotenv' | 'env'} | null} Значение и его источник или null.
+ */
+function readLegacyEnvValueWithSource(definition) {
+  const fromNames = readEnvOrDotenvWithSource(definition.envNames || []);
+  if (fromNames) return fromNames;
+  if (definition.key === 'public_base_url') {
+    const renderUrl = readRenderExternalUrl();
+    if (renderUrl) return { value: renderUrl, source: 'env' };
+  }
+  return null;
+}
+
+/**
+ * Считывает bootstrap-переменные по приоритету: .env → process.env.
  * @returns {object} Нормализованные значения конфигурации.
  */
 function readEnv() {
   return {
-    port:                  parseInt(process.env.PORT, 10) || 3000,
+    port:                  parseInt(readEnvOrDotenv('PORT'), 10) || 3000,
     publicBaseUrl:         readPublicBaseUrl(),
-    databaseUrl:           process.env.DATABASE_URL || '',
+    databaseUrl:           readEnvOrDotenv('DATABASE_URL'),
 
-    cytubeHost:            process.env.CYTUBE_HOST || '',
-    cytubeChannel:         process.env.CYTUBE_CHANNEL || '',
-    cytubeChannelPassword: process.env.CYTUBE_CHANNEL_PASSWORD || '',
-    cytubeUser:            process.env.CYTUBE_USER || '',
-    cytubePassword:        process.env.CYTUBE_PASSWORD || '',
-    cytubeOrigin:          process.env.CYTUBE_ORIGIN || process.env.CYTUBE_HOST || '',
-    cytubeSocketUrl:       process.env.CYTUBE_SOCKET_URL || '',
+    cytubeHost:            readEnvOrDotenv('CYTUBE_HOST'),
+    cytubeChannel:         readEnvOrDotenv('CYTUBE_CHANNEL'),
+    cytubeChannelPassword: readEnvOrDotenv('CYTUBE_CHANNEL_PASSWORD'),
+    cytubeUser:            readEnvOrDotenv('CYTUBE_USER'),
+    cytubePassword:        readEnvOrDotenv('CYTUBE_PASSWORD'),
+    cytubeOrigin:          readEnvOrDotenv('CYTUBE_ORIGIN', 'CYTUBE_HOST'),
+    cytubeSocketUrl:       readEnvOrDotenv('CYTUBE_SOCKET_URL'),
     cytubeReconnectAttempts: readCytubeReconnectAttempts(),
 
-    adminUser:             process.env.ADMIN_USER || '',
-    adminPassword:         process.env.ADMIN_PASSWORD || '',
+    adminUser:             readEnvOrDotenv('ADMIN_USER'),
+    adminPassword:         readEnvOrDotenv('ADMIN_PASSWORD'),
     minAdminRank:          readMinAdminRank(),
     ...readWebhookAndMoovieApiOptions(),
 
     // Задержка безопасного повтора в мс; 2000 мс сохраняют прежний интервал между попытками.
     schedulerRetryDelayMs: parseInt(
-      process.env.SCHEDULER_RETRY_DELAY_MS || process.env.SCHEDULER_TICK_MS,
+      readEnvOrDotenv('SCHEDULER_RETRY_DELAY_MS', 'SCHEDULER_TICK_MS'),
       10,
     ) || 2000,
-    misfireGraceSec:       parseInt(process.env.MISFIRE_GRACE_SEC, 10) || 300,
-    maxUpcomingPerUser:    parseInt(process.env.MAX_UPCOMING_PER_USER, 10) || 10,
-    maxFutureDays:         parseInt(process.env.MAX_FUTURE_DAYS, 10) || 90,
+    misfireGraceSec:       parseInt(readEnvOrDotenv('MISFIRE_GRACE_SEC'), 10) || 300,
+    maxUpcomingPerUser:    parseInt(readEnvOrDotenv('MAX_UPCOMING_PER_USER'), 10) || 10,
+    maxFutureDays:         parseInt(readEnvOrDotenv('MAX_FUTURE_DAYS'), 10) || 90,
     minCreateRank:         readMinCreateRank(),
-    mediabotName:          (process.env.MEDIABOT_NAME ?? process.env.mediabot_name ?? '').trim(),
+    mediabotName:          readEnvOrDotenv('MEDIABOT_NAME', 'mediabot_name'),
     // Время ожидания ответа целевого медиабота в секундах; по умолчанию 30 с.
     botResponseWaitTimeSec: parseInt(
-      process.env.BOT_RESPONSE_WAIT_TIME ?? process.env.bot_response_wait_time,
+      readEnvOrDotenv('BOT_RESPONSE_WAIT_TIME', 'bot_response_wait_time'),
       10,
     ) || 30,
     ...readBotResponsePatterns(),
-    kinopoiskApiKey:       (process.env.KINOPOISK_API_KEY ?? process.env.kinopoisk_api_key ?? '').trim(),
-    debugRegistry:         process.env.DEBUG_REGISTRY === '1',
-    logLevel:              (process.env.LOG_LEVEL || 'info').trim(),
-    debug:                 (process.env.DEBUG || '').trim(),
-    trace:                 (process.env.TRACE || '').trim(),
-    nodeEnv:               process.env.NODE_ENV || 'development',
+    kinopoiskApiKey:       readEnvOrDotenv('KINOPOISK_API_KEY', 'kinopoisk_api_key'),
+    moovieApiUrl:          '',
+    debugRegistry:         readEnvOrDotenv('DEBUG_REGISTRY') === '1',
+    traceRaw:              readEnvOrDotenv('TRACE_RAW') === '1',
+    logLevel:              readEnvOrDotenv('LOG_LEVEL') || 'info',
+    debug:                 readEnvOrDotenv('DEBUG'),
+    trace:                 readEnvOrDotenv('TRACE'),
+    nodeEnv:               readEnvOrDotenv('NODE_ENV') || 'development',
+    settingSources:        {},
   };
 }
 
 /**
  * Читает необязательные настройки webhook и сервиса moovieapi.
- * Базовый URL MoovieAPI больше не задаётся через env — он читается динамически из settings.moovieapi_url.
  * @returns {{webhookSecret: string, moovieApiKey: string, moovieApiLogsToken: string, moovieApiTimeoutMs: number}} Параметры интеграции.
  */
 function readWebhookAndMoovieApiOptions() {
   return {
-    webhookSecret: (process.env.SCHEDULER_WEBHOOK_SECRET || '').trim(),
-    moovieApiKey: (process.env.MOOVIEAPI_API_KEY || '').trim(),
-    moovieApiLogsToken: (process.env.MOOVIEAPI_LOGS_TOKEN || '').trim(),
+    webhookSecret: readEnvOrDotenv('SCHEDULER_WEBHOOK_SECRET'),
+    moovieApiKey: readEnvOrDotenv('MOOVIEAPI_API_KEY'),
+    moovieApiLogsToken: readEnvOrDotenv('MOOVIEAPI_LOGS_TOKEN'),
     // Таймаут запроса resolve к moovieapi в мс; 30 с покрывает медленные ответы HDRezka/Filmix.
-    moovieApiTimeoutMs: parseInt(process.env.MOOVIEAPI_TIMEOUT_MS, 10) || 30_000,
+    moovieApiTimeoutMs: parseInt(readEnvOrDotenv('MOOVIEAPI_TIMEOUT_MS'), 10) || 30_000,
   };
 }
 
 /**
  * Читает лимит попыток повторного входа бота в комнату CyTube (пусто или -1 = бесконечно).
- * Значение 0 отключает повторы, положительное целое ограничивает число попыток.
  * @returns {number} Неотрицательное число попыток или Infinity для постоянного переподключения.
  */
 function readCytubeReconnectAttempts() {
-  const rawValue = (
-    process.env.CYTUBE_RECONNECT_ATTEMPTS
-    ?? process.env.cytube_reconnect_attempts
-    ?? ''
-  ).trim();
+  const rawValue = readEnvOrDotenv('CYTUBE_RECONNECT_ATTEMPTS', 'cytube_reconnect_attempts');
   if (rawValue === '' || rawValue === '-1') return DEFAULT_CYTUBE_RECONNECT_ATTEMPTS;
   const parsed = Number(rawValue);
   if (!Number.isInteger(parsed) || parsed < 0) {
@@ -127,11 +311,10 @@ function readCytubeReconnectAttempts() {
 
 /**
  * Читает минимальный ранг CyTube для показа кнопки «Админ» в раскрытом календаре (по умолчанию 3).
- * Значение из таблицы settings (ключ min_admin_rank) в Supabase имеет приоритет над переменной окружения.
  * @returns {number} Числовой порог ранга CyTube.
  */
 function readMinAdminRank() {
-  const rawValue = (process.env.MIN_ADMIN_RANK ?? process.env.min_admin_rank ?? '').trim();
+  const rawValue = readEnvOrDotenv('MIN_ADMIN_RANK', 'min_admin_rank');
   if (rawValue === '') return DEFAULT_MIN_ADMIN_RANK;
   const parsed = Number(rawValue);
   if (!Number.isFinite(parsed)) {
@@ -143,11 +326,10 @@ function readMinAdminRank() {
 
 /**
  * Читает минимальный ранг CyTube для создания событий и skip_current (по умолчанию 1.5).
- * Разбирает число явно через Number(), чтобы значения 0 и -1 не заменялись дефолтом.
  * @returns {number} Числовой порог ранга CyTube.
  */
 function readMinCreateRank() {
-  const rawValue = (process.env.MIN_CREATE_RANK ?? process.env.min_create_rank ?? '').trim();
+  const rawValue = readEnvOrDotenv('MIN_CREATE_RANK', 'min_create_rank');
   if (rawValue === '') return DEFAULT_MIN_CREATE_RANK;
   const parsed = Number(rawValue);
   if (!Number.isFinite(parsed)) {
@@ -159,27 +341,26 @@ function readMinCreateRank() {
 
 /**
  * Читает шаблоны регулярных выражений успешного и ошибочного ответа медиабота.
- * Поддерживает как написание bot_response_succsess_message, так и bot_response_success_message.
  * @returns {{botResponseSuccessPattern: string, botResponseErrorPattern: string}} Сырые строки шаблонов.
  */
 function readBotResponsePatterns() {
-  const successPattern = process.env.BOT_RESPONSE_SUCCSESS_MESSAGE
-    ?? process.env.bot_response_succsess_message
-    ?? process.env.BOT_RESPONSE_SUCCESS_MESSAGE
-    ?? process.env.bot_response_success_message
-    ?? '';
-  const errorPattern = process.env.BOT_RESPONSE_ERROR_MESSAGE
-    ?? process.env.bot_response_error_message
-    ?? '';
   return {
-    botResponseSuccessPattern: successPattern.trim(),
-    botResponseErrorPattern: errorPattern.trim(),
+    botResponseSuccessPattern: readEnvOrDotenv(
+      'BOT_RESPONSE_SUCCSESS_MESSAGE',
+      'bot_response_succsess_message',
+      'BOT_RESPONSE_SUCCESS_MESSAGE',
+      'bot_response_success_message',
+    ),
+    botResponseErrorPattern: readEnvOrDotenv(
+      'BOT_RESPONSE_ERROR_MESSAGE',
+      'bot_response_error_message',
+    ),
   };
 }
 
 /**
- * Компилирует необязательные регулярные выражения ответов медиабота при старте процесса.
- * @param {object} raw Конфигурация до заморозки.
+ * Компилирует необязательные регулярные выражения ответов медиабота.
+ * @param {object} raw Конфигурация.
  * @returns {void} Добавляет скомпилированные RegExp или null в объект конфигурации.
  */
 function attachBotResponseRegexes(raw) {
@@ -194,7 +375,7 @@ function attachBotResponseRegexes(raw) {
 }
 
 /**
- * Проверяет и компилирует регулярное выражение из env-переменной.
+ * Проверяет и компилирует регулярное выражение.
  * @param {string} pattern Текст регулярного выражения; пустая строка отключает проверку.
  * @param {string} variableName Имя переменной для понятного сообщения об ошибке.
  * @returns {RegExp | null} Скомпилированное регистронезависимое выражение или null.
@@ -204,23 +385,29 @@ function compileOptionalRegex(pattern, variableName) {
   try {
     return new RegExp(pattern, 'i');
   } catch (err) {
-    log.error({ variable: variableName, pattern, err }, 'Некорректное регулярное выражение в переменной окружения');
+    log.error({ variable: variableName, pattern, err }, 'Некорректное регулярное выражение в настройке');
     process.exit(1);
   }
 }
 
 /**
- * Определяет публичный адрес сервиса: явный PUBLIC_BASE_URL или адрес, выданный Render.
- * Render выставляет RENDER_EXTERNAL_URL (и RENDER_EXTERNAL_HOSTNAME) для Web Service,
- * поэтому на onrender.com адрес не нужно вводить вручную. Явное значение остаётся главным:
- * при своём домене Render продолжает отдавать onrender.com, а нам нужен кастомный origin.
- * @returns {string} Публичный HTTPS-адрес сервиса или пустая строка, если адрес неизвестен.
+ * Определяет внешний адрес, выданный хостингом Render.
+ * @returns {string} Публичный HTTPS-адрес Render или пустая строка.
  */
-function readPublicBaseUrl() {
-  if (process.env.PUBLIC_BASE_URL) return process.env.PUBLIC_BASE_URL;
+function readRenderExternalUrl() {
   if (process.env.RENDER_EXTERNAL_URL) return process.env.RENDER_EXTERNAL_URL;
   if (process.env.RENDER_EXTERNAL_HOSTNAME) return `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`;
   return '';
+}
+
+/**
+ * Определяет публичный адрес сервиса: явный PUBLIC_BASE_URL или адрес, выданный Render.
+ * @returns {string} Публичный HTTPS-адрес сервиса или пустая строка, если адрес неизвестен.
+ */
+function readPublicBaseUrl() {
+  const explicit = readEnvOrDotenv('PUBLIC_BASE_URL');
+  if (explicit) return explicit;
+  return readRenderExternalUrl();
 }
 
 /**
@@ -265,9 +452,9 @@ function validateLoggingOptions(raw) {
 }
 
 /**
- * Находит обязательные параметры, которые не заданы.
+ * Находит обязательные параметры, которые не заданы ни в таблице settings, ни в env.
  * @param {object} raw Нормализованные значения конфигурации.
- * @returns {Array<string>} Имена отсутствующих переменных окружения.
+ * @returns {Array<string>} Имена отсутствующих параметров.
  */
 function findMissing(raw) {
   const required = [
@@ -279,46 +466,19 @@ function findMissing(raw) {
     ['CYTUBE_PASSWORD', raw.cytubePassword],
   ];
   return required
-    .filter(isMissingVariable)
-    .map(getMissingVariableName);
-}
-
-/**
- * Проверяет, задано ли значение конфигурационной переменной.
- * @param {[string, string]} requiredVariable Пара имени переменной и её значения.
- * @returns {boolean} Признак отсутствующего значения.
- */
-function isMissingVariable([_name, value]) {
-  return !value;
-}
-
-/**
- * Возвращает имя отсутствующей переменной из её пары.
- * @param {[string, string]} requiredVariable Пара имени переменной и её значения.
- * @returns {string} Имя переменной окружения.
- */
-function getMissingVariableName([name]) {
-  return name;
+    .filter(([_name, value]) => !value)
+    .map(([name]) => name);
 }
 
 /**
  * Завершает запуск с сообщением о недостающих обязательных настройках.
- * @param {Array<string>} missing Список имён отсутствующих переменных.
+ * @param {Array<string>} missing Список имён отсутствующих параметров.
  * @returns {never} Не возвращает управление вызывающему коду.
  */
 function exitWithMissing(missing) {
-  log.error({ missing }, 'Не заданы обязательные переменные');
-  log.error({}, 'Заполните переменные локально в .env или на хостинге в Environment (шаблон — .env.example)');
+  log.error({ missing }, 'Не заданы обязательные настройки');
+  log.error({}, 'Заполните DATABASE_URL в .env (остальные настройки хранятся в таблице settings в Supabase и редактируются в админке)');
   process.exit(1);
 }
 
-/**
- * Запрещает изменение конфигурации после её проверки.
- * @param {object} raw Проверенные значения конфигурации.
- * @returns {Readonly<object>} Замороженная конфигурация.
- */
-function freezeConfig(raw) {
-  return Object.freeze(raw);
-}
-
-export { loadConfig };
+export { applySingleSettingToConfig, hydrateConfigFromDatabase, loadConfig };

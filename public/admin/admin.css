@@ -501,6 +501,172 @@ select {
   color: #cf222e;
 }
 
+.app-settings-panel {
+  margin-top: 20px;
+}
+
+.app-settings-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-settings-search {
+  min-width: 240px;
+  max-width: 320px;
+}
+
+.app-settings-bootstrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+  font-size: 0.85rem;
+  color: #b1bac4;
+}
+
+.app-settings-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.app-settings-group {
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  padding: 14px;
+  background: #0d1117;
+}
+
+.app-settings-group h4 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  color: #e6edf3;
+}
+
+.app-settings-group-desc {
+  margin: 0 0 12px;
+  color: #8b949e;
+  font-size: 0.85rem;
+}
+
+.app-settings-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.1fr) minmax(240px, 1.4fr) auto;
+  align-items: start;
+  gap: 10px 14px;
+  padding: 10px 0;
+  border-top: 1px solid #21262d;
+}
+
+.app-settings-row:first-of-type {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.app-settings-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.app-settings-label-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.app-settings-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  color: #8b949e;
+}
+
+.app-settings-desc {
+  color: #8b949e;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.app-settings-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-settings-control input[type="text"],
+.app-settings-control input[type="url"],
+.app-settings-control input[type="password"],
+.app-settings-control input[type="number"],
+.app-settings-control select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  color: #e6edf3;
+}
+
+.app-settings-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-settings-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #21262d;
+  color: #b1bac4;
+}
+
+.app-settings-pill--database {
+  background: #1f6feb33;
+  color: #79c0ff;
+}
+
+.app-settings-pill--env {
+  background: #9e6a0333;
+  color: #e3b341;
+}
+
+.app-settings-pill--live {
+  background: #23863633;
+  color: #56d364;
+}
+
+.app-settings-pill--reconnect,
+.app-settings-pill--restart {
+  background: #da363333;
+  color: #ff7b72;
+}
+
+.app-settings-row-status {
+  grid-column: 2 / -1;
+  font-size: 0.82rem;
+  color: #56d364;
+}
+
+.app-settings-row-status--error {
+  color: #ff7b72;
+}
+
+@media (max-width: 860px) {
+  .app-settings-row {
+    grid-template-columns: 1fr;
+  }
+
+  .app-settings-row-status {
+    grid-column: 1;
+  }
+}
+
 [hidden] {
   display: none !important;
 }

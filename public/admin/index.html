@@ -275,6 +275,32 @@
         </div>
         <p id="watched-exclusions-error" class="error" role="alert" hidden></p>
       </div>
+      <div class="settings-block app-settings-panel">
+        <div class="section-header">
+          <div>
+            <h3>Переменные и флаги приложения (Supabase <code>settings</code>)</h3>
+            <p class="settings-hint">
+              Приоритет: <strong>Supabase</strong> &gt; <strong>переменные окружения</strong>.
+              Секреты по умолчанию скрыты — нажмите «Показать» для просмотра или редактирования.
+            </p>
+          </div>
+          <div class="app-settings-header-actions">
+            <input
+              id="app-settings-search"
+              class="settings-text-input app-settings-search"
+              type="search"
+              placeholder="Поиск по ключу или описанию…"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button id="app-settings-reload" type="button" class="secondary">Перечитать</button>
+          </div>
+        </div>
+        <div id="app-settings-bootstrap" class="app-settings-bootstrap"></div>
+        <p id="app-settings-status" class="settings-status" role="status"></p>
+        <p id="app-settings-error" class="error" role="alert" hidden></p>
+        <div id="app-settings-groups" class="app-settings-groups"></div>
+      </div>
     </section>
   </main>
   <script src="/admin-assets/admin.js"></script>

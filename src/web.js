@@ -656,7 +656,7 @@ function buildApp(config, bot, scheduler, db, moovieApi = null) {
     app.get('/admin-assets/admin.js', setPrivatePageHeaders, sendAdminScript);
     mountAdminRoutes(app, config, bot, scheduler, db, moovieApi, requireAdminAuth);
   }
-  if (config.webhookSecret && scheduler) {
+  if (scheduler) {
     app.use(
       '/api/webhook',
       express.json({ limit: '200kb', strict: true }),

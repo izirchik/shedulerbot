@@ -2,8 +2,16 @@
 // Общается с фасадами bot, scheduler, db и moovieApi; не читает process.env и не проверяет credentials.
 
 import express from 'express';
-import { createLogger, getRecentLogs } from '../logger.js';
+import { applyLoggingConfig, createLogger, getRecentLogs } from '../logger.js';
 import { createMoovieApiClient } from '../moovieapi/index.js';
+import { applySingleSettingToConfig } from '../config.js';
+import {
+  APP_SETTINGS_DEFINITIONS,
+  DEFINITIONS_BY_KEY,
+  SETTINGS_GROUPS,
+  toStoredSettingValue,
+  validateSettingValue,
+} from '../settings-registry.js';
 
 const log = createLogger('admin');
 const ADMIN_ACTOR = Object.freeze({ username: 'admin', rank: 0, isAdmin: true });
@@ -30,10 +38,11 @@ const MAX_MOOVIEAPI_SEARCH_LENGTH = 300;
 function createAdminRouter({ config, bot, scheduler, db, moovieApi = null }) {
   const router = express.Router();
   const moovieApiClient = moovieApi || createMoovieApiClient(config, { loadBaseUrl: db?.loadMoovieApiUrl });
+  const moovieApiTokenState = { cachedDbToken: null };
   attachStatusRoutes(router, bot, scheduler, db);
   attachEventRoutes(router, config, scheduler);
-  attachSettingsRoutes(router, config, scheduler, db);
-  attachMoovieApiLogsRoutes(router, config, moovieApiClient, db);
+  attachSettingsRoutes(router, config, scheduler, db, moovieApiClient, moovieApiTokenState);
+  attachMoovieApiLogsRoutes(router, config, moovieApiClient, db, moovieApiTokenState);
   attachBotRoutes(router, config, bot);
   router.use(reportAdminError);
   return router;
@@ -169,7 +178,7 @@ function attachEventRoutes(router, config, scheduler) {
  * @param {object} db Фасад БД для прямого чтения и записи настроек стороннего парсера.
  * @returns {void} Регистрирует GET и PUT маршруты настроек.
  */
-function attachSettingsRoutes(router, config, scheduler, db) {
+function attachSettingsRoutes(router, config, scheduler, db, moovieApiClient, moovieApiTokenState) {
   router.get('/settings/watched-exclusions', asyncRoute(
     (_request, response) => {
       response.json({ urls: scheduler.getWatchedExclusions() });
@@ -220,6 +229,142 @@ function attachSettingsRoutes(router, config, scheduler, db) {
   ));
 
   attachParserCookieRoutes(router, config, db);
+  attachAppSettingsRoutes(router, config, scheduler, db, moovieApiClient, moovieApiTokenState);
+}
+
+/**
+ * Подключает чтение и пакетное сохранение всех перенесённых в Supabase настроек приложения.
+ * При сохранении обновляет БД, runtime config и живые подсистемы (логгер, MoovieAPI, min_admin_rank).
+ * @param {import('express').Router} router Маршрутизатор admin API.
+ * @param {object} config Рабочий объект runtime config.
+ * @param {object} scheduler Фасад планировщика.
+ * @param {object} db Фасад БД.
+ * @param {object} moovieApiClient Клиент сервиса MoovieAPI.
+ * @param {{cachedDbToken: string | null}} moovieApiTokenState Кэш токена логов MoovieAPI.
+ * @returns {void} Регистрирует GET и PUT /settings/app.
+ */
+function attachAppSettingsRoutes(router, config, scheduler, db, moovieApiClient, moovieApiTokenState) {
+  router.get('/settings/app', asyncRoute(
+    async (_request, response) => {
+      response.json(buildAppSettingsResponse(config));
+    },
+  ));
+
+  router.put('/settings/app', requireAdminMutation(config), asyncRoute(
+    async (request, response) => {
+      const updates = parseAppSettingsPayload(request.body, config);
+      const entries = updates.map(({ definition, value }) => [definition.key, value]);
+      if (entries.length === 0) {
+        response.json({ savedKeys: [], ...buildAppSettingsResponse(config) });
+        return;
+      }
+
+      await db.saveSettingsBatch(entries);
+
+      let loggingChanged = false;
+      for (const { definition, value } of updates) {
+        applySingleSettingToConfig(config, definition, value);
+        if (definition.key === 'log_level' || definition.key === 'debug' || definition.key === 'trace') {
+          loggingChanged = true;
+        }
+        if (definition.key === 'moovieapi_url') {
+          moovieApiClient.invalidateBaseUrlCache?.();
+        }
+        if (definition.key === 'moovieapi_logs_token' && moovieApiTokenState) {
+          moovieApiTokenState.cachedDbToken = value;
+        }
+        if (definition.key === 'min_admin_rank' && typeof scheduler?.saveMinAdminRank === 'function') {
+          await scheduler.saveMinAdminRank(value);
+        }
+      }
+
+      if (loggingChanged) {
+        applyLoggingConfig({
+          logLevel: config.logLevel,
+          debug: config.debug,
+          trace: config.trace,
+        });
+      }
+
+      const savedKeys = updates.map(({ definition }) => definition.key);
+      log.info({ savedKeys, count: savedKeys.length }, 'Настройки приложения сохранены в таблицу settings');
+      response.json({ savedKeys, ...buildAppSettingsResponse(config) });
+    },
+  ));
+}
+
+/**
+ * Собирает ответ GET/PUT /admin/api/settings/app со схемой групп, значениями и источниками.
+ * @param {object} config Текущий объект runtime config.
+ * @returns {{groups: ReadonlyArray<object>, items: Array<object>, bootstrap: object}} Снимок настроек.
+ */
+function buildAppSettingsResponse(config) {
+  const sources = config.settingSources || {};
+  const items = APP_SETTINGS_DEFINITIONS.map((definition) => ({
+    key: definition.key,
+    groupId: definition.groupId,
+    label: definition.label,
+    description: definition.description,
+    type: definition.type,
+    options: definition.options || null,
+    min: definition.min ?? null,
+    max: definition.max ?? null,
+    step: definition.step ?? null,
+    placeholder: definition.placeholder || '',
+    applyMode: definition.applyMode,
+    required: Boolean(definition.required),
+    value: toStoredSettingValue(definition, config[definition.configKey]),
+    source: sources[definition.key] || 'default',
+  }));
+  return {
+    groups: SETTINGS_GROUPS,
+    items,
+    bootstrap: {
+      port: config.port,
+      nodeEnv: config.nodeEnv,
+      databaseConfigured: Boolean(config.databaseUrl),
+    },
+  };
+}
+
+/**
+ * Проверяет и нормализует тело PUT /admin/api/settings/app.
+ * @param {*} body Тело JSON-запроса ({ settings: { [key]: value } } или { key, value }).
+ * @param {object} config Текущий объект runtime config для проверки парных значений.
+ * @returns {Array<{definition: import('../settings-registry.js').SettingDefinition, value: string|number|boolean}>} Проверенные обновления.
+ */
+function parseAppSettingsPayload(body, config) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw createAdminValidationError('Нужен JSON-объект с полем settings');
+  }
+  const rawMap = body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings)
+    ? body.settings
+    : (typeof body.key === 'string' ? { [body.key]: body.value } : null);
+  if (!rawMap) {
+    throw createAdminValidationError('Передайте объект settings или пару key/value');
+  }
+
+  const updates = [];
+  const nextAdmin = { user: config.adminUser, password: config.adminPassword };
+  for (const [key, rawValue] of Object.entries(rawMap)) {
+    const definition = DEFINITIONS_BY_KEY.get(key);
+    if (!definition) {
+      throw createAdminValidationError(`Неизвестный ключ настройки: ${key}`);
+    }
+    const validatedValue = validateSettingValue(definition, rawValue, { nodeEnv: config.nodeEnv });
+    if (definition.required && String(validatedValue).trim() === '') {
+      throw createAdminValidationError(`Обязательный параметр ${definition.label} не может быть пустым`);
+    }
+    if (key === 'admin_user') nextAdmin.user = String(validatedValue);
+    if (key === 'admin_password') nextAdmin.password = String(validatedValue);
+    updates.push({ definition, value: validatedValue });
+  }
+
+  const hasAnyAdmin = Boolean(nextAdmin.user) || Boolean(nextAdmin.password);
+  if (hasAnyAdmin && (!nextAdmin.user || !nextAdmin.password)) {
+    throw createAdminValidationError('ADMIN_USER и ADMIN_PASSWORD должны быть заданы парой (или оба пустыми)');
+  }
+  return updates;
 }
 
 /**
@@ -298,19 +443,17 @@ function validateSingleParserCookie(rawCookie, fieldName) {
  * @param {object} db Фасад БД для чтения ключа moovieapi_logs_token из таблицы settings.
  * @returns {void} Регистрирует GET /moovieapi-logs и POST /moovieapi-logs/clear.
  */
-function attachMoovieApiLogsRoutes(router, config, moovieApiClient, db) {
-  let cachedDbToken = null;
-
+function attachMoovieApiLogsRoutes(router, config, moovieApiClient, db, tokenState = { cachedDbToken: null }) {
   /**
    * Возвращает актуальный токен логов: приоритет у settings.moovieapi_logs_token в Supabase, иначе .env.
    * @param {boolean} [forceReload=false] Принудительно перечитать ключ из таблицы settings.
    * @returns {Promise<string>} Токен доступа к логам (может быть пустой строкой).
    */
   async function resolveLogsToken(forceReload = false) {
-    if (typeof db?.loadMoovieApiLogsToken === 'function' && (forceReload || cachedDbToken === null)) {
-      cachedDbToken = await db.loadMoovieApiLogsToken();
+    if (typeof db?.loadMoovieApiLogsToken === 'function' && (forceReload || tokenState.cachedDbToken === null)) {
+      tokenState.cachedDbToken = await db.loadMoovieApiLogsToken();
     }
-    return cachedDbToken || config?.moovieApiLogsToken || '';
+    return tokenState.cachedDbToken || config?.moovieApiLogsToken || '';
   }
 
   /**
