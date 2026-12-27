@@ -1,5 +1,7 @@
 # Карта кода проекта
 
+Общий проект состоит из двух модулей: **бот-шедулер-календарь** (этот репозиторий) и **MoovieAPI** (парсер HDRezka/Filmix). Модули обмениваются адресами и секретами через общую таблицу `settings` в Supabase (`moovieapi_url`, `moovieapi_logs_token`, `rezka_cookie`, `filmix_cookie`), чтобы не перезаписывать их вручную в `.env`. Настройки MoovieAPI интегрируются во вкладку «Настройки» админки шедулера, чтобы всё управление было в одном месте.
+
 Индекс «функция / элемент → файлы и главные точки входа» для быстрого перехода без обхода репозитория.
 **Правило обновления:** обновлять этот файл **после завершения работы**, если добавлены или изменены модули, экраны, маршруты или крупные блоки (не дублируя списки мелких функций и CSS-селекторов).
 
@@ -42,11 +44,11 @@
 | **Точка входа и жизненный цикл** | `src/index.js` | Сборка модулей, порядок старта, leader-lock, graceful shutdown |
 | **Конфигурация** | `src/config.js` | Чтение и валидация `process.env`, режимы логирования |
 | **Логгер и буфер админки** | `src/logger.js` | `createLogger()`, `traceId`, `DEBUG`/`TRACE`, `short()`, `getRecentLogs()` |
-| **PostgreSQL и `settings`** | `src/db.js` | Pool `pg`, схема, leader-lock, SQL для `scheduled_events` и `settings` (`watched_url_exclusions`, `calendar_poster_settings`, `placeholder_video_settings`, `rezka_cookie`, `filmix_cookie`, `min_admin_rank`, `moovieapi_logs_token`) |
+| **PostgreSQL и `settings`** | `src/db.js` | Pool `pg`, схема, leader-lock, SQL для `scheduled_events` и `settings` (`watched_url_exclusions`, `calendar_poster_settings`, `placeholder_video_settings`, `rezka_cookie`, `filmix_cookie`, `min_admin_rank`, `moovieapi_url`, `moovieapi_logs_token`) |
 | **HTTP-сервер и маршруты** | `src/web.js` | Express, статика, `/loader.js`, `/calendar/api/events/:id/kinopoisk`, `/state`, Basic auth для `/admin`, маскирование заголовков |
 | **REST API админки** | `src/admin/index.js` | `/admin/api/*`: статус, события, настройки, прокси логов MoovieAPI (`GET /moovieapi-logs`, `POST /moovieapi-logs/clear` с токеном из `settings` → fallback `.env` и автоперечитыванием при `401`), переподключение бота |
 | **Webhook приёма событий** | `src/webhook/index.js` | `POST /api/webhook/events` с проверкой `X-Webhook-Secret` |
-| **Клиент MoovieAPI** | `src/moovieapi/index.js` | `createMoovieApiClient()`: `POST /api/media/resolve`, `GET /api/logs`, `POST /api/logs/clear` |
+| **Клиент MoovieAPI** | `src/moovieapi/index.js` | `createMoovieApiClient()`: динамический URL из `settings.moovieapi_url` (кеш 60 с), `POST /api/media/resolve`, `GET /api/logs`, `POST /api/logs/clear` |
 | **Socket.IO для браузеров** | `src/connector/index.js` | Realtime-синхронизация, рассылка `settings:changed`, CRUD, `settings:placeholderSkip` |
 | **Challenge-авторизация через PM** | `src/auth/index.js`, `src/auth/permissions.js` | Одноразовые challenge/grants, проверка рангов и прав комнаты/бота |
 | **Планировщик** | `src/scheduler/index.js`, `engine.js`, `events.js`, `state.js` | RAM-кеш расписания, таймер ближайшего события, CRUD, безопасные повторы, запись `watched` |

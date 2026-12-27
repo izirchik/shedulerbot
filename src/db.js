@@ -154,6 +154,8 @@ const DEFAULT_PARSER_COOKIES = Object.freeze({
   rezkaCookie: '',
   filmixCookie: '',
 });
+// Ключ таблицы settings с базовым URL сервиса MoovieAPI (JSON-строка, например "https://example.sslip.io").
+const MOOVIEAPI_URL_KEY = 'moovieapi_url';
 // Ключ таблицы settings с токеном доступа к логам ошибок MoovieAPI (JSON-строка, приоритет над MOOVIEAPI_LOGS_TOKEN).
 const MOOVIEAPI_LOGS_TOKEN_KEY = 'moovieapi_logs_token';
 // Ключ таблицы settings с минимальным рангом CyTube для показа кнопки «Админ» в раскрытом календаре (JSON-число).
@@ -837,6 +839,26 @@ function buildSettingsQueries(pool) {
       return normalizeMinAdminRank(saved);
     },
     /**
+     * Читает базовый URL сервиса MoovieAPI из таблицы settings (ключ moovieapi_url).
+     * @returns {Promise<string>} Нормализованный URL без завершающего слеша или пустая строка, если ключ не задан.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadMoovieApiUrl: async () => {
+      const value = await getSetting(pool, MOOVIEAPI_URL_KEY);
+      return normalizeMoovieApiUrl(value);
+    },
+    /**
+     * Сохраняет базовый URL сервиса MoovieAPI в таблицу settings (ключ moovieapi_url).
+     * @param {string} url Базовый URL сервиса MoovieAPI.
+     * @returns {Promise<string>} Сохранённый нормализованный URL из БД.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveMoovieApiUrl: async (url) => {
+      const normalized = normalizeMoovieApiUrl(url);
+      const saved = await saveSetting(pool, MOOVIEAPI_URL_KEY, normalized);
+      return normalizeMoovieApiUrl(saved);
+    },
+    /**
      * Читает токен доступа к логам ошибок MoovieAPI из таблицы settings (ключ moovieapi_logs_token).
      * @returns {Promise<string>} Обрезанная строка токена или пустая строка, если ключ не задан.
      * @throws {Error} Если SELECT завершился ошибкой.
@@ -929,6 +951,15 @@ function normalizeMinAdminRank(value) {
  */
 function normalizeCookieValue(value) {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Приводит сырое JSONB-значение moovieapi_url к строке без завершающих слешей.
+ * @param {*} value Сырое значение из таблицы settings.
+ * @returns {string} Нормализованный URL либо пустая строка.
+ */
+function normalizeMoovieApiUrl(value) {
+  return typeof value === 'string' ? value.trim().replace(/\/+$/, '') : '';
 }
 
 /**

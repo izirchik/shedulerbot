@@ -40,7 +40,7 @@ async function main() {
 
   const bot = createBot(config);
   const auth = createAuth({ directory: bot.directory, minCreateRank: config.minCreateRank });
-  const moovieApi = createMoovieApiClient(config);
+  const moovieApi = createMoovieApiClient(config, { loadBaseUrl: db.loadMoovieApiUrl });
   const scheduler = createScheduler({ db, bot, moovieApi, can: auth.can, config });
   const web = startWeb(config, bot, scheduler, db, moovieApi);
   log.debug({ port: config.port }, 'Основные модули созданы');

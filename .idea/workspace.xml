@@ -1,7 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase" />
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment=".env add">
+      <change beforePath="$PROJECT_DIR$/.env" beforeDir="false" afterPath="$PROJECT_DIR$/.env" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/.env.example" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/readme.md" beforeDir="false" afterPath="$PROJECT_DIR$/readme.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/render.yaml" beforeDir="false" afterPath="$PROJECT_DIR$/render.yaml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/admin/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/admin/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/config.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/config.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/db.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/db.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/moovieapi/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/moovieapi/index.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/scheduler/engine.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/engine.js" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -127,15 +139,7 @@
       <workItem from="1798127983811" duration="1492000" />
       <workItem from="1798182694131" duration="1312000" />
       <workItem from="1798186667401" duration="1220000" />
-      <workItem from="1798271130173" duration="5843000" />
-    </task>
-    <task id="LOCAL-00072" summary="чипс полного  календаря название впереди времени теперь">
-      <option name="closed" value="true" />
-      <created>1796743143369</created>
-      <option name="number" value="00072" />
-      <option name="presentableId" value="LOCAL-00072" />
-      <option name="project" value="LOCAL" />
-      <updated>1796743143372</updated>
+      <workItem from="1798271130173" duration="6559000" />
     </task>
     <task id="LOCAL-00073" summary="чипс полного  календаря название впереди времени теперь">
       <option name="closed" value="true" />
@@ -521,7 +525,15 @@
       <option name="project" value="LOCAL" />
       <updated>1798358731561</updated>
     </task>
-    <option name="localTasksCounter" value="121" />
+    <task id="LOCAL-00121" summary=".env add">
+      <option name="closed" value="true" />
+      <created>1798359197856</created>
+      <option name="number" value="00121" />
+      <option name="presentableId" value="LOCAL-00121" />
+      <option name="project" value="LOCAL" />
+      <updated>1798359197856</updated>
+    </task>
+    <option name="localTasksCounter" value="122" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -541,7 +553,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="новая шапка для карточки события" />
     <MESSAGE value="новая шапка для карточки события фикс" />
     <MESSAGE value="новая шапка для карточки события фикс 3" />
     <MESSAGE value="новая шапка для карточки события фикс 4" />
@@ -566,7 +577,8 @@
     <MESSAGE value="реализованы настройки  для редактирования cookie для стороннего сервиса-парсера rezka и filmix. В админку добавь две строки rezka cookie и filmix cookie, которые связаны со строками rezka_cookie и filmix_cookie в таблице settings 2" />
     <MESSAGE value="Внедрил обязательный запрос причины удаления события (delete_reason) с сохранением в базе и отображением в истории." />
     <MESSAGE value="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase" />
-    <option name="LAST_COMMIT_MESSAGE" value="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase" />
+    <MESSAGE value=".env add" />
+    <option name="LAST_COMMIT_MESSAGE" value=".env add" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>

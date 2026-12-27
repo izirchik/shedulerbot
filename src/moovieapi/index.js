@@ -9,6 +9,8 @@ const log = createLogger('moovieapi');
 const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 // Таймаут запросов админки к логам moovieapi в мс; 15 с не блокирует интерфейс при недоступном хосте.
 const LOGS_REQUEST_TIMEOUT_MS = 15_000;
+// Время жизни кеша moovieapi_url из таблицы settings (мс); 60 с балансирует нагрузку на БД и скорость переключения URL.
+const BASE_URL_CACHE_TTL_MS = 60_000;
 
 /**
  * @typedef {Object} MoovieApiLogsQuery
@@ -21,9 +23,10 @@ const LOGS_REQUEST_TIMEOUT_MS = 15_000;
  */
 
 /**
- * Создаёт клиент сервиса moovieapi из конфигурации приложения.
- * Шаги: нормализовать URL и секреты → предоставить методы resolveMedia, fetchLogs и clearLogs.
+ * Создаёт клиент сервиса moovieapi с динамическим чтением базового URL из settings.moovieapi_url.
+ * Шаги: сохранить загрузчик URL и секреты → предоставить методы resolveMedia, fetchLogs и clearLogs.
  * @param {{moovieApiUrl?: string, moovieApiKey?: string, moovieApiLogsToken?: string, moovieApiTimeoutMs?: number}} config Настройки подключения к moovieapi.
+ * @param {{loadBaseUrl?: () => Promise<string>}} [options={}] Зависимости динамического чтения настроек из БД.
  * @returns {{
  *   isConfigured: () => boolean,
  *   isLogsConfigured: () => boolean,
@@ -32,31 +35,54 @@ const LOGS_REQUEST_TIMEOUT_MS = 15_000;
  *   clearLogs: (level?: string, tokenOverride?: string) => Promise<object>
  * }} Интерфейс клиента moovieapi.
  */
-function createMoovieApiClient(config) {
-  const baseUrl = String(config?.moovieApiUrl || '').trim().replace(/\/+$/, '');
+function createMoovieApiClient(config, options = {}) {
+  const staticBaseUrl = normalizeBaseUrl(config?.moovieApiUrl);
+  const loadBaseUrl = typeof options?.loadBaseUrl === 'function' ? options.loadBaseUrl : null;
   const apiKey = String(config?.moovieApiKey || '').trim();
   const logsToken = String(config?.moovieApiLogsToken || '').trim();
   // Таймаут POST /api/media/resolve в мс; по умолчанию 30 с для медленных источников видео.
   const timeoutMs = Number(config?.moovieApiTimeoutMs) || 30_000;
+  let cachedBaseUrl = staticBaseUrl;
+  let cacheExpiresAt = 0;
+
+  /**
+   * Возвращает актуальный базовый URL MoovieAPI из settings.moovieapi_url (с кратким кешем в памяти).
+   * @param {boolean} [forceReload=false] Принудительно перечитать ключ из БД.
+   * @returns {Promise<string>} Нормализованный URL без завершающего слеша либо пустая строка.
+   */
+  async function resolveBaseUrl(forceReload = false) {
+    if (!loadBaseUrl) return staticBaseUrl;
+    const now = Date.now();
+    if (!forceReload && cachedBaseUrl && now < cacheExpiresAt) {
+      return cachedBaseUrl;
+    }
+    const loaded = normalizeBaseUrl(await loadBaseUrl());
+    cachedBaseUrl = loaded;
+    cacheExpiresAt = loaded ? now + BASE_URL_CACHE_TTL_MS : 0;
+    return loaded;
+  }
 
   return {
     /**
-     * Проверяет, настроен ли базовый URL moovieapi.
-     * @returns {boolean} True, если MOOVIEAPI_URL задан.
+     * Проверяет, настроен ли источник базового URL moovieapi (загрузчик из БД или явный URL).
+     * @returns {boolean} True, если базовый URL может быть получен.
      */
-    isConfigured: () => Boolean(baseUrl),
+    isConfigured: () => Boolean(loadBaseUrl || cachedBaseUrl || staticBaseUrl),
     /**
-     * Проверяет, заданы ли базовый URL и токен чтения/очистки логов moovieapi.
-     * @returns {boolean} True, если заданы MOOVIEAPI_URL и MOOVIEAPI_LOGS_TOKEN.
+     * Проверяет, заданы ли источник URL и токен чтения/очистки логов moovieapi.
+     * @returns {boolean} True, если заданы источник URL и токен.
      */
-    isLogsConfigured: () => Boolean(baseUrl && logsToken),
+    isLogsConfigured: () => Boolean((loadBaseUrl || cachedBaseUrl || staticBaseUrl) && logsToken),
     /**
      * Запрашивает свежую мультиссылку у moovieapi по спецификации события.
      * @param {{rezka_url: string, translators?: Array<string|number>, items?: Array<object>, username?: string}} spec Параметры resolve.
      * @returns {Promise<object>} JSON-ответ /api/media/resolve со списком items.
      * @throws {Error} Бросает ошибку при сбое сети, таймауте или неуспешном HTTP-ответе.
      */
-    resolveMedia: (spec) => requestResolve(baseUrl, apiKey, timeoutMs, spec),
+    resolveMedia: async (spec) => {
+      const baseUrl = await resolveBaseUrl(false);
+      return requestResolve(baseUrl, apiKey, timeoutMs, spec);
+    },
     /**
      * Запрашивает список записей журнала ошибок и предупреждений у сервиса moovieapi.
      * @param {MoovieApiLogsQuery} [query={}] Проверенные параметры фильтрации и пагинации.
@@ -64,8 +90,9 @@ function createMoovieApiClient(config) {
      * @returns {Promise<object>} JSON-ответ GET /api/logs со счётчиками, модулями и массивом items.
      * @throws {Error} Бросает ошибку с кодом unconfigured, invalid, upstream_auth, upstream_timeout или upstream_error.
      */
-    fetchLogs: (query = {}, tokenOverride) => {
+    fetchLogs: async (query = {}, tokenOverride) => {
       const effectiveToken = resolveEffectiveLogsToken(tokenOverride, logsToken);
+      const baseUrl = await resolveBaseUrl(false);
       return requestLogs(baseUrl, effectiveToken, query);
     },
     /**
@@ -75,11 +102,24 @@ function createMoovieApiClient(config) {
      * @returns {Promise<object>} JSON-ответ POST /api/logs/clear с числом удалённых записей.
      * @throws {Error} Бросает ошибку с кодом unconfigured, invalid, upstream_auth, upstream_timeout или upstream_error.
      */
-    clearLogs: (level = 'all', tokenOverride) => {
+    clearLogs: async (level = 'all', tokenOverride) => {
       const effectiveToken = resolveEffectiveLogsToken(tokenOverride, logsToken);
+      const baseUrl = await resolveBaseUrl(false);
       return requestClearLogs(baseUrl, effectiveToken, level);
     },
   };
+}
+
+/**
+ * Нормализует базовый URL MoovieAPI и проверяет допустимую схему http/https.
+ * @param {unknown} rawUrl Сырое значение URL.
+ * @returns {string} URL без завершающего слеша либо пустая строка.
+ */
+function normalizeBaseUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : '';
 }
 
 /**
@@ -93,7 +133,7 @@ function createMoovieApiClient(config) {
  */
 async function requestResolve(baseUrl, apiKey, timeoutMs, spec) {
   if (!baseUrl) {
-    throw createResolveError('MOOVIEAPI_URL не настроен в конфигурации планировщика', false);
+    throw createResolveError('Не найден URL MoovieAPI: добавьте ключ moovieapi_url в таблицу settings (Supabase)', false);
   }
   const endpoint = `${baseUrl}/api/media/resolve`;
   const payload = buildResolvePayload(spec);
@@ -246,7 +286,7 @@ function resolveEffectiveLogsToken(tokenOverride, envToken) {
  */
 function ensureLogsConfiguration(baseUrl, logsToken) {
   if (!baseUrl) {
-    throw createLogsError('unconfigured', 'В конфигурации сервера не задан MOOVIEAPI_URL');
+    throw createLogsError('unconfigured', 'Не найден URL MoovieAPI: добавьте ключ moovieapi_url в таблицу settings (Supabase)');
   }
   if (!logsToken) {
     throw createLogsError(

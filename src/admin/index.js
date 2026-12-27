@@ -29,7 +29,7 @@ const MAX_MOOVIEAPI_SEARCH_LENGTH = 300;
  */
 function createAdminRouter({ config, bot, scheduler, db, moovieApi = null }) {
   const router = express.Router();
-  const moovieApiClient = moovieApi || createMoovieApiClient(config);
+  const moovieApiClient = moovieApi || createMoovieApiClient(config, { loadBaseUrl: db?.loadMoovieApiUrl });
   attachStatusRoutes(router, bot, scheduler, db);
   attachEventRoutes(router, config, scheduler);
   attachSettingsRoutes(router, config, scheduler, db);
@@ -336,7 +336,7 @@ function attachMoovieApiLogsRoutes(router, config, moovieApiClient, db) {
 
   router.get('/moovieapi-logs', asyncRoute(
     /**
-     * Проксирует проверенные query-параметры в GET ${MOOVIEAPI_URL}/api/logs.
+     * Проксирует проверенные query-параметры в GET <settings.moovieapi_url>/api/logs.
      * @param {import('express').Request} request HTTP-запрос администратора.
      * @param {import('express').Response} response HTTP-ответ с журналом ошибок MoovieAPI.
      * @returns {Promise<void>} Завершается после получения и передачи JSON-ответа.
@@ -350,7 +350,7 @@ function attachMoovieApiLogsRoutes(router, config, moovieApiClient, db) {
 
   router.post('/moovieapi-logs/clear', requireAdminMutation(config), asyncRoute(
     /**
-     * Проксирует команду очистки журнала в POST ${MOOVIEAPI_URL}/api/logs/clear.
+     * Проксирует команду очистки журнала в POST <settings.moovieapi_url>/api/logs/clear.
      * @param {import('express').Request} request HTTP-запрос с полем level ('all' | 'error' | 'warn').
      * @param {import('express').Response} response HTTP-ответ с количеством удалённых записей.
      * @returns {Promise<void>} Завершается после очистки журнала на стороне MoovieAPI.

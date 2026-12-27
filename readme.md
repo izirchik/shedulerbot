@@ -4,6 +4,8 @@
 
 Проект рассчитан на одну комнату CyTube и один активный Node.js-процесс. Рабочий календарь планировщика хранится в RAM и загружается из PostgreSQL при старте; изменения событий и реальные переходы статуса записываются в PostgreSQL. Пользовательская идентичность и права берутся из самой комнаты CyTube, а не из отдельной учётной записи приложения.
 
+> **Общая архитектура (два модуля):** этот репозиторий — модуль **«бот-шедулер-календарь»**, который работает в паре со вторым модулем **MoovieAPI** (парсер HDRezka/Filmix). Модули синхронизируются через общую таблицу `settings` в Supabase (например, `moovieapi_url`, `moovieapi_logs_token`, `rezka_cookie`, `filmix_cookie`), чтобы не дублировать и не перезаписывать адреса и секреты вручную в переменных окружения. Настройки MoovieAPI интегрируются во вкладку **«Настройки»** админ-панели шедулера, чтобы управление обоими модулями было в одном месте.
+
 ## Содержание
 
 - [Возможности](#возможности)
@@ -413,8 +415,7 @@ Loader находит `#motd #calendar` и заменяет плейсхолде
 | <code>ADMIN_USER</code> | Имя HTTP Basic администратора | Пустое вместе с <code>ADMIN_PASSWORD</code> отключает admin routes |
 | <code>ADMIN_PASSWORD</code> | Пароль HTTP Basic администратора | Обязателен вместе с <code>ADMIN_USER</code>; username/password не попадают в логи |
 | <code>MIN_ADMIN_RANK</code> | Минимальный ранг CyTube для показа кнопки «Админ» в раскрытом календаре (также доступна пользователям из <code>sheduler_contrebutors</code>); значение <code>min_admin_rank</code> в таблице <code>settings</code> имеет приоритет | <code>3</code> |
-| <code>MOOVIEAPI_URL</code> | Базовый URL сервиса MoovieAPI для отложенного <code>POST /api/media/resolve</code> и проксирования журнала ошибок в админ-панели | Пусто |
-| <code>MOOVIEAPI_API_KEY</code> | Необязательный ключ <code>X-API-KEY</code> для <code>POST /api/media/resolve</code> | Пусто |
+| <code>MOOVIEAPI_API_KEY</code> | Необязательный ключ <code>X-API-KEY</code> для <code>POST /api/media/resolve</code> (базовый URL сервиса берётся динамически из ключа <code>moovieapi_url</code> в таблице <code>settings</code> Supabase) | Пусто |
 | <code>MOOVIEAPI_LOGS_TOKEN</code> | Необязательный запасной токен доступа к логам ошибок MoovieAPI (<code>X-Logs-Token</code>) для вкладки «Парсер MoovieAPI» в <code>/admin</code>; приоритет у ключа <code>moovieapi_logs_token</code> в таблице <code>settings</code> Supabase | Пусто |
 | <code>SCHEDULER_RETRY_DELAY_MS</code> | Задержка между безопасными повторами, мс (старое имя <code>SCHEDULER_TICK_MS</code> поддерживается) | <code>2000</code> |
 | <code>MISFIRE_GRACE_SEC</code> | Допустимое опоздание, секунды | <code>300</code> |

@@ -323,7 +323,7 @@ async function dispatchEvent(store, bot, moovieApi, config, onChange, event) {
  */
 async function runMoovieApi(bot, moovieApi, event) {
   if (!moovieApi?.isConfigured()) {
-    throw new Error('Интеграция с moovieapi не настроена (MOOVIEAPI_URL)');
+    throw new Error('Интеграция с moovieapi не настроена (settings.moovieapi_url)');
   }
   const spec = {
     rezka_url: event.rezka_url,
