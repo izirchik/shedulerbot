@@ -14,6 +14,13 @@ let isParserCookiesDirty = false;
 let isSavingParserCookies = false;
 let isMinAdminRankDirty = false;
 let isSavingMinAdminRank = false;
+// Задержка перед отправкой поискового запроса журнала MoovieAPI (мс), чтобы не спамить API на каждый символ.
+const MOOVIEAPI_SEARCH_DEBOUNCE_MS = 300;
+let moovieApiOffset = 0;
+let moovieApiTotal = 0;
+let moovieApiSearchTimer = null;
+let moovieApiAutoRefreshTimer = null;
+let isMoovieApiLoading = false;
 
 /**
  * Настраивает вкладки, кнопки и форму настроек, затем загружает состояние админки.
@@ -28,6 +35,7 @@ function initializeAdminPage() {
   document.querySelector('#reconnect-bot').addEventListener('click', () => void reconnectBot());
   document.querySelector('#event-status-filter').addEventListener('change', renderAdminEvents);
   registerSettingsControls();
+  registerMoovieApiControls();
   void refreshAdminPage(true);
   window.setInterval(() => void refreshAdminPage(), ADMIN_REFRESH_INTERVAL_MS);
 }
@@ -69,6 +77,12 @@ function showAdminTab(tabName) {
   }
   if (tabName === 'settings') {
     void loadParserCookies(false);
+  }
+  if (tabName === 'moovieapi') {
+    void loadMoovieApiLogs();
+    restartMoovieApiAutoRefresh();
+  } else {
+    stopMoovieApiAutoRefresh();
   }
 }
 
@@ -871,6 +885,360 @@ async function saveMinAdminRank() {
     isSavingMinAdminRank = false;
     input.disabled = false;
     saveButton.disabled = false;
+  }
+}
+
+/**
+ * Регистрирует обработчики фильтров, автообновления, пагинации и очистки на вкладке «Парсер MoovieAPI».
+ * @returns {void} Подключает события к элементам раздела #tab-moovieapi.
+ */
+function registerMoovieApiControls() {
+  document.querySelector('#moovieapi-level-filter').addEventListener('change', () => {
+    moovieApiOffset = 0;
+    void loadMoovieApiLogs();
+  });
+  document.querySelector('#moovieapi-scope-filter').addEventListener('change', () => {
+    moovieApiOffset = 0;
+    void loadMoovieApiLogs();
+  });
+  document.querySelector('#moovieapi-limit-select').addEventListener('change', () => {
+    moovieApiOffset = 0;
+    void loadMoovieApiLogs();
+  });
+  document.querySelector('#moovieapi-search-input').addEventListener('input', handleMoovieApiSearchInput);
+  document.querySelector('#moovieapi-refresh-select').addEventListener('change', restartMoovieApiAutoRefresh);
+  document.querySelector('#moovieapi-refresh-btn').addEventListener('click', () => void loadMoovieApiLogs());
+  document.querySelector('#moovieapi-clear-btn').addEventListener('click', () => void clearMoovieApiLogs());
+  document.querySelector('#moovieapi-prev-btn').addEventListener('click', () => moveMoovieApiPage(-1));
+  document.querySelector('#moovieapi-next-btn').addEventListener('click', () => moveMoovieApiPage(1));
+}
+
+/**
+ * Запускает отложенную загрузку логов при вводе поисковой строки.
+ * @returns {void} Сбрасывает смещение на первую страницу после паузы ввода.
+ */
+function handleMoovieApiSearchInput() {
+  if (moovieApiSearchTimer !== null) window.clearTimeout(moovieApiSearchTimer);
+  moovieApiSearchTimer = window.setTimeout(() => {
+    moovieApiSearchTimer = null;
+    moovieApiOffset = 0;
+    void loadMoovieApiLogs();
+  }, MOOVIEAPI_SEARCH_DEBOUNCE_MS);
+}
+
+/**
+ * Перезапускает таймер автообновления журнала MoovieAPI, пока вкладка открыта.
+ * @returns {void} Останавливает старый таймер и запускает новый согласно выбранному интервалу.
+ */
+function restartMoovieApiAutoRefresh() {
+  stopMoovieApiAutoRefresh();
+  const isTabVisible = !document.querySelector('#tab-moovieapi').hidden;
+  if (!isTabVisible) return;
+  const intervalSec = Number(document.querySelector('#moovieapi-refresh-select').value) || 0;
+  if (intervalSec <= 0) return;
+  moovieApiAutoRefreshTimer = window.setInterval(() => {
+    if (!document.querySelector('#tab-moovieapi').hidden) {
+      void loadMoovieApiLogs();
+    }
+  }, intervalSec * 1000);
+}
+
+/**
+ * Останавливает таймер автообновления журнала MoovieAPI.
+ * @returns {void} Сбрасывает активный интервал.
+ */
+function stopMoovieApiAutoRefresh() {
+  if (moovieApiAutoRefreshTimer === null) return;
+  window.clearInterval(moovieApiAutoRefreshTimer);
+  moovieApiAutoRefreshTimer = null;
+}
+
+/**
+ * Переключает страницу журнала MoovieAPI на шаг назад или вперёд.
+ * @param {-1 | 1} direction Направление пагинации.
+ * @returns {void} Обновляет смещение и запрашивает новую страницу.
+ */
+function moveMoovieApiPage(direction) {
+  const limit = Number(document.querySelector('#moovieapi-limit-select').value) || 100;
+  const nextOffset = Math.max(0, moovieApiOffset + direction * limit);
+  if (nextOffset === moovieApiOffset || nextOffset >= moovieApiTotal) return;
+  moovieApiOffset = nextOffset;
+  void loadMoovieApiLogs();
+}
+
+/**
+ * Собирает query-строку из текущих фильтров вкладки «Парсер MoovieAPI».
+ * @returns {string} Query-параметры для GET /admin/api/moovieapi-logs.
+ */
+function buildMoovieApiLogsQuery() {
+  const params = new URLSearchParams();
+  const level = document.querySelector('#moovieapi-level-filter').value;
+  const scope = document.querySelector('#moovieapi-scope-filter').value;
+  const search = document.querySelector('#moovieapi-search-input').value.trim();
+  const limit = Number(document.querySelector('#moovieapi-limit-select').value) || 100;
+
+  if (level) params.set('level', level);
+  if (scope) params.set('scope', scope);
+  if (search) params.set('q', search);
+  params.set('limit', String(limit));
+  params.set('offset', String(moovieApiOffset));
+  return params.toString();
+}
+
+/**
+ * Загружает журнал ошибок сервиса MoovieAPI через защищённый прокси admin API.
+ * @returns {Promise<void>} Завершается после отрисовки таблицы, счётчиков и пагинации.
+ */
+async function loadMoovieApiLogs() {
+  if (isMoovieApiLoading) return;
+  const statusElement = document.querySelector('#moovieapi-status');
+  const errorElement = document.querySelector('#moovieapi-error');
+  const refreshButton = document.querySelector('#moovieapi-refresh-btn');
+  isMoovieApiLoading = true;
+  refreshButton.disabled = true;
+  errorElement.hidden = true;
+  statusElement.textContent = 'Загрузка логов…';
+  try {
+    const data = await fetchAdminApi(`/moovieapi-logs?${buildMoovieApiLogsQuery()}`);
+    renderMoovieApiLogs(data);
+    const updatedAt = data.server_time
+      ? new Date(data.server_time).toLocaleString('ru-RU', { hour12: false })
+      : new Date().toLocaleString('ru-RU', { hour12: false });
+    statusElement.textContent = `Обновлено ${updatedAt}`;
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+  } finally {
+    isMoovieApiLoading = false;
+    refreshButton.disabled = false;
+  }
+}
+
+/**
+ * Отрисовывает счётчики, список модулей, таблицу записей и пагинацию журнала MoovieAPI.
+ * @param {object} data Ответ GET /admin/api/moovieapi-logs.
+ * @returns {void} Обновляет DOM безопасными текстовыми узлами.
+ */
+function renderMoovieApiLogs(data) {
+  const counts = data?.counts || {};
+  const countAll = Number(counts.all) || 0;
+  const countError = Number(counts.error) || 0;
+  const countWarn = Number(counts.warn) || 0;
+  const items = Array.isArray(data?.items) ? data.items : [];
+  moovieApiTotal = Number(data?.total) || 0;
+
+  document.querySelector('#moovieapi-count-all').textContent = String(countAll);
+  document.querySelector('#moovieapi-count-error').textContent = String(countError);
+  document.querySelector('#moovieapi-count-warn').textContent = String(countWarn);
+  updateMoovieApiTabBadge(countError);
+  renderMoovieApiMeta(data);
+  syncMoovieApiScopeOptions(data?.scopes);
+  renderMoovieApiRows(items);
+  renderMoovieApiPagination(items.length);
+}
+
+/**
+ * Обновляет красный бейдж количества ошибок на кнопке вкладки «Парсер MoovieAPI».
+ * @param {number} errorCount Число записей уровня error.
+ * @returns {void} Показывает или скрывает бейдж.
+ */
+function updateMoovieApiTabBadge(errorCount) {
+  const badge = document.querySelector('#moovieapi-tab-badge');
+  badge.textContent = String(errorCount);
+  badge.hidden = errorCount <= 0;
+}
+
+/**
+ * Выводит сводку по хранилищу и политике хранения логов MoovieAPI.
+ * @param {object} data Ответ прокси-маршрута логов.
+ * @returns {void} Заполняет подзаголовок #moovieapi-meta.
+ */
+function renderMoovieApiMeta(data) {
+  const parts = [];
+  if (data?.storage) parts.push(`Хранилище: ${data.storage}`);
+  if (data?.retention?.max_rows) parts.push(`макс. строк: ${data.retention.max_rows}`);
+  if (data?.retention?.retention_days) parts.push(`хранение: ${data.retention.retention_days} дн.`);
+  document.querySelector('#moovieapi-meta').textContent = parts.length > 0
+    ? parts.join(' · ')
+    : 'Журнал ошибок сервиса MoovieAPI';
+}
+
+/**
+ * Синхронизирует выпадающий список модулей (scope) с ответом сервера, сохраняя текущий выбор.
+ * @param {Array<string> | undefined} scopes Список доступных scope.
+ * @returns {void} Перестраивает option-элементы #moovieapi-scope-filter.
+ */
+function syncMoovieApiScopeOptions(scopes) {
+  const select = document.querySelector('#moovieapi-scope-filter');
+  const currentValue = select.value;
+  const availableScopes = Array.isArray(scopes) ? scopes.filter((scope) => typeof scope === 'string' && scope) : [];
+  const options = [createScopeOption('', 'Все модули')];
+  for (const scope of availableScopes) {
+    options.push(createScopeOption(scope, scope));
+  }
+  if (currentValue && !availableScopes.includes(currentValue)) {
+    options.push(createScopeOption(currentValue, currentValue));
+  }
+  select.replaceChildren(...options);
+  select.value = currentValue;
+}
+
+/**
+ * Создаёт элемент option для фильтра модулей MoovieAPI.
+ * @param {string} value Значение параметра scope.
+ * @param {string} label Подпись варианта.
+ * @returns {HTMLOptionElement} Готовый элемент option.
+ */
+function createScopeOption(value, label) {
+  const option = document.createElement('option');
+  option.value = value;
+  option.textContent = label;
+  return option;
+}
+
+/**
+ * Заполняет таблицу журнала ошибок MoovieAPI строками с безопасным textContent.
+ * @param {Array<object>} items Записи лога из ответа сервера.
+ * @returns {void} Обновляет #moovieapi-logs-body.
+ */
+function renderMoovieApiRows(items) {
+  const tbody = document.querySelector('#moovieapi-logs-body');
+  tbody.replaceChildren();
+  if (items.length === 0) {
+    const emptyRow = document.createElement('tr');
+    const emptyCell = document.createElement('td');
+    emptyCell.colSpan = 6;
+    emptyCell.className = 'moovieapi-empty';
+    emptyCell.textContent = 'Записи не найдены.';
+    emptyRow.append(emptyCell);
+    tbody.append(emptyRow);
+    return;
+  }
+  for (const item of items) {
+    tbody.append(createMoovieApiRow(item));
+  }
+}
+
+/**
+ * Создаёт одну строку таблицы для записи журнала ошибок MoovieAPI.
+ * @param {object} item Объект записи журнала MoovieAPI.
+ * @returns {HTMLTableRowElement} Строка таблицы с раскрываемыми details/stack.
+ */
+function createMoovieApiRow(item) {
+  const row = document.createElement('tr');
+  const createdAt = item.created_at
+    ? new Date(item.created_at).toLocaleString('ru-RU', { hour12: false })
+    : '—';
+  const timeCell = createTextCell(createdAt);
+  timeCell.className = 'moovieapi-time';
+
+  const levelCell = document.createElement('td');
+  const levelBadge = document.createElement('span');
+  const level = item.level === 'warn' ? 'warn' : 'error';
+  levelBadge.className = `status-badge ${level === 'warn' ? 'status-badge--warn' : 'status-badge--error'}`;
+  levelBadge.textContent = level;
+  levelCell.append(levelBadge);
+
+  const scopeCell = createTextCell(item.scope || '—');
+  const codeParts = [];
+  if (item.code) codeParts.push(item.code);
+  if (item.status !== undefined && item.status !== null && item.status !== '') codeParts.push(`HTTP ${item.status}`);
+  const codeCell = createTextCell(codeParts.length > 0 ? codeParts.join(' · ') : '—');
+  const requestParts = [];
+  if (item.method) requestParts.push(item.method);
+  if (item.path) requestParts.push(item.path);
+  const requestCell = createTextCell(requestParts.length > 0 ? requestParts.join(' ') : '—');
+
+  const messageCell = document.createElement('td');
+  messageCell.className = 'moovieapi-message';
+  const messageText = document.createElement('div');
+  messageText.textContent = item.message || '';
+  messageCell.append(messageText);
+  appendMoovieApiExtraDetails(messageCell, item);
+
+  row.append(timeCell, levelCell, scopeCell, codeCell, requestCell, messageCell);
+  return row;
+}
+
+/**
+ * Добавляет раскрывающийся блок details/stack к ячейке сообщения, если в записи есть дополнительные данные.
+ * @param {HTMLTableCellElement} cell Ячейка сообщения.
+ * @param {object} item Запись журнала MoovieAPI.
+ * @returns {void} Добавляет элемент <details> при наличии details или stack.
+ */
+function appendMoovieApiExtraDetails(cell, item) {
+  const hasDetails = item.details !== undefined && item.details !== null
+    && (typeof item.details !== 'object' || Object.keys(item.details).length > 0);
+  const hasStack = typeof item.stack === 'string' && item.stack.trim().length > 0;
+  if (!hasDetails && !hasStack) return;
+
+  const details = document.createElement('details');
+  details.className = 'moovieapi-details';
+  const summary = document.createElement('summary');
+  summary.textContent = hasStack ? 'Подробности и стек' : 'Подробности';
+  const pre = document.createElement('pre');
+  const blocks = [];
+  if (hasDetails) blocks.push(JSON.stringify(item.details, null, 2));
+  if (hasStack) blocks.push(item.stack);
+  pre.textContent = blocks.join('\n\n');
+  details.append(summary, pre);
+  cell.append(details);
+}
+
+/**
+ * Обновляет текст диапазона и доступность кнопок пагинации журнала MoovieAPI.
+ * @param {number} renderedCount Количество строк, показанных на текущей странице.
+ * @returns {void} Синхронизирует кнопки «Назад» и «Вперёд».
+ */
+function renderMoovieApiPagination(renderedCount) {
+  const limit = Number(document.querySelector('#moovieapi-limit-select').value) || 100;
+  const info = document.querySelector('#moovieapi-page-info');
+  if (moovieApiTotal === 0 || renderedCount === 0) {
+    info.textContent = `Всего: ${moovieApiTotal}`;
+  } else {
+    const start = moovieApiOffset + 1;
+    const end = moovieApiOffset + renderedCount;
+    info.textContent = `Показано ${start}–${end} из ${moovieApiTotal}`;
+  }
+  document.querySelector('#moovieapi-prev-btn').disabled = moovieApiOffset <= 0;
+  document.querySelector('#moovieapi-next-btn').disabled = moovieApiOffset + limit >= moovieApiTotal;
+}
+
+/**
+ * Отправляет команду очистки логов MoovieAPI по текущему фильтру уровня.
+ * @returns {Promise<void>} Завершается после очистки и перезагрузки списка.
+ */
+async function clearMoovieApiLogs() {
+  const level = document.querySelector('#moovieapi-level-filter').value || 'all';
+  const labels = {
+    all: 'все записи журнала',
+    error: 'все ошибки (error)',
+    warn: 'все предупреждения (warn)',
+  };
+  if (!window.confirm(`Очистить ${labels[level] || level} в MoovieAPI?`)) return;
+
+  const clearButton = document.querySelector('#moovieapi-clear-btn');
+  const statusElement = document.querySelector('#moovieapi-status');
+  const errorElement = document.querySelector('#moovieapi-error');
+  clearButton.disabled = true;
+  errorElement.hidden = true;
+  statusElement.textContent = 'Очистка логов…';
+  try {
+    const result = await fetchAdminApi('/moovieapi-logs/clear', {
+      method: 'POST',
+      body: JSON.stringify({ level }),
+    });
+    moovieApiOffset = 0;
+    const deleted = result?.deleted ?? 0;
+    statusElement.textContent = `Очищено записей: ${deleted}`;
+    await loadMoovieApiLogs();
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.hidden = false;
+    statusElement.textContent = '';
+  } finally {
+    clearButton.disabled = false;
   }
 }
 

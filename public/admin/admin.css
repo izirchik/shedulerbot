@@ -177,6 +177,116 @@ button.secondary,
   color: #b1bac4;
 }
 
+.status-badge--warn {
+  background: #9e6a03;
+  color: #ffffff;
+}
+
+.tab-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #da3633;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.moovieapi-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.moovieapi-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 14px 0 10px;
+}
+
+.moovieapi-toolbar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #b1bac4;
+  font-size: 0.85rem;
+}
+
+.moovieapi-toolbar input[type="search"] {
+  min-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #0d1117;
+  color: #e6edf3;
+}
+
+.moovieapi-search-label {
+  flex: 1 1 220px;
+}
+
+.moovieapi-toolbar-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#moovieapi-status {
+  min-height: 1.2em;
+  margin: 0 0 8px;
+}
+
+.moovieapi-table td.moovieapi-time {
+  white-space: nowrap;
+  color: #b1bac4;
+  font-size: 0.88rem;
+}
+
+.moovieapi-table td.moovieapi-message {
+  max-width: 520px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.moovieapi-details {
+  margin-top: 6px;
+}
+
+.moovieapi-details summary {
+  cursor: pointer;
+  color: #58a6ff;
+  font-size: 0.85rem;
+}
+
+.moovieapi-details pre {
+  max-height: 240px;
+  margin-top: 6px;
+  font-size: 0.82rem;
+}
+
+.moovieapi-empty {
+  color: #b1bac4;
+  text-align: center;
+  padding: 20px;
+}
+
+.moovieapi-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.moovieapi-pagination-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .status-card--postgresql {
   display: grid;
   grid-column: 1 / -1;

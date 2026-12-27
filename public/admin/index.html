@@ -25,6 +25,10 @@
       <button type="button" data-tab="events" aria-selected="false">События</button>
       <button type="button" data-tab="logs" aria-selected="false">Логи</button>
       <button type="button" data-tab="calendar" aria-selected="false">Календарь</button>
+      <button type="button" data-tab="moovieapi" aria-selected="false">
+        Парсер MoovieAPI
+        <span id="moovieapi-tab-badge" class="tab-badge" hidden>0</span>
+      </button>
       <button type="button" data-tab="settings" aria-selected="false">Настройки</button>
     </nav>
 
@@ -86,6 +90,90 @@
     <section id="tab-calendar" class="tab-panel calendar-panel" hidden>
       <h2>Редактируемый календарь администратора</h2>
       <iframe id="admin-calendar-frame" title="Администраторский календарь"></iframe>
+    </section>
+
+    <section id="tab-moovieapi" class="tab-panel" hidden>
+      <div class="section-header">
+        <div>
+          <h2>Парсер MoovieAPI — журнал ошибок</h2>
+          <p id="moovieapi-meta" class="settings-hint">Откройте вкладку для загрузки журнала.</p>
+        </div>
+        <div class="moovieapi-counts" aria-live="polite">
+          <span class="status-badge status-badge--neutral">Всего: <strong id="moovieapi-count-all">0</strong></span>
+          <span class="status-badge status-badge--error">Ошибки: <strong id="moovieapi-count-error">0</strong></span>
+          <span class="status-badge status-badge--warn">Предупреждения: <strong id="moovieapi-count-warn">0</strong></span>
+        </div>
+      </div>
+
+      <div class="moovieapi-toolbar">
+        <label>Уровень
+          <select id="moovieapi-level-filter">
+            <option value="all">Все</option>
+            <option value="error">Ошибки (error)</option>
+            <option value="warn">Предупреждения (warn)</option>
+          </select>
+        </label>
+        <label>Модуль
+          <select id="moovieapi-scope-filter">
+            <option value="">Все модули</option>
+          </select>
+        </label>
+        <label class="moovieapi-search-label">Поиск
+          <input
+            id="moovieapi-search-input"
+            type="search"
+            placeholder="message, code, path, scope…"
+            autocomplete="off"
+            spellcheck="false"
+          >
+        </label>
+        <label>Лимит
+          <select id="moovieapi-limit-select">
+            <option value="50">50</option>
+            <option value="100" selected>100</option>
+            <option value="200">200</option>
+          </select>
+        </label>
+        <label>Автообновление
+          <select id="moovieapi-refresh-select">
+            <option value="0">Выкл</option>
+            <option value="5">5 с</option>
+            <option value="15" selected>15 с</option>
+            <option value="30">30 с</option>
+          </select>
+        </label>
+        <div class="moovieapi-toolbar-actions">
+          <button id="moovieapi-refresh-btn" type="button" class="secondary">Обновить</button>
+          <button id="moovieapi-clear-btn" type="button" class="danger-action">Очистить</button>
+        </div>
+      </div>
+
+      <p id="moovieapi-status" class="settings-status" role="status"></p>
+      <p id="moovieapi-error" class="error" role="alert" hidden></p>
+
+      <div class="table-wrap">
+        <table class="moovieapi-table">
+          <thead>
+            <tr>
+              <th>Время</th>
+              <th>Уровень</th>
+              <th>Модуль</th>
+              <th>Код / HTTP</th>
+              <th>Запрос</th>
+              <th>Сообщение</th>
+            </tr>
+          </thead>
+          <tbody id="moovieapi-logs-body"></tbody>
+        </table>
+      </div>
+
+      <div class="moovieapi-pagination">
+        <span id="moovieapi-page-info" class="settings-hint"></span>
+        <div class="moovieapi-pagination-actions">
+          <button id="moovieapi-prev-btn" type="button" class="secondary" disabled>Назад</button>
+          <button id="moovieapi-next-btn" type="button" class="secondary" disabled>Вперёд</button>
+        </div>
+      </div>
     </section>
 
     <section id="tab-settings" class="tab-panel" hidden>

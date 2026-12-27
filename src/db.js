@@ -154,6 +154,8 @@ const DEFAULT_PARSER_COOKIES = Object.freeze({
   rezkaCookie: '',
   filmixCookie: '',
 });
+// Ключ таблицы settings с токеном доступа к логам ошибок MoovieAPI (JSON-строка, приоритет над MOOVIEAPI_LOGS_TOKEN).
+const MOOVIEAPI_LOGS_TOKEN_KEY = 'moovieapi_logs_token';
 // Ключ таблицы settings с минимальным рангом CyTube для показа кнопки «Админ» в раскрытом календаре (JSON-число).
 const MIN_ADMIN_RANK_KEY = 'min_admin_rank';
 // Значение min_admin_rank по умолчанию, если не задано ни в БД, ни в .env (Rank.Admin = 3).
@@ -833,6 +835,26 @@ function buildSettingsQueries(pool) {
     saveMinAdminRank: async (rank) => {
       const saved = await saveSetting(pool, MIN_ADMIN_RANK_KEY, rank);
       return normalizeMinAdminRank(saved);
+    },
+    /**
+     * Читает токен доступа к логам ошибок MoovieAPI из таблицы settings (ключ moovieapi_logs_token).
+     * @returns {Promise<string>} Обрезанная строка токена или пустая строка, если ключ не задан.
+     * @throws {Error} Если SELECT завершился ошибкой.
+     */
+    loadMoovieApiLogsToken: async () => {
+      const value = await getSetting(pool, MOOVIEAPI_LOGS_TOKEN_KEY);
+      return normalizeCookieValue(value);
+    },
+    /**
+     * Сохраняет токен доступа к логам ошибок MoovieAPI в таблицу settings (ключ moovieapi_logs_token).
+     * @param {string} token Непустая или пустая строка токена.
+     * @returns {Promise<string>} Сохранённое нормализованное значение из БД.
+     * @throws {Error} Если UPSERT завершился ошибкой.
+     */
+    saveMoovieApiLogsToken: async (token) => {
+      const normalized = normalizeCookieValue(token);
+      const saved = await saveSetting(pool, MOOVIEAPI_LOGS_TOKEN_KEY, normalized);
+      return normalizeCookieValue(saved);
     },
   };
 }

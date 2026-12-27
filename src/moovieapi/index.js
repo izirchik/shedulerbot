@@ -28,8 +28,8 @@ const LOGS_REQUEST_TIMEOUT_MS = 15_000;
  *   isConfigured: () => boolean,
  *   isLogsConfigured: () => boolean,
  *   resolveMedia: (spec: object) => Promise<object>,
- *   fetchLogs: (query?: MoovieApiLogsQuery) => Promise<object>,
- *   clearLogs: (level?: string) => Promise<object>
+ *   fetchLogs: (query?: MoovieApiLogsQuery, tokenOverride?: string) => Promise<object>,
+ *   clearLogs: (level?: string, tokenOverride?: string) => Promise<object>
  * }} Интерфейс клиента moovieapi.
  */
 function createMoovieApiClient(config) {
@@ -60,17 +60,25 @@ function createMoovieApiClient(config) {
     /**
      * Запрашивает список записей журнала ошибок и предупреждений у сервиса moovieapi.
      * @param {MoovieApiLogsQuery} [query={}] Проверенные параметры фильтрации и пагинации.
+     * @param {string} [tokenOverride] Токен из БД (приоритет над MOOVIEAPI_LOGS_TOKEN из .env).
      * @returns {Promise<object>} JSON-ответ GET /api/logs со счётчиками, модулями и массивом items.
      * @throws {Error} Бросает ошибку с кодом unconfigured, invalid, upstream_auth, upstream_timeout или upstream_error.
      */
-    fetchLogs: (query = {}) => requestLogs(baseUrl, logsToken, query),
+    fetchLogs: (query = {}, tokenOverride) => {
+      const effectiveToken = resolveEffectiveLogsToken(tokenOverride, logsToken);
+      return requestLogs(baseUrl, effectiveToken, query);
+    },
     /**
      * Очищает журнал ошибок сервиса moovieapi по выбранному уровню.
      * @param {string} [level='all'] Уровень очищаемых записей ('all' | 'error' | 'warn').
+     * @param {string} [tokenOverride] Токен из БД (приоритет над MOOVIEAPI_LOGS_TOKEN из .env).
      * @returns {Promise<object>} JSON-ответ POST /api/logs/clear с числом удалённых записей.
      * @throws {Error} Бросает ошибку с кодом unconfigured, invalid, upstream_auth, upstream_timeout или upstream_error.
      */
-    clearLogs: (level = 'all') => requestClearLogs(baseUrl, logsToken, level),
+    clearLogs: (level = 'all', tokenOverride) => {
+      const effectiveToken = resolveEffectiveLogsToken(tokenOverride, logsToken);
+      return requestClearLogs(baseUrl, effectiveToken, level);
+    },
   };
 }
 
@@ -217,7 +225,20 @@ async function requestClearLogs(baseUrl, logsToken, level) {
 }
 
 /**
- * Проверяет наличие MOOVIEAPI_URL и MOOVIEAPI_LOGS_TOKEN перед проксированием запросов админки.
+ * Выбирает токен логов: приоритет у значения из Supabase, иначе значение из .env.
+ * @param {string | undefined} tokenOverride Токен, переданный из хранилища настроек БД.
+ * @param {string} envToken Токен из переменной окружения MOOVIEAPI_LOGS_TOKEN.
+ * @returns {string} Нормализованный токен доступа к логам.
+ */
+function resolveEffectiveLogsToken(tokenOverride, envToken) {
+  if (typeof tokenOverride === 'string' && tokenOverride.trim().length > 0) {
+    return tokenOverride.trim();
+  }
+  return envToken;
+}
+
+/**
+ * Проверяет наличие MOOVIEAPI_URL и токена логов перед проксированием запросов админки.
  * @param {string} baseUrl Базовый URL сервиса moovieapi.
  * @param {string} logsToken Токен доступа к логам moovieapi.
  * @returns {void} Ничего не возвращает, если оба параметра заданы.
@@ -228,7 +249,10 @@ function ensureLogsConfiguration(baseUrl, logsToken) {
     throw createLogsError('unconfigured', 'В конфигурации сервера не задан MOOVIEAPI_URL');
   }
   if (!logsToken) {
-    throw createLogsError('unconfigured', 'В конфигурации сервера не задан MOOVIEAPI_LOGS_TOKEN');
+    throw createLogsError(
+      'unconfigured',
+      'Не найден токен логов MoovieAPI: добавьте ключ moovieapi_logs_token в таблицу settings (Supabase) или задайте MOOVIEAPI_LOGS_TOKEN в .env',
+    );
   }
 }
 

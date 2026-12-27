@@ -33,7 +33,7 @@ function createAdminRouter({ config, bot, scheduler, db, moovieApi = null }) {
   attachStatusRoutes(router, bot, scheduler, db);
   attachEventRoutes(router, config, scheduler);
   attachSettingsRoutes(router, config, scheduler, db);
-  attachMoovieApiLogsRoutes(router, config, moovieApiClient);
+  attachMoovieApiLogsRoutes(router, config, moovieApiClient, db);
   attachBotRoutes(router, config, bot);
   router.use(reportAdminError);
   return router;
@@ -290,13 +290,50 @@ function validateSingleParserCookie(rawCookie, fieldName) {
 
 /**
  * Подключает защищённые прокси-маршруты чтения и очистки журнала ошибок сервиса MoovieAPI.
- * Токен MOOVIEAPI_LOGS_TOKEN подставляется только на сервере и никогда не отправляется в браузер.
+ * Токен читается из Supabase (settings.moovieapi_logs_token) с запасным значением из .env
+ * и подставляется только на сервере; при ответе upstream_auth выполняется однократное перечитывание из БД.
  * @param {import('express').Router} router Маршрутизатор admin API.
- * @param {object} config Настройки публичного origin для проверки мутаций.
+ * @param {object} config Настройки публичного origin для проверки мутаций и запасного MOOVIEAPI_LOGS_TOKEN.
  * @param {object} moovieApiClient Клиент сервиса moovieapi с методами fetchLogs и clearLogs.
+ * @param {object} db Фасад БД для чтения ключа moovieapi_logs_token из таблицы settings.
  * @returns {void} Регистрирует GET /moovieapi-logs и POST /moovieapi-logs/clear.
  */
-function attachMoovieApiLogsRoutes(router, config, moovieApiClient) {
+function attachMoovieApiLogsRoutes(router, config, moovieApiClient, db) {
+  let cachedDbToken = null;
+
+  /**
+   * Возвращает актуальный токен логов: приоритет у settings.moovieapi_logs_token в Supabase, иначе .env.
+   * @param {boolean} [forceReload=false] Принудительно перечитать ключ из таблицы settings.
+   * @returns {Promise<string>} Токен доступа к логам (может быть пустой строкой).
+   */
+  async function resolveLogsToken(forceReload = false) {
+    if (typeof db?.loadMoovieApiLogsToken === 'function' && (forceReload || cachedDbToken === null)) {
+      cachedDbToken = await db.loadMoovieApiLogsToken();
+    }
+    return cachedDbToken || config?.moovieApiLogsToken || '';
+  }
+
+  /**
+   * Выполняет операцию с MoovieAPI и при upstream_auth один раз перечитывает токен из Supabase.
+   * @param {(token: string) => Promise<object>} operation Вызов fetchLogs или clearLogs.
+   * @returns {Promise<object>} Ответ сервиса MoovieAPI.
+   */
+  async function callWithTokenRefresh(operation) {
+    const firstToken = await resolveLogsToken(false);
+    try {
+      return await operation(firstToken);
+    } catch (err) {
+      if (err?.code !== 'upstream_auth' || typeof db?.loadMoovieApiLogsToken !== 'function') {
+        throw err;
+      }
+      const refreshedToken = await resolveLogsToken(true);
+      if (!refreshedToken || refreshedToken === firstToken) {
+        throw err;
+      }
+      return operation(refreshedToken);
+    }
+  }
+
   router.get('/moovieapi-logs', asyncRoute(
     /**
      * Проксирует проверенные query-параметры в GET ${MOOVIEAPI_URL}/api/logs.
@@ -306,7 +343,7 @@ function attachMoovieApiLogsRoutes(router, config, moovieApiClient) {
      */
     async (request, response) => {
       const query = validateMoovieApiLogsQuery(request.query);
-      const logsPayload = await moovieApiClient.fetchLogs(query);
+      const logsPayload = await callWithTokenRefresh((token) => moovieApiClient.fetchLogs(query, token));
       response.json(logsPayload);
     },
   ));
@@ -320,7 +357,7 @@ function attachMoovieApiLogsRoutes(router, config, moovieApiClient) {
      */
     async (request, response) => {
       const level = validateMoovieApiClearLevel(request.body);
-      const result = await moovieApiClient.clearLogs(level);
+      const result = await callWithTokenRefresh((token) => moovieApiClient.clearLogs(level, token));
       log.info({ level, deleted: result?.deleted ?? null }, 'Очищен журнал ошибок сервиса MoovieAPI');
       response.json(result);
     },
