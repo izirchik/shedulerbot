@@ -1,26 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ChangeListManager">
-    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="реализованы настройки  для редактирования cookie для стороннего сервиса-парсера rezka и filmix. В админку добавь две строки rezka cookie и filmix cookie, которые связаны со строками rezka_cookie и filmix_cookie в таблице settings 2">
-      <change beforePath="$PROJECT_DIR$/.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/.env.example" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/code-map.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/code-map.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/admin/admin.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/admin.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/admin/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/admin/index.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/index.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/style.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/public/calendar/vibey.css" beforeDir="false" afterPath="$PROJECT_DIR$/public/calendar/vibey.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/readme.md" beforeDir="false" afterPath="$PROJECT_DIR$/readme.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/admin/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/admin/index.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/config.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/config.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/connector/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/connector/index.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/db.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/db.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/events.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/events.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/index.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/index.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/scheduler/state.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/scheduler/state.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/web.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/web.js" afterDir="false" />
-    </list>
+    <list default="true" id="a0372ac4-4273-4778-b327-efdc1bec2dbf" name="Changes" comment="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -146,30 +127,7 @@
       <workItem from="1798127983811" duration="1492000" />
       <workItem from="1798182694131" duration="1312000" />
       <workItem from="1798186667401" duration="1220000" />
-    </task>
-    <task id="LOCAL-00069" summary="скрытие поля названия из карточки просмотра события">
-      <option name="closed" value="true" />
-      <created>1796730838494</created>
-      <option name="number" value="00069" />
-      <option name="presentableId" value="LOCAL-00069" />
-      <option name="project" value="LOCAL" />
-      <updated>1796730838496</updated>
-    </task>
-    <task id="LOCAL-00070" summary="чипс малого календаря название впереди времени теперь">
-      <option name="closed" value="true" />
-      <created>1796741394482</created>
-      <option name="number" value="00070" />
-      <option name="presentableId" value="LOCAL-00070" />
-      <option name="project" value="LOCAL" />
-      <updated>1796741394485</updated>
-    </task>
-    <task id="LOCAL-00071" summary="чипс полного  календаря название впереди времени теперь">
-      <option name="closed" value="true" />
-      <created>1796742172140</created>
-      <option name="number" value="00071" />
-      <option name="presentableId" value="LOCAL-00071" />
-      <option name="project" value="LOCAL" />
-      <updated>1796742172143</updated>
+      <workItem from="1798271130173" duration="5843000" />
     </task>
     <task id="LOCAL-00072" summary="чипс полного  календаря название впереди времени теперь">
       <option name="closed" value="true" />
@@ -539,7 +497,31 @@
       <option name="project" value="LOCAL" />
       <updated>1798187293656</updated>
     </task>
-    <option name="localTasksCounter" value="118" />
+    <task id="LOCAL-00118" summary="Внедрил обязательный запрос причины удаления события (delete_reason) с сохранением в базе и отображением в истории.">
+      <option name="closed" value="true" />
+      <created>1798273636253</created>
+      <option name="number" value="00118" />
+      <option name="presentableId" value="LOCAL-00118" />
+      <option name="project" value="LOCAL" />
+      <updated>1798273636254</updated>
+    </task>
+    <task id="LOCAL-00119" summary="Внедрил обязательный запрос причины удаления события (delete_reason) с сохранением в базе и отображением в истории.">
+      <option name="closed" value="true" />
+      <created>1798304891119</created>
+      <option name="number" value="00119" />
+      <option name="presentableId" value="LOCAL-00119" />
+      <option name="project" value="LOCAL" />
+      <updated>1798304891120</updated>
+    </task>
+    <task id="LOCAL-00120" summary="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase">
+      <option name="closed" value="true" />
+      <created>1798358731561</created>
+      <option name="number" value="00120" />
+      <option name="presentableId" value="LOCAL-00120" />
+      <option name="project" value="LOCAL" />
+      <updated>1798358731561</updated>
+    </task>
+    <option name="localTasksCounter" value="121" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -559,8 +541,6 @@
   <component name="VcsManagerConfiguration">
     <option name="CHECK_CODE_SMELLS_BEFORE_PROJECT_COMMIT" value="false" />
     <option name="CHECK_NEW_TODO" value="false" />
-    <MESSAGE value="сохранение всех данных о фильме по кинопоиск апи" />
-    <MESSAGE value="сохранение избранных данных из кинопоиска" />
     <MESSAGE value="новая шапка для карточки события" />
     <MESSAGE value="новая шапка для карточки события фикс" />
     <MESSAGE value="новая шапка для карточки события фикс 3" />
@@ -584,7 +564,9 @@
     <MESSAGE value="откат до кнопка автоскипа видео-заглушки" />
     <MESSAGE value="реализованы настройки  для редактирования cookie для стороннего сервиса-парсера rezka и filmix. В админку добавь две строки rezka cookie и filmix cookie, которые связаны со строками rezka_cookie и filmix_cookie в таблице settings" />
     <MESSAGE value="реализованы настройки  для редактирования cookie для стороннего сервиса-парсера rezka и filmix. В админку добавь две строки rezka cookie и filmix cookie, которые связаны со строками rezka_cookie и filmix_cookie в таблице settings 2" />
-    <option name="LAST_COMMIT_MESSAGE" value="реализованы настройки  для редактирования cookie для стороннего сервиса-парсера rezka и filmix. В админку добавь две строки rezka cookie и filmix cookie, которые связаны со строками rezka_cookie и filmix_cookie в таблице settings 2" />
+    <MESSAGE value="Внедрил обязательный запрос причины удаления события (delete_reason) с сохранением в базе и отображением в истории." />
+    <MESSAGE value="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase" />
+    <option name="LAST_COMMIT_MESSAGE" value="Синхронизация токена доступа к логам ошибок MoovieAPI с таблицей settings в Supabase" />
     <option name="NON_MODAL_COMMIT_POSTPONE_SLOW_CHECKS" value="false" />
   </component>
 </project>
